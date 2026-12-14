@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "AtlasForge Desktop",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "AtlasForge: Build desktop",
+      "program": "${workspaceFolder}/bin/Debug/net10.0/AtlasForge.dll",
+      "cwd": "${workspaceFolder}",
+      "console": "internalConsole"
+    }
+  ]
+}

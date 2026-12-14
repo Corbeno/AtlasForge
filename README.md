@@ -1,0 +1,230 @@
+# AtlasForge 0.6.0
+
+AtlasForge is a desktop editor for OpenStreetMap nodes and ways. It uses Avalonia and a custom OpenGL renderer. Both x86-64 packages include the .NET runtime.
+
+## Start editing
+
+- **Windows** — Run `AtlasForge.exe`. The build is unsigned. Use a GPU driver with Direct3D 11 support for ANGLE, or desktop OpenGL 3.3.
+- **Linux** — Extract `tar -xzf AtlasForge-linux-x64.tar.gz`, then run `./AtlasForge`. Use a glibc distribution with an X11 or XWayland desktop, fontconfig, libX11, libICE, libSM, libXext and a working GLX 3.3+ or EGL / GLES 3 driver. This build was cross-published from Windows. A Linux desktop was unavailable for testing.
+
+The first launch shows the world. Scroll to zoom, or Shift + double-click a place to edit there. When **Live data** is on, visible editing areas are sent as bounding boxes to the [OpenStreetMap editing API](https://wiki.openstreetmap.org/wiki/API_v0.6) at zoom 15.5 through 23. Click **Live data** to pause. Search by decimal coordinates such as `48.8583, 2.2945` or by name or object ID within already loaded data, for example `Way 124865439`. Text search stays local.
+
+AtlasForge remembers the center and zoom of the last place you viewed, including places in tile mode. It saves after navigation settles and when the window closes. Returning to the full world or opening a local file leaves your place intact. Start with `--world` to bypass restoration. To reset the location, close AtlasForge and delete `AtlasForge/view.json` under local application data (or under `ATLASFORGE_DATA` if set). This file stores only latitude, longitude and zoom. Save your edits separately.
+
+## Satellite imagery
+
+At zoom 15.5 or above, select **Satellite** under **Display & editing**. The renderer places aerial and satellite photos beneath the OSM geometry and reduces polygon opacity. Turn off **Labels** or **Nodes** if the map is crowded. The world overview continues to use OSM tiles.
+
+**Ctrl + left drag** shifts only the imagery. Use the arrows for 0.25 m steps. Positive E moves east and positive N moves north. **Reset** restores zero offset. Check against reliable local control points or GPS traces before tracing. Photos can be old or displaced, and tall buildings can lean. Recheck the alignment when moving to another area. Offsets stay in memory for the current document and never change OSM coordinates or exports.
+
+[Esri World Imagery](https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer) is publicly accessible without a key. [Esri permits tracing for OSM](https://wiki.openstreetmap.org/wiki/Esri_World_Imagery). The imagery remains copyrighted. Source imagery credits include Esri, Vantor, Earthstar Geographics and the GIS User Community.
+
+Satellite is off by default. When enabled, visible tile coordinates go to Esri. Imagery uses a bounded memory cache with no disk archive. Pausing live downloads stops new imagery requests. Opening a local file turns Satellite off. Selecting it explicitly for a local file allows imagery downloads while OSM data downloads stay off.
+
+## Feature presets
+
+Select a feature and press **P**, or click **Feature preset** in the inspector. The picker starts with the best match for existing tags. Points, vertices on ways, lines and areas have separate results. Search by English name, synonym, preset ID or OSM tags such as `highway=residential`. Use the category selector to narrow the results.
+
+Try creating a point with **N**, pressing **P** and searching for `coffee`. Choose **Cafe**, fill in a name and use the dropdown next to **Cuisines** to select a value. For fields that accept multiple values, selecting an option again removes it. **Add field** offers additional keys such as wheelchair access. You can always edit raw OSM tags in the inspector.
+
+Review **Tag changes**, including removals when switching types. The picker uses the schema's identifying tags, additional tags, removal rules and geometry-specific defaults. **Apply preset** or **Ctrl+Enter** commits the form as one undoable change. Escape cancels the form. Raw tag edits made before opening the picker are applied separately.
+
+The bundled English catalog comes from [OpenStreetMap's iD Tagging Schema](https://github.com/openstreetmap/id-tagging-schema), release 7.4.0. It contains 1,738 definitions after excluding internal templates, plus 766 field definitions. Of these presets, 1,561 are searchable for editable geometries. The rest are relation-only or marked non-searchable by the schema. Existing objects may still match hidden definitions.
+
+### Brand presets
+
+Press **P** on a selected feature and type a brand such as `McDonald's`, `Starbucks` or `KFC`. Choose **Brands** from the category menu to browse just the brands for that geometry. The offline [Name Suggestion Index](https://github.com/osmlab/name-suggestion-index) release 9.0.20261121 supplies 19,421 entries in the brands tree, including regional variants. This count includes multiple feature types for the same brand. For example, a store and its sign are separate presets.
+
+Search accepts alternate names, localized names and Wikidata identifiers. Check the feature type and region, then review the proposed classification, name, brand, Wikidata ID and any other suggested tags. The fields come from the corresponding iD type or its general category. Different branches may have different services or opening hours. Check these on the ground. Edit fields as needed or use the raw tag editor after applying.
+
+AtlasForge uses the feature's `addr:country` code when available to rank variants. It does not infer a country from coordinates or restrict results to that country. Region labels show the index's country and subdivision codes, custom region identifiers or coordinate arrays. Existing brands are recognized by classification plus `brand:wikidata` or `brand`. A name alone does not assign a brand. Changing presets removes matching suggested tags from the previous selection and shows the changes before committing.
+
+The picker uses a native form renderer. Translated interfaces, relation editing and specialized iD widgets such as a schedule builder are outside this release. Complex values can be entered in OSM syntax.
+
+### Updating without rebuilding
+
+At the bottom of the inspector, choose **Check for updates**. AtlasForge checks the iD tagging schema and Name Suggestion Index independently on the official npm registry only on request. If a newer compatible release is available, select **Install**. The new data becomes available immediately and is saved for this user. The check sends no map or search data. **Use bundled** in the same dialog removes a downloaded override.
+
+The updater verifies the SHA-512 digest published by npm and validates the catalog before replacing the previous file. It extracts only selected data files and the license. No npm install or package scripts are involved. New major versions require a compatibility review. A missing or unreadable override falls back to the embedded bundle. Overrides live in `AtlasForge/iD-presets.zip` and `AtlasForge/iD-brands.zip` under the local application data folder, or under the base folder selected by `ATLASFORGE_DATA`.
+
+### Refreshing the copy shipped to everyone
+
+From the source directory, run these commands with the .NET 10 SDK. The first two commands update the source bundles from the official releases. To reproduce the originals, append `7.4.0` to the first command and `9.0.20261121` to the second. Rebuild after updating so the new file is embedded.
+
+```sh
+dotnet run -c Release -- --bundle-presets
+dotnet run -c Release -- --bundle-brands
+dotnet run -c Release -- --test
+dotnet run -c Release -- --smoke --presets --detail
+```
+
+Commit the refreshed `assets/iD-presets.zip` and `assets/iD-brands.zip` with updated release numbers and notices. Use the publish commands below for distribution. The optional `--test-updater` diagnostic checks the live registry, verifies a download in a temporary folder, and tests bad checksums and fallback without modifying the installed catalog.
+
+## World map
+
+Press **G** or use the globe beside the zoom controls to see the world. Scroll over the area you want or double-click to zoom two levels. **Shift + double-click** jumps directly into editing at that location. **Enter** opens the location at the center of the map. **Esc** returns to your previous editing view. Start the app with `--world` to begin in the overview.
+
+Below zoom 15.5 the live workspace switches to standard OpenStreetMap tiles. Editing gestures are suspended, and existing changes and unfinished drawings are retained. At 15.5 and above the editable vector renderer takes over. The Labels switch controls the editor's own text. Names printed on raster tiles are part of the image.
+
+The overview requests only visible tiles from [OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/). It keeps decoded images in memory and caches PNGs with HTTP expiry and validators in the per-user local application data directory under `AtlasForge/Maps`. To use another compatible PNG tile provider, set `ATLASFORGE_TILES` to an HTTPS template containing `{z}`, `{x}` and `{y}`. Set `ATLASFORGE_CACHE` to override the cache base directory.
+
+Opening a local file pauses downloads and keeps its vectors visible at lower zooms. Press **G** to browse cached tiles and **Resume live data** for network access. If an error pauses live data, check the status bar before resuming. Use local extracts for large offline jobs and follow the [API usage policy](https://operations.osmfoundation.org/policies/api/).
+
+## Map appearance and loading
+
+Roads use the [iD editor's highway colors and casings](https://github.com/openstreetmap/iD/blob/develop/css/30_highways.css). Primary roads are orange, secondary roads yellow and residential roads white. Dashed strokes distinguish paths, cycleways and railways. The GPU carries the dash phase through consecutive segments. White and gray outlined handles distinguish ordinary and shared vertices. Tagged nodes have colored rings. This is a native adaptation of common iD styles, with the AtlasForge dark background and selection color.
+
+Street names sit at fixed points along their ways. Label placement uses map coordinates and preserves previously accepted labels across data arrivals. Long roads can have more than one label, spaced apart. A pan usually translates the existing labels without recalculating their positions.
+
+Following [iD's map loader](https://github.com/openstreetmap/iD/blob/develop/modules/services/osm.js), the editor requests JSON for missing zoom-16 cells, skips loaded and in-flight cells, and cancels downloads outside the current view. It prioritizes the center, runs at most two editing API downloads concurrently, and starts the next request as soon as a slot is available. Dense bounding boxes can subdivide on server size errors. Existing edits take precedence over incoming data.
+
+## Controls
+
+| Action | Shortcut or gesture |
+| --- | --- |
+| Pan | Drag the map. Right or middle drag works in every tool |
+| Zoom around the pointer | Wheel |
+| World overview | G or globe |
+| Zoom in on the overview | Double-click |
+| Edit a location from the overview | Shift + double-click or Enter for the map center |
+| Return to previous editing view | Escape in overview |
+| Fit loaded geometry | F |
+| Select or move a node | S, then click or drag. Alt-click picks a way through a node |
+| Show vertex handles | Select a way or zoom to 17.75+ with Nodes enabled |
+| Add a point | N, then click |
+| Draw a way or area | W or A, then click successive vertices |
+| Finish | Enter, double-click, or click the first vertex to close a ring |
+| Bypass snapping | Hold Shift while adding a vertex |
+| Insert a vertex | Double-click an edge in Select mode |
+| Remove the last draft vertex | Backspace |
+| Cancel drawing or deselect | Escape |
+| Delete an unreferenced object | Delete |
+| Edit tags | Use the inspector and click Apply tags. Press Enter in a value field to apply |
+| Find or change a feature preset | P while a feature is selected |
+| Search and apply a preset | Ctrl+F to focus preset search, Ctrl+Enter to apply |
+| Undo or redo | Ctrl+Z or Ctrl+Y |
+| Jump or search | Ctrl+F |
+| Open, save a copy, export edits | Ctrl+O, Ctrl+S, Ctrl+Shift+S |
+| Shortcut help | F1 |
+
+Drag the inspector divider to widen long tag fields. A shared node moves for every way that uses it. New objects use negative IDs. Areas are closed ways, initially tagged `area=yes`. Add appropriate descriptive tags before using the data elsewhere.
+
+## Data and limits
+
+- Open OSM XML, including `.osm.gz`. Saving writes a fresh `.osm` snapshot, including action markers and object versions. Export writes `.osc` create, modify and delete groups for review. The export covers all pending edits, including edits saved in the workspace. Exporting does not mark the workspace saved.
+- No login, changeset upload, conflict resolution, validation suite, imagery, PBF support or relation editor is included. Review changes against current server data in an established editor before contributing. A download may omit dependencies outside its bounding box. Deletion checks cover loaded references only.
+- Relation members and tags round-trip through XML. Multipolygon holes and relation styling are not assembled. Closed-way styling uses tag heuristics. Lengths and areas are local approximations. The map uses Web Mercator, limited to about ±85.05° latitude. Avoid polar and antimeridian edits.
+- XML is serialized from the editor model. Contributor metadata, original changeset numbers, timestamps, bounds and unknown extensions are omitted. Keep original files separately.
+- Incoming data fills missing IDs, keeping existing edits and deletions. Existing IDs are not refreshed in place. Downloaded data and history remain in memory for the session. Save, deselect and choose **New live map** to clear them. Use local extracts for very dense cells that exceed the server response limit.
+
+## Rendering and measurements
+
+The GPU draws cached polygon triangles and instanced line and node quads with antialiased edges. The renderer culls spatial chunks, keeps a small offscreen margin and only rebuilds affected batches. Worker threads parse responses and triangulate geometry. The UI merges live data incrementally and uses a separate fine grid for picking. Zooming changes shader uniforms. Coordinates stay double precision until localized to a chunk.
+
+The following 0.2 Windows measurements used an NVIDIA GeForce RTX 4070 Ti, a 1070 × 804 map viewport, ANGLE/D3D11 and 100 scripted pan intervals per scene. The diagnostic waits for the GPU. These are offscreen application frame intervals including scheduling.
+
+| Scene | Load and index | Pan median | Pan 95th percentile |
+| --- | ---: | ---: | ---: |
+| Synthetic grid, 409,600 nodes and 102,400 rectangular ways | 1,253 ms | 15.55 ms | 31.61 ms |
+| Live Chicago, four API cells and 19,000 objects | 2.4 s including network | 15.56 ms | 31.62 ms |
+
+Synthetic timing includes generation and indexing but no XML or network. The grid has simple buildings with no labels. Live panning measurements start after the four cells arrive. Hardware load, geometry, labels, viewport size, network and drivers affect the results.
+
+The live test used the release build during development. The same four areas took about 6 seconds with the original sequential loader. The offline measurements used the final Windows package. A repeat synthetic comparison on the same machine recorded median pan intervals of 15.57 ms with 0.1 and 15.59 ms with 0.2. The loading improvement concerns live data retrieval.
+
+## Project structure
+
+Open **AtlasForge.slnx** for all four projects. The desktop executable keeps its project file at the root so the existing run, watch and bundle commands still work.
+
+| Project | Responsibility | Project references |
+| --- | --- | --- |
+| `src/Core` | OSM features, editing history, file and network I/O, camera, view storage and spatial index | None |
+| `src/Rendering` | Geometry, OpenGL resources, draw passes, raster tiles, labels and editing overlays | Core |
+| `src/Desktop` | Window, interaction, files, presets, development hooks and smoke diagnostics | Core, Rendering |
+| `tests/AtlasForge.Tests` | Headless xUnit regression tests | All three |
+
+Core uses Avalonia coordinates and dispatching. Rendering exposes controls and accepts a snapshot of editing state through `OverlayState`. The desktop wires these together. Preset archives live under `assets/`. The renderer has no reference to the editor window.
+
+### Run and debug in VS Code
+
+Open the folder containing `AtlasForge.csproj` and install Microsoft's C# extension. In **Run and Debug**, select **AtlasForge Desktop** and press **F5**. Use **Ctrl+F5** to run without debugging. Both build the desktop project with shader hot reload enabled.
+
+If an older launch selection reports missing `hostpolicy.dll` under `src/Rendering`, switch to **AtlasForge Desktop**. The rendering project is a class library and has no standalone runtime configuration.
+
+### Shader editing in VS Code
+
+Open the folder containing `AtlasForge.slnx` and install **WebGL GLSL Editor** (`raczzalan.webgl-glsl-editor`) from the workspace recommendations. If the prompt is dismissed, search for `@recommended` under Extensions. This extension provides GLSL syntax highlighting and formatting for `.glsl`, `.vert` and `.frag` files. Save to format, or run **Format Document**. The workspace disables WebGL diagnostics because the shader stages receive their desktop or GLES headers at runtime. Run the GPU smoke check to verify compilation.
+
+Choose **Terminal → Run Task → AtlasForge: Run with shader hot reload**. Any Debug launch also works, including `dotnet watch run`. Zoom to 15.5 or higher so the editable geometry is visible. The world overview uses raster tiles.
+
+Save a stage in `src/Rendering/Shaders/` to redraw the map automatically. Try `line.frag` for roads and nodes or `fill.frag` for polygons. The renderer also watches the active header, `es.glsl` for OpenGL ES or `desktop.glsl` for desktop OpenGL. If compilation or linking fails, the map keeps the last working shaders. Hover over the error banner for details, then save a correction to retry.
+
+Run `dotnet run --project AtlasForge.csproj --configuration Debug -- --smoke --shaders` to check live changes, error handling and recovery on the GPU using temporary copies of the shaders. Release builds use embedded shaders and require a rebuild.
+
+### Adding rendering features
+
+Shader sources are GLSL files under `src/Rendering/Shaders/`. The build embeds them into the rendering library. Each pair shares a name, with a vertex stage (`.vert`) and a fragment stage (`.frag`). The compiler selects the OpenGL 3.3 or GLES 3.0 preamble at runtime. Keep version directives in the two profile files.
+
+For a new pass, add the stage pair, include its files in `ShaderWatcher`, link it in `ReplacePrograms` alongside the other programs, and release the program on context teardown. Define the vertex format alongside the mesh data, configure its attributes in `OpenGL/RenderPasses.cs`, and call the pass in draw order from `RenderMap`. Keep CPU geometry work in `Geometry/`. Run the unit tests and GPU smoke check after changing layout or shader interfaces.
+
+## Styling and assets
+
+| Edit | Location |
+| --- | --- |
+| Toolbar and inspector icons | [assets/icons](assets/icons) |
+| Window, panel, text and button colors | [Theme.cs](src/Desktop/UI/Theme.cs) |
+| Typography, control sizes, click targets and UI timers | [UiMetrics.cs](src/Desktop/UI/UiMetrics.cs) |
+| Road, fill, point and label colors | [MapColors.cs](src/Rendering/Styles/MapColors.cs) |
+| Line widths, outlines and dash patterns | [StrokeStyles.cs](src/Rendering/Styles/StrokeStyles.cs) |
+| Zoom visibility, label spacing and rendering budgets | [RenderMetrics.cs](src/Rendering/Styles/RenderMetrics.cs) |
+| Camera, spatial grid, OSM tag limits | [MapDefaults.cs](src/Core/Map/MapDefaults.cs) |
+| Request concurrency, limits and timing | [DownloadLimits.cs](src/Core/IO/DownloadLimits.cs) |
+
+Use one 24 × 24 SVG per icon. Give the file a unique lowercase name and place its outline in a single path element. Multiple subpaths are fine. The app reads the path's `d` attribute and applies its own stroke and theme color. Flatten transforms before saving. Call `Icon("globe")` for `globe.svg`. The build embeds all icon files so the executable needs no separate assets folder.
+
+### Automatic formatting
+
+Run `dotnet tool restore` once in the source root. Open this folder in VS Code and install the recommended CSharpier extension to enable format on save for C#. The project pins the formatter version in `dotnet-tools.json`.
+
+- `dotnet csharpier format .` applies formatting across the repository.
+- `dotnet csharpier check .` checks formatting without changing files.
+- `dotnet test AtlasForge.slnx` builds with the declaration rule and runs the tests.
+
+Use one field or local variable per declaration. The compiler reports Roslynator RCS1081 for grouped declarations such as `int x, y;`. Split these or apply the analyzer's quick fix in your editor. CSharpier puts separate statements on their own lines. The project-wide settings live in `.editorconfig` and `.csharpierrc.json`.
+
+## Develop with Hot Reload
+
+Install the .NET 10 SDK. On Windows, double-click `dev.cmd`. On Windows or Linux you can also run this command from the folder containing `AtlasForge.csproj`.
+
+```sh
+dotnet watch run
+```
+
+Keep the terminal open and save a C# edit. For a quick check, zoom in to a building, then change the building outline width in `StrokeStyles.Building` in `src/Rendering/Styles/StrokeStyles.cs`. The Debug build refreshes the map and labels in the open window. Undo the source change and save again to restore the width. Compatible updates keep the document, undo history and camera in place. The inspector skips its rebuild while it has keyboard focus or pending tag edits.
+
+Hot Reload updates method bodies. Rebuild and restart after changing constants, embedded icons or startup-only controls. Save map edits first, then press **Ctrl+R** in the watch terminal to rebuild and restart. **Ctrl+C** stops the watcher. The published executables do not watch source files.
+
+If file changes go unnoticed on a shared drive, set `DOTNET_USE_POLLING_FILE_WATCHER=1` before starting. If the watcher stalls connecting to the app, run it from a regular local terminal with named pipe access. See [dotnet watch](https://learn.microsoft.com/dotnet/core/tools/dotnet-watch).
+
+## Build and test
+
+Use the .NET 10 SDK in this source directory.
+
+```sh
+dotnet build AtlasForge.slnx -c Release
+dotnet test AtlasForge.slnx -c Release --no-build
+dotnet run -c Release -- --smoke --startup
+dotnet run -c Release -- --test
+dotnet run -c Release -- --smoke
+dotnet run -c Release -- --smoke --stress
+dotnet run -c Release -- --smoke --stress --wide
+dotnet run -c Release -- --smoke --world --offline
+dotnet publish AtlasForge.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+dotnet publish AtlasForge.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+```
+
+The xUnit suite runs offline after restore without a desktop or GPU. The additional executable self-check covers projection, tile coverage, JSON, picking, shared-node styling, label stability, edits, overlap behavior, undo, deletion, XML and change export. The smoke test needs a desktop and GPU. It runs the editor offscreen and checks rendering, editing interactions and overview transitions. Diagnostics append to `results.txt` and overwrite `preview.png` in the working directory. Use a writable scratch folder. Passing an OSM XML path as the sole argument opens it with downloads paused.
+
+## Credits
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). See [third-party notices](THIRD-PARTY.txt) for runtime, font and library credits.

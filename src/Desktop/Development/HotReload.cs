@@ -1,0 +1,59 @@
+#if DEBUG
+using System.Reflection.Metadata;
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Threading;
+
+[assembly: MetadataUpdateHandler(typeof(AtlasForge.HotReload))]
+
+namespace AtlasForge;
+
+static class HotReload
+{
+    public static void UpdateApplication(Type[]? updatedTypes)
+    {
+        // The runtime can call this on a worker thread. Keep all editor state on the UI thread.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (
+                Application.Current?.ApplicationLifetime
+                    is IClassicDesktopStyleApplicationLifetime { MainWindow: Editor editor }
+                && editor.IsVisible
+            )
+                editor.RefreshAfterUpdate(updatedTypes);
+        });
+    }
+}
+
+partial class Editor
+{
+    internal void RefreshAfterUpdate(Type[]? types)
+    {
+        bool Changed(Type target) =>
+            types == null || types.Length == 0 || types.Any(t => t == target || t.DeclaringType == target);
+
+        // Styles and anchors are baked into meshes. Use the normal background build and
+        // keep the previous GPU buffers visible until their replacements are ready.
+        if (
+            Changed(typeof(Mesh))
+            || Changed(typeof(PenStyle))
+            || Changed(typeof(StrokeStyles))
+            || Changed(typeof(Label))
+            || Changed(typeof(Feature))
+            || Changed(typeof(Shape))
+        )
+        {
+            Doc.Index.Dirty.UnionWith(Doc.Index.Buckets.Keys);
+            Map.Rebuild(Doc.Index);
+        }
+        if (Changed(typeof(Editor)) || Changed(typeof(Ui)))
+        {
+            if (!tagDirty && !inspector.IsKeyboardFocusWithin)
+                Inspect();
+            RefreshHint();
+        }
+        overlay.RefreshAfterUpdate();
+        Map.RequestNextFrameRendering();
+    }
+}
+#endif

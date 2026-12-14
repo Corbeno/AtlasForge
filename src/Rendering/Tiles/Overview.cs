@@ -1,0 +1,208 @@
+using System.Net;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+
+namespace AtlasForge.Rendering;
+
+public sealed class Overview : IDisposable
+{
+    readonly Camera camera;
+    readonly Action redraw;
+    readonly Action<string> status;
+    readonly Dictionary<Raster, RasterCache.Image> images = new();
+    readonly Dictionary<Raster, CancellationTokenSource> requests = new();
+    readonly HashSet<Raster> missed = new();
+    readonly DispatcherTimer timer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(RenderMetrics.TileScheduleMs),
+    };
+    readonly List<Raster> visible = new();
+    bool active;
+    bool online;
+    bool closed;
+    DateTimeOffset retry;
+    string message = "";
+    public int Ready => visible.Count(images.ContainsKey);
+    public int Total => visible.Count;
+
+    public Overview(Camera camera, Action redraw, Action<string> status)
+    {
+        this.camera = camera;
+        this.redraw = redraw;
+        this.status = status;
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            Schedule();
+        };
+    }
+
+    public void Change(bool enabled, bool network)
+    {
+        if (!enabled && !active)
+            return;
+        var oldZ = visible.Count == 0 ? -1 : visible[0].Z;
+        bool paused = online && !network;
+        if (online != network || active != enabled)
+        {
+            missed.Clear();
+            message = "";
+        }
+        active = enabled;
+        online = network;
+        visible.Clear();
+        if (active)
+        {
+            int z = Math.Clamp(
+                (int)Math.Round(camera.Zoom, MidpointRounding.AwayFromZero),
+                0,
+                MapDefaults.ReferenceZoom
+            );
+            visible.AddRange(
+                Raster
+                    .Visible(camera.View, z)
+                    .OrderBy(t => (t.Bounds.Center - camera.Center).ToVector().Length)
+            );
+            missed.RemoveWhere(k => !visible.Contains(k));
+        }
+        foreach (var (key, ct) in requests.ToArray())
+            if (!visible.Contains(key) || paused)
+                ct.Cancel();
+        if (!enabled || visible.Count == 0 || oldZ != visible[0].Z)
+            timer.Stop();
+        if (enabled && !timer.IsEnabled)
+            timer.Start();
+    }
+
+    void Schedule()
+    {
+        if (closed || !active)
+            return;
+        var now = DateTimeOffset.UtcNow;
+        foreach (var key in visible)
+        {
+            if (requests.Count >= DownloadLimits.ParallelRequests)
+                break;
+            if (requests.ContainsKey(key) || missed.Contains(key))
+                continue;
+            if (images.TryGetValue(key, out var entry) && (!online || entry.Expires > now))
+                continue;
+            if (online && now < retry)
+                return;
+            var cancel = new CancellationTokenSource();
+            requests.Add(key, cancel);
+            Request(key, cancel, online);
+        }
+        if (!active)
+            return;
+        string line =
+            Ready == Total ? $"Overview · zoom to {Camera.EditingZoom} to edit"
+            : !online ? "Overview · paused, cached tiles only"
+            : now < retry ? message
+            : $"Loading map · {Ready}/{Total}";
+        if (line != message)
+        {
+            message = line;
+            status(line);
+        }
+    }
+
+    async void Request(Raster key, CancellationTokenSource cancel, bool network)
+    {
+        try
+        {
+            var result = await Task.Run(() => RasterCache.Get(key, network, cancel.Token), cancel.Token);
+            if (cancel.IsCancellationRequested || closed)
+            {
+                result?.Bitmap.Dispose();
+                return;
+            }
+            if (result == null)
+            {
+                missed.Add(key);
+                return;
+            }
+            if (images.Remove(key, out var old))
+                old.Bitmap.Dispose();
+            images[key] = result;
+            if (result.Expires <= DateTimeOffset.UtcNow)
+                missed.Add(key);
+            if (images.Count > Math.Max(RenderMetrics.TileCacheSize, visible.Count))
+            {
+                var drop = images.Keys.First(k => !visible.Contains(k));
+                images.Remove(drop, out var victim);
+                victim!.Bitmap.Dispose();
+            }
+            redraw();
+        }
+        catch (Exception ex)
+        {
+            if (!cancel.IsCancellationRequested && active)
+            {
+                retry = DateTimeOffset.UtcNow.AddSeconds(
+                    ex
+                        is HttpRequestException
+                        {
+                            StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.Forbidden
+                        }
+                        ? 60
+                        : 8
+                );
+                message = "Map tiles · " + ex.GetBaseException().Message;
+                status(message);
+                DispatcherTimer.RunOnce(
+                    () =>
+                    {
+                        if (!closed && active)
+                            Schedule();
+                    },
+                    retry - DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(60)
+                );
+            }
+        }
+        finally
+        {
+            requests.Remove(key);
+            cancel.Dispose();
+            if (!timer.IsEnabled)
+                Schedule();
+        }
+    }
+
+    public void Draw(DrawingContext dc, double dpi)
+    {
+        // Draw coarser cached parents during zoom-in without requesting offscreen data.
+        Point Round(Point p) => new(Math.Round(p.X * dpi) / dpi, Math.Round(p.Y * dpi) / dpi);
+        Rect Dest(Rect box) => new(Round(camera.Screen(box.TopLeft)), Round(camera.Screen(box.BottomRight)));
+        foreach (var key in visible)
+        {
+            var box = key.Bounds;
+            var parent = key;
+            while (parent.Z > 0 && !images.ContainsKey(parent))
+                parent = parent.Parent;
+            if (images.TryGetValue(parent, out var entry))
+            {
+                var image = entry.Bitmap;
+                double ratio = image.Size.Width / parent.Span;
+                var src = new Rect((box.TopLeft - parent.Bounds.TopLeft) * ratio, box.Size * ratio);
+                dc.DrawImage(image, src, Dest(box));
+            }
+            if (parent != key && key.Z < MapDefaults.ReferenceZoom)
+                foreach (var sub in Raster.Visible(box, key.Z + 1))
+                    if (images.TryGetValue(sub, out var child))
+                        dc.DrawImage(child.Bitmap, Dest(sub.Bounds));
+        }
+    }
+
+    public void Dispose()
+    {
+        closed = true;
+        Change(false, false);
+        foreach (var image in images.Values)
+            image.Bitmap.Dispose();
+        images.Clear();
+    }
+}

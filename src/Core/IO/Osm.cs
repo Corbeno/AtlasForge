@@ -1,0 +1,187 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Net;
+using System.Xml;
+using Avalonia;
+
+namespace AtlasForge.Core;
+
+public static class Osm
+{
+    public static List<Feature> Read(Stream stream)
+    {
+        using var r = XmlReader.Create(
+            stream,
+            new()
+            {
+                IgnoreComments = true,
+                IgnoreWhitespace = true,
+                DtdProcessing = DtdProcessing.Prohibit,
+            }
+        );
+        var data = new List<Feature>();
+        string Req(string key) =>
+            r.GetAttribute(key) ?? throw new InvalidDataException($"Missing {key} on {r.Name}");
+        long Id(string key) => XmlConvert.ToInt64(Req(key));
+        if (r.MoveToContent() != XmlNodeType.Element || r.Name != "osm")
+            throw new InvalidDataException("Expected OSM XML (.osm).");
+        var refs = new List<long>();
+        while (r.Read())
+        {
+            if (r.NodeType != XmlNodeType.Element || r.Depth != 1)
+                continue;
+            Kind kind;
+            switch (r.Name)
+            {
+                case "node":
+                    kind = Kind.Node;
+                    break;
+                case "way":
+                    kind = Kind.Way;
+                    break;
+                case "relation":
+                    kind = Kind.Relation;
+                    break;
+                default:
+                    continue;
+            }
+            var k = new Key(kind, Id("id"));
+            int version = int.Parse(r.GetAttribute("version") ?? "0");
+            string? action = r.GetAttribute("action");
+            if (k.Id < 0 && action != "delete")
+                action = "create";
+            Point p = default;
+            if (kind == Kind.Node && (action != "delete" || r.GetAttribute("lat") != null))
+            {
+                double lat = XmlConvert.ToDouble(Req("lat"));
+                double lon = XmlConvert.ToDouble(Req("lon"));
+                if (!(Math.Abs(lat) <= 90 && Math.Abs(lon) <= 180))
+                    throw new InvalidDataException("Invalid node coordinates");
+                p = Mercator.Project(lat, lon);
+            }
+            refs.Clear();
+            List<Member>? members = null;
+            Dictionary<string, string>? tags = null;
+            if (!r.IsEmptyElement)
+                while (r.Read() && r.Depth > 1)
+                {
+                    if (r.NodeType != XmlNodeType.Element)
+                        continue;
+                    switch (r.Name)
+                    {
+                        case "tag":
+                            (tags ??= new())[Req("k")] = Req("v");
+                            break;
+                        case "nd":
+                            refs.Add(Id("ref"));
+                            break;
+                        case "member":
+                            (members ??= new()).Add(
+                                new(
+                                    new(Enum.Parse<Kind>(Req("type"), true), Id("ref")),
+                                    r.GetAttribute("role") ?? ""
+                                )
+                            );
+                            break;
+                    }
+                }
+            data.Add(new(k, version, p, refs.ToArray(), tags ?? Feature.Empty, members?.ToArray(), action));
+        }
+        return data;
+    }
+
+    public static List<Feature> Open(string path)
+    {
+        using var s = File.OpenRead(path);
+        if (!path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase))
+            return Read(s);
+        using var zip = new GZipStream(s, CompressionMode.Decompress);
+        return Read(zip);
+    }
+
+    public static void Write(Stream stream, Feature[] items, bool diff)
+    {
+        using var w = XmlWriter.Create(
+            stream,
+            new() { Indent = true, Encoding = new System.Text.UTF8Encoding(false) }
+        );
+        void Attr(string k, string v) => w.WriteAttributeString(k, v);
+        void Num(string k, long v) => Attr(k, XmlConvert.ToString(v));
+        w.WriteStartElement(diff ? "osmChange" : "osm");
+        Attr("version", "0.6");
+        Attr("generator", "AtlasForge 0.1");
+        void WriteOne(Feature f)
+        {
+            w.WriteStartElement(f.Key.Type.ToString().ToLowerInvariant());
+            Num("id", f.Key.Id);
+            if (f.Version != 0)
+                Num("version", f.Version);
+            if (!diff && f.Action is "modify" or "delete")
+                Attr("action", f.Action);
+            if (f.Key.Type == Kind.Node)
+            {
+                Attr("lat", Mercator.Lat(f.Position.Y).ToString("F7", CultureInfo.InvariantCulture));
+                Attr("lon", Mercator.Lon(f.Position.X).ToString("F7", CultureInfo.InvariantCulture));
+            }
+            foreach (var id in f.Nodes)
+            {
+                w.WriteStartElement("nd");
+                Num("ref", id);
+                w.WriteEndElement();
+            }
+            if (f.Members != null)
+                foreach (var m in f.Members)
+                {
+                    w.WriteStartElement("member");
+                    Attr("type", m.Ref.Type.ToString().ToLowerInvariant());
+                    Num("ref", m.Ref.Id);
+                    Attr("role", m.Role);
+                    w.WriteEndElement();
+                }
+            foreach (var (k, v) in f.Tags)
+            {
+                w.WriteStartElement("tag");
+                Attr("k", k);
+                Attr("v", v);
+                w.WriteEndElement();
+            }
+            w.WriteEndElement();
+        }
+        if (diff)
+        {
+            foreach (var op in new[] { "create", "modify", "delete" })
+            {
+                var group = items
+                    .Where(f => f.Action == op)
+                    .OrderBy(f => op == "delete" ? -(int)f.Key.Type : (int)f.Key.Type)
+                    .ToArray();
+                if (group.Length == 0)
+                    continue;
+                w.WriteStartElement(op);
+                foreach (var f in group)
+                    WriteOne(f);
+                w.WriteEndElement();
+            }
+        }
+        else
+            foreach (var f in items.OrderBy(f => f.Key.Type))
+                WriteOne(f);
+        w.WriteEndElement();
+    }
+
+    public static void Save(string path, Feature[] items, bool diff)
+    {
+        var tmp = path + "." + Guid.NewGuid() + ".tmp";
+        try
+        {
+            using (var file = File.Create(tmp))
+                Write(file, items, diff);
+            File.Move(tmp, path, true);
+        }
+        finally
+        {
+            if (File.Exists(tmp))
+                File.Delete(tmp);
+        }
+    }
+}

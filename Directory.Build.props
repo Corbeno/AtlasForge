@@ -1,0 +1,12 @@
+<Project>
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <AvaloniaVersion>11.3.23</AvaloniaVersion>
+        <Version>0.6.0</Version>
+    </PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="Roslynator.Analyzers" Version="4.16.1" PrivateAssets="all" />
+    </ItemGroup>
+</Project>

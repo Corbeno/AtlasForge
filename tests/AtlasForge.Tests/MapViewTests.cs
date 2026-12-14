@@ -1,0 +1,77 @@
+namespace AtlasForge.Tests;
+
+public class MapViewTests
+{
+    [Fact]
+    public void FreshCameraFitsWholeWorld()
+    {
+        var camera = new Camera { Size = new(1070, 804) };
+        camera.Constrain();
+        Assert.Equal(camera.WorldZoom, camera.Zoom);
+        Assert.Equal(Mercator.Project(0, 0), camera.Center);
+        Assert.True(camera.UseTiles(false));
+        var tiles = Raster.Visible(camera.View, 2).ToArray();
+        Assert.Equal(16, tiles.Length);
+        Assert.Equal(16, tiles.Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData(15.49, false, true)]
+    [InlineData(15.5, false, false)]
+    [InlineData(19, false, false)]
+    [InlineData(9, true, false)]
+    public void TileSwitchHonorsLocalFilesAndEditingBoundary(double zoom, bool file, bool tiles) =>
+        Assert.Equal(tiles, new Camera { Zoom = zoom }.UseTiles(file));
+
+    [Theory]
+    [InlineData(-33.87, 151.21, 12.75)]
+    [InlineData(48.85, 2.29, 18.35)]
+    public void SavedViewRoundTripsAfterReplacingExistingFile(double lat, double lon, double zoom)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var c = new Camera { Center = Mercator.Project(lat, lon), Zoom = zoom };
+            Assert.True(new MapView(0, 0, 10).Save(path));
+            Assert.True(MapView.From(c).Save(path));
+            var restored = Assert.IsType<MapView>(MapView.Read(path));
+            Assert.Equal(zoom, restored.Zoom);
+            Assert.Equal(lat, restored.Latitude, 8);
+            Assert.Equal(lon, restored.Longitude, 8);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("""{"Latitude":45,"Zoom":18}""")]
+    [InlineData("""{"Latitude":99,"Longitude":0,"Zoom":18}""")]
+    [InlineData("""{"Latitude":0,"Longitude":0,"Zoom":24}""")]
+    public void InvalidSettingsDoNotSelectAnAccidentalLocation(string json)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, json);
+            Assert.Null(MapView.Read(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void PointerStaysOverSameCoordinatesAcrossZoomBoundary()
+    {
+        var c = new Camera { Size = new(1200, 800), Zoom = 14 };
+        Point pointer = new(140, 250);
+        var world = c.World(pointer);
+        c.ZoomAt(pointer, 3.45);
+        Assert.Equal(world.X, c.World(pointer).X, 6);
+        Assert.Equal(world.Y, c.World(pointer).Y, 6);
+    }
+}

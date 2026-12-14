@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+        <ApplicationManifest>app.manifest</ApplicationManifest>
+        <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
+    </PropertyGroup>
+    <ItemGroup>
+        <Compile Include="src/Desktop/**/*.cs" />
+        <ProjectReference Include="src/Core/AtlasForge.Core.csproj" />
+        <ProjectReference Include="src/Rendering/AtlasForge.Rendering.csproj" />
+        <EmbeddedResource Include="assets/*.zip" LogicalName="AtlasForge.%(Filename)%(Extension)" />
+        <EmbeddedResource
+            Include="assets/icons/*.svg"
+            LogicalName="AtlasForge.Icons.%(Filename)%(Extension)"
+        />
+        <EmbeddedResource Include="THIRD-PARTY.txt" />
+        <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
+        <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
+        <PackageReference Include="Avalonia.Fonts.Inter" Version="$(AvaloniaVersion)" />
+        <InternalsVisibleTo Include="AtlasForge.Tests" />
+    </ItemGroup>
+</Project>
