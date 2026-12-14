@@ -3,12 +3,13 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
-using K = Avalonia.Input.Key;
+using B = AtlasForge.Keybinds;
 using Palette = AtlasForge.Theme;
 using Tags = System.Collections.Generic.Dictionary<string, string>;
 
@@ -199,7 +200,7 @@ sealed class PresetPicker : Window
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         var body = Columns("0.86*,1,1.14*", left, new Border { Background = Edge }, scroll);
-        apply = Btn("Apply preset", Accept, "check", "Ctrl+Enter", true);
+        apply = Btn("Apply preset", Accept, "check", B.Accept, true);
         var bottom = Columns("*,Auto", summary, Row(9, Btn("Cancel", () => Close()), apply));
         bottom.Margin = new(18, 12);
         var root = new Grid { RowDefinitions = new("Auto,1,*,1,Auto"), Background = Palette.Panel };
@@ -224,39 +225,50 @@ sealed class PresetPicker : Window
             if (!searching)
                 Display(list.SelectedItem as TagPreset);
         };
-        query.KeyDown += (_, e) =>
-        {
-            if (e.Key is K.Up or K.Down && list.ItemCount > 0)
+        query.AddHandler(
+            KeyDownEvent,
+            (_, e) =>
             {
-                list.SelectedIndex = Math.Clamp(
-                    list.SelectedIndex + (e.Key == K.Up ? -1 : 1),
-                    0,
-                    list.ItemCount - 1
-                );
-                list.ScrollIntoView(list.SelectedIndex);
-                e.Handled = true;
-            }
-            if (e.Key == K.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Control))
+                if ((B.Previous.Matches(e) || B.Next.Matches(e)) && list.ItemCount > 0)
+                {
+                    list.SelectedIndex = Math.Clamp(
+                        list.SelectedIndex + (B.Previous.Matches(e) ? -1 : 1),
+                        0,
+                        list.ItemCount - 1
+                    );
+                    list.ScrollIntoView(list.SelectedIndex);
+                    e.Handled = true;
+                }
+                if (B.Choose.Matches(e))
+                {
+                    if (inputs.Values.FirstOrDefault() is { } input)
+                        input.Focus();
+                    else
+                        apply.Focus();
+                    e.Handled = true;
+                }
+            },
+            RoutingStrategies.Tunnel
+        );
+        AddHandler(
+            KeyDownEvent,
+            (_, e) =>
             {
-                if (inputs.Values.FirstOrDefault() is { } input)
-                    input.Focus();
+                if (B.ClosePicker.Matches(e))
+                    Close();
+                else if (B.Accept.Matches(e))
+                    Accept();
+                else if (B.Find.Matches(e))
+                {
+                    query.Focus();
+                    query.SelectAll();
+                }
                 else
-                    apply.Focus();
+                    return;
                 e.Handled = true;
-            }
-        };
-        KeyDown += (_, e) =>
-        {
-            if (e.Key == K.Escape)
-                Close();
-            else if (e.Key == K.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control))
-                Accept();
-            else if (e.Key == K.F && e.KeyModifiers.HasFlag(KeyModifiers.Control))
-            {
-                query.Focus();
-                query.SelectAll();
-            }
-        };
+            },
+            RoutingStrategies.Tunnel
+        );
         Opened += (_, _) =>
         {
             Search(initial ?? previous?.Id);
@@ -415,14 +427,18 @@ sealed class PresetPicker : Window
             popup.Hide();
             pick(item);
         }
-        find.KeyDown += (_, e) =>
-        {
-            if (e.Key == K.Enter && options.Items.Cast<T>().FirstOrDefault() is { } item)
+        find.AddHandler(
+            KeyDownEvent,
+            (_, e) =>
             {
-                e.Handled = true;
-                Select(item);
-            }
-        };
+                if (B.Choose.Matches(e) && options.Items.Cast<T>().FirstOrDefault() is { } item)
+                {
+                    e.Handled = true;
+                    Select(item);
+                }
+            },
+            RoutingStrategies.Tunnel
+        );
         options.SelectionChanged += (_, _) =>
         {
             if (options.SelectedItem is T value)

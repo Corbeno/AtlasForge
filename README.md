@@ -7,13 +7,17 @@ AtlasForge is a desktop editor for OpenStreetMap nodes and ways. It uses Avaloni
 - **Windows** — Run `AtlasForge.exe`. The build is unsigned. Use a GPU driver with Direct3D 11 support for ANGLE, or desktop OpenGL 3.3.
 - **Linux** — Extract `tar -xzf AtlasForge-linux-x64.tar.gz`, then run `./AtlasForge`. Use a glibc distribution with an X11 or XWayland desktop, fontconfig, libX11, libICE, libSM, libXext and a working GLX 3.3+ or EGL / GLES 3 driver. This build was cross-published from Windows. A Linux desktop was unavailable for testing.
 
-The first launch shows the world. Scroll to zoom, or Shift + double-click a place to edit there. When **Live data** is on, visible editing areas are sent as bounding boxes to the [OpenStreetMap editing API](https://wiki.openstreetmap.org/wiki/API_v0.6) at zoom 15.5 through 23. Click **Live data** to pause. Search by decimal coordinates such as `48.8583, 2.2945` or by name or object ID within already loaded data, for example `Way 124865439`. Text search stays local.
+The first launch shows the world. Scroll to zoom, or Shift + double-click a place to edit there. When **Live data** is on, visible editing areas are sent as bounding boxes to the [OpenStreetMap editing API](https://wiki.openstreetmap.org/wiki/API_v0.6) at zoom 15.5 through 23. Click **Live data** to pause.
+
+Use **Settings** in the top right to change map display, snapping, imagery and preset data. Changes take effect immediately. **F1** opens **Keybinds** by default. Click a shortcut, press the new combination and click **Save**. You can change each alternate separately. If another action in the same context uses the combination, choose a different one or reassign the other action first. Use the reset arrow beside an action or **Reset all** to restore defaults.
+
+AtlasForge saves customized shortcuts in `AtlasForge/keybinds.json` under local application data (or under `ATLASFORGE_DATA` if set). Mouse gestures are listed for reference. Keyboard defaults are defined in [Keybinds.cs](src/Desktop/UI/Keybinds.cs).
 
 AtlasForge remembers the center and zoom of the last place you viewed, including places in tile mode. It saves after navigation settles and when the window closes. Returning to the full world or opening a local file leaves your place intact. Start with `--world` to bypass restoration. To reset the location, close AtlasForge and delete `AtlasForge/view.json` under local application data (or under `ATLASFORGE_DATA` if set). This file stores only latitude, longitude and zoom. Save your edits separately.
 
 ## Satellite imagery
 
-At zoom 15.5 or above, select **Satellite** under **Display & editing**. The renderer places aerial and satellite photos beneath the OSM geometry and reduces polygon opacity. Turn off **Labels** or **Nodes** if the map is crowded. The world overview continues to use OSM tiles.
+At zoom 15.5 or above, select **Satellite** under **Settings → Imagery**. The renderer places aerial and satellite photos beneath the OSM geometry and reduces polygon opacity. In **Settings → Display & editing**, turn off **Labels** or **Nodes** if the map is crowded. The world overview continues to use OSM tiles.
 
 **Ctrl + left drag** shifts only the imagery. Use the arrows for 0.25 m steps. Positive E moves east and positive N moves north. **Reset** restores zero offset. Check against reliable local control points or GPS traces before tracing. Photos can be old or displaced, and tall buildings can lean. Recheck the alignment when moving to another area. Offsets stay in memory for the current document and never change OSM coordinates or exports.
 
@@ -43,7 +47,7 @@ The picker uses a native form renderer. Translated interfaces, relation editing 
 
 ### Updating without rebuilding
 
-At the bottom of the inspector, choose **Check for updates**. AtlasForge checks the iD tagging schema and Name Suggestion Index independently on the official npm registry only on request. If a newer compatible release is available, select **Install**. The new data becomes available immediately and is saved for this user. The check sends no map or search data. **Use bundled** in the same dialog removes a downloaded override.
+In **Settings → Presets**, choose **Check for updates**. AtlasForge checks the iD tagging schema and Name Suggestion Index independently on the official npm registry only on request. If a newer compatible release is available, select **Install**. The new data becomes available immediately and is saved for this user. The check sends no map or search data. **Use bundled** in the same dialog removes a downloaded override.
 
 The updater verifies the SHA-512 digest published by npm and validates the catalog before replacing the previous file. It extracts only selected data files and the license. No npm install or package scripts are involved. New major versions require a compatibility review. A missing or unreadable override falls back to the embedded bundle. Overrides live in `AtlasForge/iD-presets.zip` and `AtlasForge/iD-brands.zip` under the local application data folder, or under the base folder selected by `ATLASFORGE_DATA`.
 
@@ -102,12 +106,11 @@ Following [iD's map loader](https://github.com/openstreetmap/iD/blob/develop/mod
 | Edit tags | Use the inspector and click Apply tags. Press Enter in a value field to apply |
 | Find or change a feature preset | P while a feature is selected |
 | Search and apply a preset | Ctrl+F to focus preset search, Ctrl+Enter to apply |
-| Undo or redo | Ctrl+Z or Ctrl+Y |
-| Jump or search | Ctrl+F |
+| Undo or redo | Ctrl+Z or Ctrl+Y (also Ctrl+Shift+Z) |
 | Open, save a copy, export edits | Ctrl+O, Ctrl+S, Ctrl+Shift+S |
 | Shortcut help | F1 |
 
-Drag the inspector divider to widen long tag fields. A shared node moves for every way that uses it. New objects use negative IDs. Areas are closed ways, initially tagged `area=yes`. Add appropriate descriptive tags before using the data elsewhere.
+Click a node or way edge to open the inspector over the map. Click empty space or the interior of an area to deselect. Drag the inspector divider to widen long tag fields. A shared node moves for every way that uses it. New objects use negative IDs. Areas are closed ways, initially tagged `area=yes`. Add appropriate descriptive tags before using the data elsewhere.
 
 ## Data and limits
 

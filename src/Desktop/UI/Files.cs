@@ -33,14 +33,6 @@ partial class Editor
         return await window.ShowDialog<bool>(this);
     }
 
-    async void Help() =>
-        await Ask(
-            "Keyboard & mouse",
-            $"S   Select     N   Point     W   Way     A   Area\nP   Feature presets\nG   World map     Esc   Return to last view\nF   Fit loaded objects     + / −   Zoom\nCtrl+F   Search by name, object ID or coordinates\nCtrl+Z / Y   Undo / redo     Delete   Delete object\nCtrl+O   Open     Ctrl+S   Save     Ctrl+Shift+S   Export\n\nDrag with the right or middle mouse button to pan in any tool. Double-click an edge to insert a node. Alt-click to pick a way through a node.\n\nWhile drawing, hold Shift to bypass snapping. Backspace removes a vertex. Enter or double-click finishes. Escape cancels.\n\nIn the overview, Shift + double-click jumps to editing. Live mode requests editable data at zoom {Camera.EditingZoom} and above, and map tiles below it. Files are local. No edits are uploaded.\n© OpenStreetMap contributors · ODbL\nhttps://www.openstreetmap.org/copyright",
-            "Close",
-            false
-        );
-
     async Task<bool> MayDiscard() =>
         !Unsaved
         || await Ask(

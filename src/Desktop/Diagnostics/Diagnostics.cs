@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace AtlasForge;
 
@@ -198,8 +199,72 @@ partial class Editor
         return this;
     }
 
+    async Task ExerciseKeybinds()
+    {
+        var original = keybindPath;
+        keybindPath = Path.GetTempFileName();
+        try
+        {
+            foreach (var reset in new[] { false, true })
+            {
+                var dialog = reset ? ShortcutDialog(null, null) : ShortcutDialog(Keybinds.Point, 0);
+                dialog.WindowStartupLocation = WindowStartupLocation.Manual;
+                dialog.Position = new(-6900, -6900);
+                dialog.ShowInTaskbar = dialog.ShowActivated = false;
+                var result = dialog.ShowDialog<bool>(this);
+                dialog.UpdateLayout();
+                var save = dialog.GetVisualDescendants().OfType<Button>().Last();
+                if (!reset)
+                {
+                    void PressKey(Avalonia.Input.Key key) =>
+                        save.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = key });
+                    PressKey(Avalonia.Input.Key.W);
+                    if (save.IsEnabled)
+                        throw new Exception("Conflicting shortcut allowed");
+                    PressKey(Avalonia.Input.Key.J);
+                }
+                if (!save.IsEnabled)
+                    throw new Exception("Valid shortcut blocked");
+                save.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                if (
+                    !await result
+                    || !KeybindStore.Load(keybindPath)
+                    || Keybinds.Point.Keys != (reset ? "N" : "J")
+                )
+                    throw new Exception("Shortcut persistence failed");
+                if (ToolTip.GetTip(modes[(int)Tool.Point]) as string != Keybinds.Point.Tip)
+                    throw new Exception("Shortcut tooltip did not refresh");
+            }
+            Program.Log("Keybind conflict, change, reload and reset passed.");
+        }
+        finally
+        {
+            File.Delete(keybindPath);
+            keybindPath = original;
+        }
+    }
+
     async void ExercisePresets()
     {
+        await ExerciseKeybinds();
+        foreach (var keys in new[] { false, true })
+        {
+            var dialog = SettingsDialog(keys);
+            dialog.WindowStartupLocation = WindowStartupLocation.Manual;
+            dialog.Position = new(-6900, -6900);
+            dialog.ShowInTaskbar = dialog.ShowActivated = false;
+            var closed = dialog.ShowDialog(this);
+            if (sections.SelectedIndex != (keys ? keybindsIndex : 0))
+                throw new Exception("Wrong settings section");
+            for (int i = 0; i < sections.Items.Count; i++)
+            {
+                sections.SelectedIndex = i;
+                dialog.UpdateLayout();
+            }
+            dialog.Close();
+            await closed;
+        }
+        Program.Log("Settings navigation and reopening passed.");
         UseCatalog(await initialCatalog);
         var node = Doc.Node(Cam.Center);
         Commit([node], node.Key);
@@ -397,7 +462,14 @@ partial class Editor
         }
         Replace(new Document(), "UI checks", false);
         SetMode(Tool.Point);
+        UpdateLayout();
+        var canvas = Map.Bounds;
         Click(new(210, 210));
+        UpdateLayout();
+        Test(
+            sidebar.IsVisible && Map.Bounds == canvas && overlay.Bounds == canvas,
+            "Stable map on selection"
+        );
         Test(Doc.Changes == 1, "Draw node");
         rows[0].Key.Text = "name";
         rows[0].Value.Text = "UI check";
@@ -414,6 +486,13 @@ partial class Editor
         Click(new(300, 500));
         Finish();
         Test(Doc.Items.Values.Any(f => f.Area), "Draw polygon");
+        Test(sidebar.IsVisible, "Inspect newly drawn area");
+        Click(new(300, 440));
+        UpdateLayout();
+        Test(Map.Bounds == canvas && overlay.Bounds == canvas, "Stable map on deselection");
+        Test(Selected == null && !sidebar.IsVisible && !splitter.IsVisible, "Deselect inside area");
+        Click(new(300, 400));
+        Test(Selected?.Type == Kind.Way && sidebar.IsVisible, "Inspect area edge");
         SetMode(Tool.Way);
         Click(new(200, 350));
         Click(new(400, 350));

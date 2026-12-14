@@ -1,4 +1,3 @@
-using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -8,6 +7,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
+using B = AtlasForge.Keybinds;
 using Palette = AtlasForge.Theme;
 
 namespace AtlasForge;
@@ -29,11 +29,12 @@ partial class Editor : Window
     internal readonly Overview Tiles;
     readonly Border toolbar;
     readonly Border overviewBar;
-    readonly Grid editPane;
-    readonly ScrollViewer overviewPane;
+    readonly Grid body;
+    readonly Border sidebar;
+    readonly GridSplitter splitter;
+    GridLength inspectorWidth = new(366);
+    readonly Control settings;
     readonly ScrollViewer inspectorScroll;
-    readonly TextBlock location = T("", UiMetrics.SectionFont, Mint, true);
-    readonly Button resume;
     readonly Button backToEdit;
     (Point Center, double Zoom)? previousView;
     string? viewPath = Program.Args.Contains("--smoke") ? null : MapView.FilePath;
@@ -50,7 +51,6 @@ partial class Editor : Window
     readonly TextBlock gpu = T("GPU", UiMetrics.SmallFont, Muted);
     readonly TextBlock hint = T("", UiMetrics.SmallFont, Text, true);
     readonly TextBlock changes = T("", UiMetrics.SmallFont, Mint, true);
-    readonly TextBox search = Field("Latitude, longitude or loaded name");
     readonly Button[] modes = new Button[4];
     readonly Button undo;
     readonly Button redo;
@@ -68,6 +68,8 @@ partial class Editor : Window
 
     public Editor()
     {
+        if (!Program.Args.Contains("--smoke"))
+            keybindLoadFailed = !KeybindStore.Load(keybindPath);
         Width = UiMetrics.InitialWidth;
         Height = UiMetrics.InitialHeight;
         MinWidth = UiMetrics.MinWindowWidth;
@@ -101,8 +103,8 @@ partial class Editor : Window
             overlay.InvalidateVisual();
             ToolTip.SetTip(gpu, Map.Device);
         };
-        undo = Btn("", () => History(false), "undo", "Undo   Ctrl+Z", flat: true);
-        redo = Btn("", () => History(true), "redo", "Redo   Ctrl+Y", flat: true);
+        undo = Btn("", () => History(false), "undo", B.Undo, flat: true);
+        redo = Btn("", () => History(true), "redo", B.Redo, flat: true);
         live = Btn("", ToggleLive, tip: "Pause or resume map tiles and editable data");
         var logo = Row(8, Icon("brand", Mint, 27), T("AtlasForge", UiMetrics.TitleFont, Palette.Text, true));
         logo.Margin = new(0, 0, 15, 0);
@@ -110,38 +112,30 @@ partial class Editor : Window
             4,
             logo,
             Rule(true),
-            Btn("Open", () => Open(), "open", "Open OSM XML   Ctrl+O", flat: true),
-            Btn("Save", () => Save(false), "save", "Save as .osm   Ctrl+S", flat: true),
-            Btn("Export", () => Save(true), "export", "Export .osc changes   Ctrl+Shift+S", flat: true),
+            Btn("", NewLive, "plus", "New live map", flat: true),
+            Btn("Open", Open, "open", B.Open, flat: true),
+            Btn("Save", () => Save(false), "save", B.Save, flat: true),
+            Btn("Export", () => Save(true), "export", B.Export, flat: true),
             Rule(true),
             undo,
             redo
         );
-        var right = Row(8, live, Btn("", Help, "help", "Keyboard shortcuts   F1", flat: true));
-        right.Margin = new(14, 0, 0, 0);
-        var find = Columns("*,Auto", search, Btn("", Go, "go", "Go to location"));
-        find.MaxWidth = 415;
-        find.Margin = new(20, 0, 0, 0);
-        find.VerticalAlignment = VerticalAlignment.Center;
-        search.KeyDown += (_, e) =>
-        {
-            if (e.Key == Avalonia.Input.Key.Enter)
-            {
-                e.Handled = true;
-                Go();
-            }
-        };
+        var right = Row(
+            6,
+            live,
+            Rule(true),
+            Btn("", () => ShowSettings(true), "help", B.Help, flat: true),
+            Btn("Settings", () => ShowSettings(), "settings", "Settings", flat: true)
+        );
         var header = new Border
         {
             Padding = new(17, 11),
             Background = Palette.Panel,
             BorderBrush = Edge,
             BorderThickness = new(0, 0, 0, 1),
-            Child = Columns("Auto,*,Auto", left, find, right),
+            Child = Columns("Auto,*,Auto", left, new Border(), right),
         };
-        var mapArea = new Grid { ClipToBounds = true, Background = Base };
-        mapArea.Children.Add(Map);
-        mapArea.Children.Add(overlay);
+        var mapControls = new Grid { ClipToBounds = true };
         var tools = Row(3);
         for (int i = 0; i < 4; i++)
         {
@@ -150,7 +144,7 @@ partial class Editor : Window
                 tool.ToString(),
                 () => SetMode(tool),
                 tool.ToString().ToLowerInvariant(),
-                new[] { "Select or drag   S", "Add point   N", "Draw way   W", "Draw area   A" }[i],
+                B.ForTool(tool),
                 flat: true
             );
             tools.Children.Add(modes[i]);
@@ -159,13 +153,15 @@ partial class Editor : Window
         toolbar.HorizontalAlignment = HorizontalAlignment.Center;
         toolbar.VerticalAlignment = VerticalAlignment.Top;
         toolbar.Margin = new(0, 16);
-        mapArea.Children.Add(toolbar);
+        mapControls.Children.Add(toolbar);
+        backToEdit = Btn("Return to last view", ReturnToEdit, "undo", B.Return, flat: true);
         overviewBar = Card(
             Row(
                 10,
                 Icon("globe", Mint),
                 T("Overview", UiMetrics.BodyFont, Palette.Text, true),
-                Btn("Edit at center", EditCenter, "select", "Zoom to editing detail  ·  Enter", true)
+                Btn("Edit at center", EditCenter, "select", B.EditCenter, true),
+                backToEdit
             ),
             Palette.Panel,
             6
@@ -174,15 +170,15 @@ partial class Editor : Window
         overviewBar.HorizontalAlignment = HorizontalAlignment.Center;
         overviewBar.VerticalAlignment = VerticalAlignment.Top;
         overviewBar.Margin = new(0, 16);
-        mapArea.Children.Add(overviewBar);
+        mapControls.Children.Add(overviewBar);
         var nav = Card(
             Col(
                 2,
-                Btn("", () => Zoom(1), "plus", "Zoom in", flat: true),
-                Btn("", () => Zoom(-1), "minus", "Zoom out", flat: true),
+                Btn("", () => Zoom(1), "plus", B.ZoomIn, flat: true),
+                Btn("", () => Zoom(-1), "minus", B.ZoomOut, flat: true),
                 Rule(),
-                Btn("", WorldMap, "globe", "World map   G", flat: true),
-                Btn("", Fit, "fit", "Fit loaded data   F", flat: true)
+                Btn("", WorldMap, "globe", B.World, flat: true),
+                Btn("", Fit, "fit", B.Fit, flat: true)
             ),
             Palette.Panel,
             3
@@ -190,17 +186,17 @@ partial class Editor : Window
         nav.HorizontalAlignment = HorizontalAlignment.Right;
         nav.VerticalAlignment = VerticalAlignment.Top;
         nav.Margin = new(14, 16);
-        mapArea.Children.Add(nav);
-        finish = Btn("Finish", Finish, "check", "Enter", true);
+        mapControls.Children.Add(nav);
+        finish = Btn("Finish", Finish, "check", B.Finish, true);
         hintBox = Card(
-            Row(9, hint, finish, Btn("", () => SetMode(Tool.Select), "close", "Cancel   Esc", flat: true)),
+            Row(9, hint, finish, Btn("", () => SetMode(Tool.Select), "close", B.Cancel, flat: true)),
             Palette.Panel,
             6
         );
         hintBox.HorizontalAlignment = HorizontalAlignment.Center;
         hintBox.VerticalAlignment = VerticalAlignment.Bottom;
         hintBox.Margin = new(0, 0, 0, 46);
-        mapArea.Children.Add(hintBox);
+        mapControls.Children.Add(hintBox);
         var credit = Card(
             Col(2, T("© OpenStreetMap contributors  ·  ODbL", UiMetrics.CaptionFont, Muted), imageryCredit),
             Palette.Panel,
@@ -211,7 +207,7 @@ partial class Editor : Window
         credit.VerticalAlignment = VerticalAlignment.Bottom;
         credit.Margin = new(12);
         ToolTip.SetTip(credit, "https://www.openstreetmap.org/copyright");
-        mapArea.Children.Add(credit);
+        mapControls.Children.Add(credit);
 #if DEBUG
         // Keep compiler errors visible even while live map downloads update the status bar.
         var diagnostic = Note("");
@@ -221,7 +217,7 @@ partial class Editor : Window
         shaderBanner.Margin = new(20, 78, 76, 0);
         shaderBanner.VerticalAlignment = VerticalAlignment.Top;
         shaderBanner.IsVisible = false;
-        mapArea.Children.Add(shaderBanner);
+        mapControls.Children.Add(shaderBanner);
         Map.ShaderReloaded += error =>
         {
             shaderBanner.IsVisible = error != null;
@@ -229,7 +225,7 @@ partial class Editor : Window
             ToolTip.SetTip(shaderBanner, error);
         };
 #endif
-        var pane = new Grid { RowDefinitions = new("Auto,*,Auto") };
+        var pane = new Grid { RowDefinitions = new("Auto,*") };
         var title = Columns("*,Auto", T("Inspector", 17, Palette.Text, true), changes);
         title.Margin = new(17, 18, 17, 12);
         pane.Children.Add(title);
@@ -248,74 +244,15 @@ partial class Editor : Window
             flat: true
         );
         schemaButton.IsEnabled = false;
-        var footer = Col(
-            4,
-            Rule(),
-            Columns("*,Auto", schemaVersion, schemaButton),
-            Section("Display & editing"),
-            Row(9, Check("Labels", true, v =>
-                {
-                    overlay.Names = v;
-                    overlay.InvalidateVisual();
-                }), Check("Nodes", true, v =>
-                {
-                    Map.Nodes = v;
-                    Map.RequestNextFrameRendering();
-                }), Check("Snap", true, v => snap = v)),
-            ImageryControls()
-        );
-        footer.Margin = new(16, 4, 16, 8);
-        Grid.SetRow(footer, 2);
-        pane.Children.Add(footer);
-        editPane = pane;
-        resume = Btn("Resume live data", ToggleLive, "globe", accent: true);
-        backToEdit = Btn("Return to last view", ReturnToEdit, "undo");
-        var guide = Col(
-            16,
-            T("Map overview", 17, Palette.Text, true),
-            Card(Col(9, Section("Map center"), location, backToEdit), Base, 15),
-            resume,
-            Section("Explore"),
-            Columns(
-                "*,Auto",
-                T("Zoom in", UiMetrics.BodyFont, Muted),
-                T("Double-click", UiMetrics.SmallFont, Palette.Text, true)
-            ),
-            Columns(
-                "*,Auto",
-                T("Jump to edit", UiMetrics.BodyFont, Muted),
-                T("Shift + double-click", UiMetrics.SmallFont, Palette.Text, true)
-            ),
-            Columns(
-                "*,Auto",
-                T("World map", UiMetrics.BodyFont, Muted),
-                T("G", UiMetrics.SmallFont, Palette.Text, true)
-            ),
-            Columns(
-                "*,Auto",
-                T("Fit workspace", UiMetrics.BodyFont, Muted),
-                T("F", UiMetrics.SmallFont, Palette.Text, true)
-            ),
-            Rule(),
-            Section("Map data"),
-            Note(
-                $"Scroll to zoom around the pointer. At zoom {Camera.EditingZoom}, AtlasForge switches from map tiles to editable features. Your edits stay in this workspace."
-            ),
-            Note("For a precise location, enter latitude and longitude in the search box.")
-        );
-        guide.Margin = new(17, 18);
-        overviewPane = new ScrollViewer { Content = guide, IsVisible = false };
-        var panes = new Grid();
-        panes.Children.Add(editPane);
-        panes.Children.Add(overviewPane);
-        var sidebar = new Border
+        settings = BuildSettings();
+        sidebar = new Border
         {
             Background = Palette.Panel,
             BorderBrush = Edge,
             BorderThickness = new(1, 0, 0, 0),
-            Child = panes,
+            Child = pane,
         };
-        var splitter = new GridSplitter
+        splitter = new GridSplitter
         {
             ResizeDirection = GridResizeDirection.Columns,
             Background = Edge,
@@ -323,9 +260,14 @@ partial class Editor : Window
             VerticalAlignment = VerticalAlignment.Stretch,
         };
         ToolTip.SetTip(splitter, "Drag to resize inspector");
-        var body = Columns("*,4,366", mapArea, splitter, sidebar);
+        // Only the controls make room for the inspector. Keep camera and pointer coordinates fixed.
+        body = Columns("*,4,366", mapControls, splitter, sidebar);
+        var mapArea = new Grid { ClipToBounds = true, Background = Base };
+        mapArea.Children.Add(Map);
+        mapArea.Children.Add(overlay);
+        mapArea.Children.Add(body);
         body.ColumnDefinitions[0].MinWidth = 620;
-        body.ColumnDefinitions[2].MinWidth = 318;
+        UpdateInspectorVisibility();
         var bottom = new Border
         {
             Padding = new(15, 7),
@@ -333,10 +275,10 @@ partial class Editor : Window
             Child = Columns("*,Auto", status, Row(12, stats, Rule(true), gpu, Rule(true), coords, zoom)),
         };
         var root = new Grid { RowDefinitions = new("60,*,36") };
-        Grid.SetRow(body, 1);
+        Grid.SetRow(mapArea, 1);
         Grid.SetRow(bottom, 2);
         root.Children.Add(header);
-        root.Children.Add(body);
+        root.Children.Add(mapArea);
         root.Children.Add(bottom);
         Content = root;
         Map.SizeChanged += (_, _) =>
@@ -518,8 +460,7 @@ partial class Editor : Window
             panning = false;
             toolbar.IsVisible = !browse;
             overviewBar.IsVisible = browse;
-            editPane.IsVisible = !browse;
-            overviewPane.IsVisible = browse;
+            UpdateInspectorVisibility();
             overlay.Cursor = new(
                 browse ? StandardCursorType.Hand
                 : Mode == Tool.Select ? StandardCursorType.Arrow
@@ -531,9 +472,7 @@ partial class Editor : Window
         }
         if (browse)
         {
-            location.Text = Mercator.Format(Cam.Center);
             backToEdit.IsVisible = previousView.HasValue;
-            resume.IsVisible = !loader.Live;
         }
         else if (Cam.Zoom >= Camera.EditingZoom)
             previousView = (Cam.Center, Cam.Zoom);
@@ -615,46 +554,18 @@ partial class Editor : Window
         View();
     }
 
-    void Go()
+    void UpdateInspectorVisibility()
     {
-        if (!ApplyTags())
+        bool visible =
+            !Cam.Overview && Selected is { Type: Kind.Node or Kind.Way } key && Doc.Find(key) != null;
+        if (visible == sidebar.IsVisible)
             return;
-        var q = search.Text?.Trim() ?? "";
-        if (q == "")
-            return;
-        var parts = q.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries);
-        if (
-            parts.Length == 2
-            && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var lat)
-            && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var lon)
-            && Math.Abs(lat) <= 85.05113
-            && Math.Abs(lon) <= 180
-        )
-        {
-            Cam.Center = Mercator.Clamp(Mercator.Project(lat, lon));
-            Cam.Zoom = Math.Max(MapDefaults.DetailZoom, Cam.Zoom);
-            if (!loader.Live)
-                Status("Downloads paused · enable Live data to fetch this view");
-        }
-        else
-        {
-            var match = Doc
-                .Index.Shapes.Values.Where(s =>
-                    s.Data.Get("name").Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || s.Data.Key.ToString().Equals(q, StringComparison.OrdinalIgnoreCase)
-                )
-                .MinBy(s => s.Data.Get("name").Length);
-            if (match == null)
-            {
-                Status("No match in loaded data. Try latitude, longitude.");
-                return;
-            }
-            Cam.Center = match.Box.Center;
-            Cam.Zoom = Math.Max(18, Cam.Zoom);
-            SetMode(Tool.Select);
-            Select(match.Data.Key);
-        }
-        View();
-        overlay.Focus();
+        var column = body.ColumnDefinitions[2];
+        if (!visible)
+            inspectorWidth = column.Width;
+        sidebar.IsVisible = splitter.IsVisible = visible;
+        column.MinWidth = visible ? 318 : 0;
+        column.Width = visible ? inspectorWidth : new GridLength(0);
+        body.ColumnDefinitions[1].Width = new GridLength(visible ? 4 : 0);
     }
 }

@@ -62,7 +62,11 @@ public class DocumentTests
         var nodes = new[] { doc.Node(new(10, 10)), doc.Node(new(60, 10)), doc.Node(new(10, 60)) };
         var area = doc.Way([.. nodes.Select(n => n.Key.Id), nodes[0].Key.Id], true);
         doc.Commit([.. nodes, area]);
-        Assert.Equal(area.Key, doc.Index.Pick(new(20, 20), 0.5)?.Data.Key);
+        Assert.Null(doc.Index.Pick(new(20, 20), 0.5));
+        Assert.Null(doc.Index.Pick(new(20, 20), 0.5, waysOnly: true));
+        Assert.Equal(area.Key, doc.Index.Pick(new(35, 35), 0.5)?.Data.Key);
+        Assert.Equal(nodes[0].Key, doc.Index.Pick(new(10, 10), 0.5)?.Data.Key);
+        Assert.Equal(area.Key, doc.Index.Pick(new(10, 10), 0.5, waysOnly: true)?.Data.Key);
         doc.History(false);
         Assert.Empty(doc.Items);
         Assert.Empty(doc.Index.Shapes);

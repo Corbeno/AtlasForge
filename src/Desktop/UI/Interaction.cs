@@ -5,7 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
-using K = Avalonia.Input.Key;
+using B = AtlasForge.Keybinds;
 using Palette = AtlasForge.Theme;
 
 namespace AtlasForge;
@@ -57,7 +57,7 @@ partial class Editor
         hint.Text =
             Mode == Tool.Point ? "Click to add a node"
             : Draft.Count == 0 ? "Click to start drawing"
-            : $"{Draft.Count} nodes   ·   Backspace removes last";
+            : $"{Draft.Count} nodes   ·   {B.RemoveLast.Keys} removes last";
         overlay.InvalidateVisual();
     }
 
@@ -122,7 +122,7 @@ partial class Editor
             if (pt.Properties.IsLeftButtonPressed && e.ClickCount >= 2)
             {
                 Cam.Center = Mercator.Clamp(Cam.World(Mouse));
-                Cam.Zoom = e.KeyModifiers.HasFlag(KeyModifiers.Shift)
+                Cam.Zoom = e.KeyModifiers.HasFlag(B.JumpToEdit)
                     ? MapDefaults.DetailZoom
                     : Math.Min(MapDefaults.DetailZoom, Cam.Zoom + 2);
                 View();
@@ -133,11 +133,7 @@ partial class Editor
             e.Pointer.Capture(overlay);
             return;
         }
-        if (
-            imagery.Active
-            && pt.Properties.IsLeftButtonPressed
-            && e.KeyModifiers.HasFlag(KeyModifiers.Control)
-        )
+        if (imagery.Active && pt.Properties.IsLeftButtonPressed && e.KeyModifiers.HasFlag(B.Align))
         {
             dragOffset = offset;
             e.Pointer.Capture(overlay);
@@ -181,7 +177,7 @@ partial class Editor
         var shape = Doc.Index.Pick(
             Cam.World(Mouse),
             UiMetrics.PickRadius / Cam.Scale,
-            waysOnly: e.KeyModifiers.HasFlag(KeyModifiers.Alt)
+            waysOnly: e.KeyModifiers.HasFlag(B.PickWay)
         );
         if (shape?.Data.Key.Type == Kind.Node)
         {
@@ -203,7 +199,7 @@ partial class Editor
     }
 
     Shape? SnapAt(Point p, KeyModifiers mods) =>
-        !snap || mods.HasFlag(KeyModifiers.Shift)
+        !snap || mods.HasFlag(B.BypassSnap)
             ? null
             : Doc.Index.Pick(Cam.World(p), UiMetrics.SnapRadius / Cam.Scale, nodesOnly: true);
 
@@ -244,7 +240,7 @@ partial class Editor
                 ? Doc.Index.Pick(
                     Cam.World(Mouse),
                     UiMetrics.PickRadius / Cam.Scale,
-                    waysOnly: e.KeyModifiers.HasFlag(KeyModifiers.Alt)
+                    waysOnly: e.KeyModifiers.HasFlag(B.PickWay)
                 )
             : Mode == Tool.Point ? null
             : SnapAt(Mouse, e.KeyModifiers);
@@ -271,7 +267,7 @@ partial class Editor
                 Doc.Index.Pick(
                     Cam.World(down),
                     UiMetrics.PickRadius / Cam.Scale,
-                    waysOnly: e.KeyModifiers.HasFlag(KeyModifiers.Alt)
+                    waysOnly: e.KeyModifiers.HasFlag(B.PickWay)
                 )?.Data.Key
             );
         panning = false;
@@ -333,105 +329,69 @@ partial class Editor
 
     void Keys(object? sender, KeyEventArgs e)
     {
-        bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
-        if (ctrl && e.Key == K.S)
-        {
-            Save(e.KeyModifiers.HasFlag(KeyModifiers.Shift));
-            e.Handled = true;
-            return;
-        }
-        if (ctrl && e.Key == K.O)
-        {
-            Open();
-            e.Handled = true;
-            return;
-        }
-        if (ctrl && e.Key == K.F)
-        {
-            search.Focus();
-            search.SelectAll();
-            e.Handled = true;
-            return;
-        }
-        if (e.Source is TextBox)
-        {
-            if (e.Key == K.Escape)
-            {
-                Inspect();
-                overlay.Focus();
-                e.Handled = true;
-            }
-            return;
-        }
         if (busy)
             return;
-        if (Cam.Overview && e.Key == K.Escape)
-        {
-            ReturnToEdit();
-            e.Handled = true;
+        // File and help shortcuts also run from tag fields. Leave plain typing to the field.
+        if (e.Source is TextBox && new Chord(e.Key, e.KeyModifiers).IsTypingKey)
             return;
-        }
-        if (Cam.Overview && e.Key is K.Delete or K.N or K.A or K.W or K.S or K.Back)
-            return;
-        switch (e.Key)
+        if (B.Save.Matches(e) || B.Export.Matches(e))
+            Save(B.Export.Matches(e));
+        else if (B.Open.Matches(e))
+            Open();
+        else if (B.Help.Matches(e))
+            ShowSettings(true);
+        else if (e.Source is TextBox)
         {
-            case K.P when !ctrl:
-                OpenPresets();
-                break;
-            case K.Z when ctrl:
-                History(e.KeyModifiers.HasFlag(KeyModifiers.Shift));
-                break;
-            case K.Y when ctrl:
-                History(true);
-                break;
-            case K.Escape:
-                panning = false;
-                SetMode(Tool.Select);
-                break;
-            case K.Enter:
-                if (Cam.Overview)
-                    EditCenter();
-                else
-                    Finish();
-                break;
-            case K.G:
-                WorldMap();
-                break;
-            case K.Delete:
-                Remove();
-                break;
-            case K.Back when Draft.Count > 0:
-                Draft.RemoveAt(Draft.Count - 1);
-                RefreshHint();
-                break;
-            case K.N:
-                SetMode(Tool.Point);
-                break;
-            case K.S:
-                SetMode(Tool.Select);
-                break;
-            case K.W:
-                SetMode(Tool.Way);
-                break;
-            case K.A:
-                SetMode(Tool.Area);
-                break;
-            case K.F:
-                Fit();
-                break;
-            case K.OemPlus:
-            case K.Add:
-                Zoom(1);
-                break;
-            case K.OemMinus:
-            case K.Subtract:
-                Zoom(-1);
-                break;
-            case K.F1:
-                Help();
-                break;
-            default:
+            if (!B.Discard.Matches(e))
                 return;
+            Inspect();
+            overlay.Focus();
+        }
+        else if (B.World.Matches(e))
+            WorldMap();
+        else if (B.Fit.Matches(e))
+            Fit();
+        else if (B.ZoomIn.Matches(e))
+            Zoom(1);
+        else if (B.ZoomOut.Matches(e))
+            Zoom(-1);
+        else if (B.Undo.Matches(e) || B.Redo.Matches(e))
+            History(B.Redo.Matches(e));
+        else if (Cam.Overview)
+        {
+            if (B.Return.Matches(e))
+                ReturnToEdit();
+            else if (B.EditCenter.Matches(e))
+                EditCenter();
+            else
+                return;
+        }
+        else if (B.Preset.Matches(e))
+            OpenPresets();
+        else if (B.Cancel.Matches(e))
+        {
+            panning = false;
+            SetMode(Tool.Select);
+        }
+        else if (B.Finish.Matches(e))
+            Finish();
+        else if (B.Delete.Matches(e))
+            Remove();
+        else if (B.RemoveLast.Matches(e) && Draft.Count > 0)
+        {
+            Draft.RemoveAt(Draft.Count - 1);
+            RefreshHint();
+        }
+        else
+        {
+            foreach (var tool in Enum.GetValues<Tool>())
+                if (B.ForTool(tool).Matches(e))
+                {
+                    SetMode(tool);
+                    e.Handled = true;
+                    return;
+                }
+            return;
         }
         e.Handled = true;
     }
@@ -493,22 +453,30 @@ partial class Editor
             if (v.Text != value)
                 tagDirty = true;
         };
-        k.KeyDown += (_, e) =>
-        {
-            if (e.Key == K.Enter)
+        k.AddHandler(
+            KeyDownEvent,
+            (_, e) =>
             {
-                v.Focus();
-                e.Handled = true;
-            }
-        };
-        v.KeyDown += (_, e) =>
-        {
-            if (e.Key == K.Enter)
+                if (B.TagEnter.Matches(e))
+                {
+                    v.Focus();
+                    e.Handled = true;
+                }
+            },
+            Avalonia.Interactivity.RoutingStrategies.Tunnel
+        );
+        v.AddHandler(
+            KeyDownEvent,
+            (_, e) =>
             {
-                ApplyTags();
-                e.Handled = true;
-            }
-        };
+                if (B.TagEnter.Matches(e))
+                {
+                    ApplyTags();
+                    e.Handled = true;
+                }
+            },
+            Avalonia.Interactivity.RoutingStrategies.Tunnel
+        );
         Grid grid = null!;
         var remove = Btn(
             "",
@@ -539,67 +507,9 @@ partial class Editor
         rows.Clear();
         tagDirty = false;
         void Add(Control c) => inspector.Children.Add(c);
+        UpdateInspectorVisibility();
         if (Selected is not { } key || Doc.Find(key) is not { } f)
-        {
-            Add(
-                Card(
-                    Col(
-                        9,
-                        Row(
-                            9,
-                            Icon(Mode.ToString().ToLowerInvariant(), Mint, 21),
-                            T(
-                                Mode == Tool.Select ? "Select a feature"
-                                    : Mode == Tool.Point ? "Place a point"
-                                    : $"Draw {Mode.ToString().ToLowerInvariant()}",
-                                UiMetrics.SectionFont,
-                                Palette.Text,
-                                true
-                            )
-                        ),
-                        Note(
-                            Mode == Tool.Select
-                                ? "Click a node, line, or area to inspect its tags. Drag a node to move it."
-                            : Mode == Tool.Point ? "Click the map to create a node. Add its tags here."
-                            : "Click to add vertices. Snap to existing nodes or hold Shift to draw freely. Press Enter to finish."
-                        )
-                    ),
-                    Base,
-                    15
-                )
-            );
-            Add(Section("Map controls"));
-            void Guide(string title, string keys) =>
-                Add(
-                    Columns(
-                        "*,Auto",
-                        T(title, UiMetrics.BodyFont, Muted),
-                        T(keys, UiMetrics.SmallFont, Palette.Text, true)
-                    )
-                );
-            Guide("Pan", "Drag map");
-            Guide("Pan while drawing", "Right drag");
-            Guide("Zoom", "Scroll");
-            Guide("Insert vertex", "Double-click edge");
-            Guide("Pick way through node", "Alt + click");
-            Add(Rule());
-            Add(Section("Workspace"));
-            Add(Row(8, Icon("layers", Mint), T(documentName, UiMetrics.BodyFont, Palette.Text, true)));
-            Add(
-                Note(
-                    $"Press G for the world map. Scroll to zoom or enter latitude, longitude above. Live editing starts at zoom {Camera.EditingZoom}."
-                )
-            );
-            Add(Row(6, Btn("New live map", NewLive, "globe")));
-            Add(Rule());
-            Add(Section("Vertex colors"));
-            Add(
-                Note(
-                    "White vertices belong to one way. Gray marks shared vertices. Colored rings mark tagged nodes."
-                )
-            );
             return;
-        }
         var title = T(f.Title, 19, Palette.Text, true);
         ToolTip.SetTip(title, f.Title);
         Add(
@@ -703,6 +613,7 @@ partial class Editor
                 Btn("Delete", Remove, "trash")
             )
         );
-        Add(Note("Enter applies a value. Changes also apply when switching features."));
+        UpdateTagHint();
+        Add(tagHint);
     }
 }

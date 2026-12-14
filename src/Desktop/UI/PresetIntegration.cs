@@ -54,7 +54,7 @@ partial class Editor
         }
         string geometry = PresetCatalog.Geometry(Doc, f);
         var matched = catalog.Match(geometry, f.Tags);
-        var choose = Btn("", () => OpenPresets(), "tag", "Find or edit a preset   P");
+        var choose = Btn("", () => OpenPresets(), "tag", Keybinds.Preset);
         choose.HorizontalAlignment = HorizontalAlignment.Stretch;
         choose.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         choose.Padding = new(12, 10);
@@ -131,14 +131,14 @@ partial class Editor
                 return;
             }
             Commit([f with { Tags = result }], key);
-            Status("Preset applied · Ctrl+Z to undo");
+            Status($"Preset applied · {Keybinds.Undo.Keys} to undo");
         }
         overlay.Focus();
     }
 
     async void ManagePresets()
     {
-        if (catalog == null)
+        if (catalog == null || TopLevel.GetTopLevel(schemaButton) is not Window owner)
             return;
         var window = new Window
         {
@@ -241,6 +241,6 @@ partial class Editor
         close.HorizontalAlignment = HorizontalAlignment.Right;
         body.Children.Add(close);
         window.Closed += (_, _) => life.Cancel();
-        await window.ShowDialog(this);
+        await window.ShowDialog(owner);
     }
 }

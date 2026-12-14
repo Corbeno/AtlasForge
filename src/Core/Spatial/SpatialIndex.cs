@@ -39,19 +39,6 @@ public record Shape(Feature Data, Point[] Points, Rect Box, bool Shared = false)
         return new(l, t, r - l, b - t);
     }
 
-    public bool Contains(Point p)
-    {
-        bool inside = false;
-        for (int i = 1; i < Points.Length; i++)
-        {
-            var a = Points[i - 1];
-            var b = Points[i];
-            if ((a.Y > p.Y) != (b.Y > p.Y) && p.X < (b.X - a.X) * (p.Y - a.Y) / (b.Y - a.Y) + a.X)
-                inside = !inside;
-        }
-        return inside;
-    }
-
     public static Point Closest(Point p, Point a, Point b)
     {
         var d = b - a;
@@ -144,10 +131,8 @@ public class SpatialIndex
         radius = Math.Min(radius, 10);
         Shape? node = null;
         Shape? way = null;
-        Shape? area = null;
         double bestNode = radius * radius;
         double bestWay = bestNode;
-        double bestArea = double.MaxValue;
         void Test(Shape s)
         {
             if (!s.Box.Inflate(radius).Contains(p))
@@ -177,12 +162,6 @@ public class SpatialIndex
                     bestWay = ds;
                 }
             }
-            var size = s.Box.Width * s.Box.Height;
-            if (s.Data.Area && size < bestArea && s.Contains(p))
-            {
-                bestArea = size;
-                area = s;
-            }
         }
         foreach (
             var cell in Cell.Over(
@@ -198,7 +177,7 @@ public class SpatialIndex
         if (!nodesOnly)
             foreach (var s in large)
                 Test(s);
-        return node ?? way ?? area;
+        return node ?? way;
     }
 }
 

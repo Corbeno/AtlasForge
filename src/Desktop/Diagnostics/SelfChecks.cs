@@ -91,7 +91,8 @@ static partial class Checks
         var area = d.Way([101, 102, n.Key.Id, 101], true);
         d.Commit([n, area]);
         Require(d.Index.Pick(n.Position, 0.1)?.Data.Key == n.Key, "Vertex picking");
-        Require(d.Index.Pick(anchor + new Point(15, 23), 0.1)?.Data.Key == area.Key, "Area picking");
+        Require(d.Index.Pick(anchor + new Point(15, 23), 0.1) == null, "Ignore area fill");
+        Require(d.Index.Pick(anchor + new Point(10, 30), 0.1)?.Data.Key == area.Key, "Area edge");
         d.History(false);
         Require(!d.Index.Shapes.ContainsKey(area.Key) && !d.Items.ContainsKey(n.Key), "Atomic drawing undo");
         d.History(true);

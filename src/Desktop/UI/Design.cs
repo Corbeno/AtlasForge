@@ -109,6 +109,23 @@ static class Ui
     public static Button Btn(
         string label,
         Action action,
+        string icon,
+        Shortcut shortcut,
+        bool accent = false,
+        bool flat = false
+    )
+    {
+        var button = Btn(label, action, icon, accent: accent, flat: flat);
+        button.Bind(
+            ToolTip.TipProperty,
+            new Avalonia.Data.Binding(nameof(Shortcut.Tip)) { Source = shortcut }
+        );
+        return button;
+    }
+
+    public static Button Btn(
+        string label,
+        Action action,
         string? icon = null,
         string? tip = null,
         bool accent = false,
