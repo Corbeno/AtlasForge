@@ -60,7 +60,7 @@ partial class Editor
 
     void Replace(Document doc, string name, bool download)
     {
-        satellite.IsChecked = false;
+        backgrounds.Select(BackgroundMap.MapOnly);
         offset = default;
         local = !download;
         loader.Reset(download);

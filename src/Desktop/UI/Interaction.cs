@@ -329,7 +329,7 @@ partial class Editor
 
     void Keys(object? sender, KeyEventArgs e)
     {
-        if (busy)
+        if (busy || viewMenu.IsOpen)
             return;
         // File and help shortcuts also run from tag fields. Leave plain typing to the field.
         if (e.Source is TextBox && new Chord(e.Key, e.KeyModifiers).IsTypingKey)

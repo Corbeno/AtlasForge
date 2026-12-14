@@ -9,7 +9,7 @@ AtlasForge is a desktop editor for OpenStreetMap nodes and ways. It uses Avaloni
 
 The first launch shows the world. Scroll to zoom, or Shift + double-click a place to edit there. When **Live data** is on, visible editing areas are sent as bounding boxes to the [OpenStreetMap editing API](https://wiki.openstreetmap.org/wiki/API_v0.6) at zoom 15.5 through 23. Click **Live data** to pause.
 
-Use **Settings** in the top right to change map display, snapping, imagery and preset data. Changes take effect immediately. **F1** opens **Keybinds** by default. Click a shortcut, press the new combination and click **Save**. You can change each alternate separately. If another action in the same context uses the combination, choose a different one or reassign the other action first. Use the reset arrow beside an action or **Reset all** to restore defaults.
+Use **Settings** in the top right to change map display, snapping and preset data. Changes take effect immediately. **F1** opens **Keybinds** by default. Click a shortcut, press the new combination and click **Save**. You can change each alternate separately. If another action in the same context uses the combination, choose a different one or reassign the other action first. Use the reset arrow beside an action or **Reset all** to restore defaults.
 
 AtlasForge saves customized shortcuts in `AtlasForge/keybinds.json` under local application data (or under `ATLASFORGE_DATA` if set). Mouse gestures are listed for reference. Keyboard defaults are defined in [Keybinds.cs](src/Desktop/UI/Keybinds.cs).
 
@@ -17,9 +17,9 @@ AtlasForge remembers the center and zoom of the last place you viewed, including
 
 ## Satellite imagery
 
-At zoom 15.5 or above, select **Satellite** under **Settings → Imagery**. The renderer places aerial and satellite photos beneath the OSM geometry and reduces polygon opacity. In **Settings → Display & editing**, turn off **Labels** or **Nodes** if the map is crowded. The world overview continues to use OSM tiles.
+Open **View** in the header and select **Satellite** to show Esri World Imagery from zoom 15.5. Choose **Map only** to turn it off. The renderer places aerial and satellite photos beneath the OSM geometry and reduces polygon opacity. In **Settings → Display & editing**, turn off **Labels** or **Nodes** if the map is crowded. The world overview continues to use OSM tiles.
 
-**Ctrl + left drag** shifts only the imagery. Use the arrows for 0.25 m steps. Positive E moves east and positive N moves north. **Reset** restores zero offset. Check against reliable local control points or GPS traces before tracing. Photos can be old or displaced, and tall buildings can lean. Recheck the alignment when moving to another area. Offsets stay in memory for the current document and never change OSM coordinates or exports.
+**Ctrl + left drag** shifts only the imagery. Use the alignment arrows in **View** for 0.25 m steps. Positive E moves east and positive N moves north. **Reset** restores zero offset. Check against reliable local control points or GPS traces before tracing. Photos can be old or displaced, and tall buildings can lean. Recheck the alignment when moving to another area. Offsets stay in memory for the current document and never change OSM coordinates or exports.
 
 [Esri World Imagery](https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer) is publicly accessible without a key. [Esri permits tracing for OSM](https://wiki.openstreetmap.org/wiki/Esri_World_Imagery). The imagery remains copyrighted. Source imagery credits include Esri, Vantor, Earthstar Geographics and the GIS User Community.
 
@@ -115,7 +115,7 @@ Click a node or way edge to open the inspector over the map. Click empty space o
 ## Data and limits
 
 - Open OSM XML, including `.osm.gz`. Saving writes a fresh `.osm` snapshot, including action markers and object versions. Export writes `.osc` create, modify and delete groups for review. The export covers all pending edits, including edits saved in the workspace. Exporting does not mark the workspace saved.
-- No login, changeset upload, conflict resolution, validation suite, imagery, PBF support or relation editor is included. Review changes against current server data in an established editor before contributing. A download may omit dependencies outside its bounding box. Deletion checks cover loaded references only.
+- No login, changeset upload, conflict resolution, validation suite, PBF support or relation editor is included. Review changes against current server data in an established editor before contributing. A download may omit dependencies outside its bounding box. Deletion checks cover loaded references only.
 - Relation members and tags round-trip through XML. Multipolygon holes and relation styling are not assembled. Closed-way styling uses tag heuristics. Lengths and areas are local approximations. The map uses Web Mercator, limited to about ±85.05° latitude. Avoid polar and antimeridian edits.
 - XML is serialized from the editor model. Contributor metadata, original changeset numbers, timestamps, bounds and unknown extensions are omitted. Keep original files separately.
 - Incoming data fills missing IDs, keeping existing edits and deletions. Existing IDs are not refreshed in place. Downloaded data and history remain in memory for the session. Save, deselect and choose **New live map** to clear them. Use local extracts for very dense cells that exceed the server response limit.

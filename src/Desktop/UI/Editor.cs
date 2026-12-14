@@ -120,10 +120,12 @@ partial class Editor : Window
             undo,
             redo
         );
+        ConfigureViewMenu();
         var right = Row(
             6,
             live,
             Rule(true),
+            viewButton,
             Btn("", () => ShowSettings(true), "help", B.Help, flat: true),
             Btn("Settings", () => ShowSettings(), "settings", "Settings", flat: true)
         );

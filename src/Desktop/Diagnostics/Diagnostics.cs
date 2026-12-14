@@ -81,7 +81,7 @@ partial class Editor
             Replace(d, online ? "Live map" : "Benchmark", online);
             if (Program.Args.Contains("--imagery"))
             {
-                satellite.IsChecked = true;
+                backgrounds.Select(BackgroundMap.Satellite);
                 SetOffset(new(1, -2));
             }
             if (Program.Args.Contains("--detail"))
@@ -244,8 +244,56 @@ partial class Editor
         }
     }
 
+    async Task ExerciseViewMenu()
+    {
+        var sample = new ViewChoices<int>(
+            "Imagery",
+            0,
+            Enumerable.Range(0, 20).Select(i => (i, $"Source {i}", $"Provider {i}", "layers")).ToArray()
+        );
+        var filter = sample.Children.OfType<TextBox>().Single();
+        filter.Text = "provider 17";
+        var matches = sample.Children.OfType<Button>().Where(b => b.IsVisible).ToArray();
+        if (matches.Length != 1 || sample.Selected != 0)
+            throw new Exception("Filtering changed imagery or failed to narrow the choices");
+        matches[0].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        filter.Text = "";
+        if (sample.Selected != 17 || sample.Children.OfType<Button>().Any(b => !b.IsVisible))
+            throw new Exception("Clearing the imagery filter lost the selection");
+
+        if (local || loader.Live || Cam.Overview)
+            return;
+        var canvas = Map.Bounds;
+        viewMenu.ShowAt(viewButton);
+        await Task.Delay(100);
+        if (!viewMenu.IsOpen || !backgrounds.IsEffectivelyVisible)
+            throw new Exception("View menu did not open");
+        var options = backgrounds.Children.OfType<Button>().ToArray();
+        options.Last().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(100);
+        if (!imagery.Active || !offsetReadout.IsEffectivelyVisible || Map.Bounds != canvas)
+            throw new Exception("Satellite view or alignment failed");
+        var content = (Control)viewMenu.Content!;
+        using (var image = new RenderTargetBitmap(new((int)content.Bounds.Width, (int)content.Bounds.Height)))
+        {
+            image.Render(content);
+            image.Save("views.png");
+        }
+        viewMenu.Hide();
+        viewMenu.ShowAt(viewButton);
+        await Task.Delay(100);
+        if (!showImagery || !viewMenu.IsOpen)
+            throw new Exception("Reopening View lost the satellite selection");
+        options.First().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        if (imagery.Active || imageryCredit.IsVisible || offsetReadout.IsEffectivelyVisible)
+            throw new Exception("Map only did not hide imagery and alignment");
+        viewMenu.Hide();
+        Program.Log("View menu, imagery selection and filtering passed.");
+    }
+
     async void ExercisePresets()
     {
+        await ExerciseViewMenu();
         await ExerciseKeybinds();
         foreach (var keys in new[] { false, true })
         {

@@ -11,9 +11,21 @@ partial class Editor
     readonly TextBlock imageryStatus = T("", UiMetrics.CaptionFont, Mint);
     readonly TextBlock offsetReadout = T("", UiMetrics.SmallFont, Mint, true);
     readonly ImageryLayer imagery;
-    CheckBox satellite = null!;
+
+    enum BackgroundMap
+    {
+        MapOnly,
+        Satellite,
+    }
+
+    readonly ViewChoices<BackgroundMap> backgrounds = new(
+        "Imagery",
+        BackgroundMap.MapOnly,
+        (BackgroundMap.MapOnly, "Map only", "OpenStreetMap features", "globe"),
+        (BackgroundMap.Satellite, "Satellite", "Esri World Imagery", "layers")
+    );
     bool localImagery;
-    bool showImagery => satellite.IsChecked == true;
+    bool showImagery => backgrounds.Selected == BackgroundMap.Satellite;
     ImageryOffset offset;
     ImageryOffset? dragOffset;
 
@@ -28,6 +40,8 @@ partial class Editor
             );
         var adjust = Col(
             4,
+            Rule(),
+            Columns("*,Auto", Section("Alignment"), imageryStatus),
             Columns("*,Auto", offsetReadout, Btn("Reset", () => SetOffset(default), flat: true)),
             Row(
                 5,
@@ -41,17 +55,22 @@ partial class Editor
         );
         adjust.IsVisible = false;
         imageryCredit.IsVisible = false;
-        imageryStatus.IsVisible = false;
         imageryStatus.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
-        satellite = Check("Satellite", false, value =>
+        backgrounds.Changed += _ =>
         {
-            localImagery = value && local && !loader.Live;
-            adjust.IsVisible = value;
-            imageryStatus.IsVisible = value;
+            localImagery = showImagery && local && !loader.Live;
+            adjust.IsVisible = showImagery;
+            viewButton.Background = showImagery ? ActiveTool : Avalonia.Media.Brushes.Transparent;
             SetOffset(offset);
-        });
-        ToolTip.SetTip(satellite, "Show Esri World Imagery beneath OSM data for tracing");
-        return Col(2, Columns("Auto,*", satellite, imageryStatus), adjust);
+        };
+        return Col(
+            8,
+            backgrounds,
+            Note(
+                $"Satellite imagery appears from zoom {Camera.EditingZoom}. It sends visible tile coordinates to Esri, even for local files."
+            ),
+            adjust
+        );
     }
 
     void SetOffset(ImageryOffset value)

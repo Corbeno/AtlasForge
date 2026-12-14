@@ -78,14 +78,6 @@ partial class Editor
             Check("Snap to existing nodes", snap, v => snap = v),
             Note($"Hold {Keybinds.BypassSnap} while drawing to temporarily bypass snapping.")
         );
-        var photos = Col(
-            14,
-            Section("Esri World Imagery"),
-            Note(
-                $"Show satellite imagery beneath editable features from zoom {Camera.EditingZoom}. Enabling this sends visible tile coordinates to Esri, including for local files."
-            ),
-            ImageryControls()
-        );
         var presets = Col(
             14,
             Section("Tagging data"),
@@ -98,7 +90,6 @@ partial class Editor
         var pages = new (string Name, string Icon, Control Content)[]
         {
             ("Display & editing", "settings", display),
-            ("Imagery", "layers", photos),
             ("Presets", "tag", presets),
             ("Keybinds", "help", ShortcutList()),
         };

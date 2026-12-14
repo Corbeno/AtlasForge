@@ -125,7 +125,7 @@ static class Ui
 
     public static Button Btn(
         string label,
-        Action action,
+        Action? action,
         string? icon = null,
         string? tip = null,
         bool accent = false,
@@ -155,7 +155,8 @@ static class Ui
         };
         if (tip != null)
             ToolTip.SetTip(b, tip);
-        b.Click += (_, _) => action();
+        if (action != null)
+            b.Click += (_, _) => action();
         return b;
     }
 
