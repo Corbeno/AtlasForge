@@ -32,7 +32,7 @@ partial class Editor : Window
     readonly Grid body;
     readonly Border sidebar;
     readonly GridSplitter splitter;
-    GridLength inspectorWidth = new(366);
+    GridLength inspectorWidth = new(UiMetrics.InspectorWidth);
     readonly Control settings;
     readonly ScrollViewer inspectorScroll;
     readonly Button backToEdit;
@@ -64,7 +64,8 @@ partial class Editor : Window
     string documentName = "Live map";
     bool closing;
     bool busy;
-    bool snap = true;
+    string? preferencesPath = Program.Args.Contains("--smoke") ? null : EditorPreferences.FilePath;
+    bool snap;
 
     public Editor()
     {
@@ -95,6 +96,11 @@ partial class Editor : Window
             Focusable = true,
             ClipToBounds = true,
         };
+        var preferences =
+            preferencesPath == null ? new EditorPreferences() : EditorPreferences.Load(preferencesPath);
+        overlay.Names = preferences.Labels;
+        Map.Nodes = preferences.Nodes;
+        snap = preferences.Snap;
         void Redraw() => overlay?.InvalidateVisual();
         Map.Log = Program.Log;
         Map.Status = Status;
@@ -227,9 +233,23 @@ partial class Editor : Window
             ToolTip.SetTip(shaderBanner, error);
         };
 #endif
-        var pane = new Grid { RowDefinitions = new("Auto,*") };
-        var title = Columns("*,Auto", T("Inspector", 17, Palette.Text, true), changes);
-        title.Margin = new(17, 18, 17, 12);
+        var pane = new Grid { RowDefinitions = new("Auto,*,Auto") };
+        var title = Columns(
+            "*,Auto",
+            T("OpenStreetMap feature", 16, Palette.Text, true),
+            Btn(
+                "",
+                () =>
+                {
+                    if (ApplyTags())
+                        Select(null);
+                },
+                "close",
+                "Deselect",
+                flat: true
+            )
+        );
+        title.Margin = new(16, 9, 9, 7);
         pane.Children.Add(title);
         inspector.Margin = new(17, 6, 17, 18);
         inspectorScroll = new ScrollViewer
@@ -239,6 +259,15 @@ partial class Editor : Window
         };
         Grid.SetRow(inspectorScroll, 1);
         pane.Children.Add(inspectorScroll);
+        var actions = new Border
+        {
+            BorderBrush = Edge,
+            BorderThickness = new(0, 1, 0, 0),
+            Padding = new(16, 6),
+            Child = Columns("*,Auto", changes, Btn("Delete", Remove, "trash", B.Delete, flat: true)),
+        };
+        Grid.SetRow(actions, 2);
+        pane.Children.Add(actions);
         schemaButton = Btn(
             "Check for updates",
             ManagePresets,
@@ -263,7 +292,7 @@ partial class Editor : Window
         };
         ToolTip.SetTip(splitter, "Drag to resize inspector");
         // Only the controls make room for the inspector. Keep camera and pointer coordinates fixed.
-        body = Columns("*,4,366", mapControls, splitter, sidebar);
+        body = Columns($"*,4,{UiMetrics.InspectorWidth}", mapControls, splitter, sidebar);
         var mapArea = new Grid { ClipToBounds = true, Background = Base };
         mapArea.Children.Add(Map);
         mapArea.Children.Add(overlay);
@@ -359,7 +388,7 @@ partial class Editor : Window
         };
     }
 
-    CheckBox Check(string title, bool value, Action<bool> update)
+    CheckBox PreferenceToggle(string title, bool value, Action<bool> update)
     {
         var c = new CheckBox
         {
@@ -369,9 +398,15 @@ partial class Editor : Window
             Padding = new(4, 0),
             MinWidth = 0,
         };
-        if (title == "Nodes")
-            ToolTip.SetTip(c, $"Show untagged vertices from zoom {RenderMetrics.VertexZoom}");
-        c.IsCheckedChanged += (_, _) => update(c.IsChecked == true);
+        c.IsCheckedChanged += (_, _) =>
+        {
+            update(c.IsChecked == true);
+            if (preferencesPath == null)
+                return;
+            var preferences = new EditorPreferences(overlay.Names, Map.Nodes, snap);
+            if (preferences.Save(preferencesPath) is { } error)
+                Status("Could not save preferences. " + error);
+        };
         return c;
     }
 

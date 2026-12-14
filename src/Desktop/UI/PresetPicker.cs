@@ -394,7 +394,7 @@ sealed class PresetPicker : Window
         );
     }
 
-    static void Choose<T>(Control source, T[] items, Func<T, string> title, Action<T> pick)
+    internal static void Choose<T>(Control source, T[] items, Func<T, string> title, Action<T> pick)
         where T : class
     {
         var popup = new Flyout();
@@ -467,6 +467,16 @@ sealed class PresetPicker : Window
             if (target == draft)
                 UpdateDiff();
         };
+        var value = WithOptions(row, input);
+        var label = T(row.Label, 12.5, Palette.Text, true);
+        ToolTip.SetTip(label, row.Key + "   ·   " + f.Id);
+        var legend = Columns("*,Auto", label, T(row.Key, UiMetrics.CaptionFont, Muted));
+        form.Children.Add(Col(4, legend, value));
+    }
+
+    internal static Control WithOptions(FormField row, TextBox input)
+    {
+        var f = row.Field;
         var options = row.Options.ToArray();
         Control value = input;
         if (options.Length > 0)
@@ -478,11 +488,7 @@ sealed class PresetPicker : Window
                     Choose(
                         menu,
                         options,
-                        key =>
-                        {
-                            var name = row.Boolean ? key : f.OptionName(key);
-                            return name == key ? key : name + "   ·   " + key;
-                        },
+                        key => key,
                         key =>
                         {
                             if (f.Type is "semiCombo" or "manyCombo")
@@ -508,10 +514,7 @@ sealed class PresetPicker : Window
             input.Margin = new(0, 0, 5, 0);
             value = Columns("*,Auto", input, menu);
         }
-        var label = T(row.Label, 12.5, Palette.Text, true);
-        ToolTip.SetTip(label, row.Key + "   ·   " + f.Id);
-        var legend = Columns("*,Auto", label, T(row.Key, UiMetrics.CaptionFont, Muted));
-        form.Children.Add(Col(4, legend, value));
+        return value;
     }
 
     void UpdateDiff()

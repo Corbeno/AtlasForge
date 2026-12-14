@@ -172,7 +172,7 @@ partial class Editor
                     }
                 );
                 DispatcherTimer.RunOnce(
-                    () =>
+                    async () =>
                     {
                         using var screen = new RenderTargetBitmap(
                             new((int)ClientSize.Width, (int)ClientSize.Height)
@@ -183,7 +183,7 @@ partial class Editor
                             $"Screenshot {ClientSize}, pointer hit: {this.InputHitTest(new Point(400, 400))?.GetType().Name}"
                         );
                         if (!stress && !online)
-                            Exercise();
+                            await Exercise();
                         if (Program.Args.Contains("--presets"))
                         {
                             ExercisePresets();
@@ -268,12 +268,23 @@ partial class Editor
         await Task.Delay(100);
         if (!viewMenu.IsOpen || !backgrounds.IsEffectivelyVisible)
             throw new Exception("View menu did not open");
+        var content = (Control)viewMenu.Content!;
+        var toggles = content.GetVisualDescendants().OfType<CheckBox>().ToArray();
+        var labels = toggles.Single(c => c.Content as string == "Labels");
+        var nodes = toggles.Single(c => c.Content as string == "Nodes");
+        labels.IsChecked = false;
+        if (overlay.Names || !Map.Nodes)
+            throw new Exception("Labels should only hide map text");
+        nodes.IsChecked = false;
+        if (Map.Nodes || !snap)
+            throw new Exception("Hiding nodes should preserve snapping");
+        if (EditorPreferences.Load(preferencesPath!) != new EditorPreferences(false, false, true))
+            throw new Exception("Display toggles were not saved");
         var options = backgrounds.Children.OfType<Button>().ToArray();
         options.Last().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         await Task.Delay(100);
         if (!imagery.Active || !offsetReadout.IsEffectivelyVisible || Map.Bounds != canvas)
             throw new Exception("Satellite view or alignment failed");
-        var content = (Control)viewMenu.Content!;
         using (var image = new RenderTargetBitmap(new((int)content.Bounds.Width, (int)content.Bounds.Height)))
         {
             image.Render(content);
@@ -284,6 +295,11 @@ partial class Editor
         await Task.Delay(100);
         if (!showImagery || !viewMenu.IsOpen)
             throw new Exception("Reopening View lost the satellite selection");
+        if (labels.IsChecked != false || nodes.IsChecked != false || overlay.Names || Map.Nodes)
+            throw new Exception("Reopening View lost map display settings");
+        labels.IsChecked = nodes.IsChecked = true;
+        if (!overlay.Names || !Map.Nodes)
+            throw new Exception("Restoring labels and nodes failed");
         options.First().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         if (imagery.Active || imageryCredit.IsVisible || offsetReadout.IsEffectivelyVisible)
             throw new Exception("Map only did not hide imagery and alignment");
@@ -291,7 +307,7 @@ partial class Editor
         Program.Log("View menu, imagery selection and filtering passed.");
     }
 
-    async void ExercisePresets()
+    async Task ExerciseSettings()
     {
         await ExerciseViewMenu();
         await ExerciseKeybinds();
@@ -309,10 +325,40 @@ partial class Editor
                 sections.SelectedIndex = i;
                 dialog.UpdateLayout();
             }
+            if (!keys)
+            {
+                sections.SelectedIndex = 0;
+                dialog.UpdateLayout();
+                var toggle = dialog
+                    .GetVisualDescendants()
+                    .OfType<CheckBox>()
+                    .Single(c => c.Content as string == "Snap to existing nodes");
+                toggle.IsChecked = false;
+                if (
+                    snap
+                    || EditorPreferences.Load(preferencesPath!) != new EditorPreferences(true, true, false)
+                )
+                    throw new Exception("Snapping preference was not saved independently");
+                toggle.IsChecked = true;
+            }
             dialog.Close();
             await closed;
         }
-        Program.Log("Settings navigation and reopening passed.");
+        Program.Log("Settings navigation, reopening and preference saving passed.");
+    }
+
+    async void ExercisePresets()
+    {
+        preferencesPath = Path.GetTempFileName();
+        try
+        {
+            await ExerciseSettings();
+        }
+        finally
+        {
+            File.Delete(preferencesPath);
+            preferencesPath = null;
+        }
         UseCatalog(await initialCatalog);
         var node = Doc.Node(Cam.Center);
         Commit([node], node.Key);
@@ -439,7 +485,7 @@ partial class Editor
         }
     }
 
-    void Exercise()
+    async Task Exercise()
     {
         const string iconPrefix = "AtlasForge.Icons.";
         foreach (string resource in typeof(IconAssets).Assembly.GetManifestResourceNames())
@@ -519,9 +565,31 @@ partial class Editor
             "Stable map on selection"
         );
         Test(Doc.Changes == 1, "Draw node");
-        rows[0].Key.Text = "name";
-        rows[0].Value.Text = "UI check";
-        ApplyTags();
+        var name = tagForm!.Inputs["name"];
+        int history = Doc.Undo.Count;
+        name.Focus();
+        name.Text = "UI";
+        name.Text = "UI check";
+        name.CaretIndex = 2;
+        Test(tagForm.Raw.Text == "name=UI check", "Field to raw tags");
+        await Task.Delay(UiMetrics.TagEditDelayMs + 150);
+        Test(
+            Doc.Items.Values.Single().Get("name") == "UI check" && Doc.Undo.Count == history + 1,
+            "Apply one edit after a typing pause"
+        );
+        Test(tagForm.Inputs["name"] == name && name.CaretIndex == 2, "Preserve active field");
+        name.Text = "After blur";
+        tagForm.Raw.Focus();
+        Test(Doc.Items.Values.Single().Get("name") == "After blur", "Immediate field blur");
+        tagForm.Raw.Text = "name=UI check\nname=Duplicate";
+        await Task.Delay(UiMetrics.TagEditDelayMs + 150);
+        Test(!ApplyTags() && Doc.Items.Values.Single().Get("name") == "After blur", "Reject duplicate keys");
+        tagForm.Raw.Text = "name=UI check\naddr:street=Main St\ncustom=a=b";
+        Test(tagForm.Inputs["addr:street"].Text == "Main St", "Pasted address");
+        tagForm.Inputs["addr:city"].Focus();
+        Test(Doc.Items.Values.Single().Get("custom") == "a=b", "Apply raw tags on blur");
+        tagForm.Inputs["addr:city"].Text = "Ankeny";
+        Test(ApplyTags() && Doc.Items.Values.Single().Get("custom") == "a=b", "Keep custom tags");
         Test(Doc.Items.Values.Single().Get("name") == "UI check", "Tag editing");
         Click(new(210, 210), drag: new(290, 280));
         Test(
@@ -535,6 +603,21 @@ partial class Editor
         Finish();
         Test(Doc.Items.Values.Any(f => f.Area), "Draw polygon");
         Test(sidebar.IsVisible, "Inspect newly drawn area");
+        tagForm!.Raw.Text =
+            "building=apartments\naddr:housenumber=2333\naddr:street=Southwest Plaza Parkway\naddr:city=Ankeny\naddr:state=IA\naddr:postcode=50023\nbuilding:levels=2\nroof:levels=1";
+        if (catalog != null)
+        {
+            Test(tagForm.Inputs["building:levels"].Text == "2", "Apartment fields");
+            tagForm.Inputs["building:levels"].Text = "3";
+            await Task.Delay(UiMetrics.TagEditDelayMs + 150);
+            Test(Doc.Find(Selected!.Value)!.Get("building:levels") == "3", "Apartment levels");
+            UpdateLayout();
+            using var inspectorImage = new RenderTargetBitmap(
+                new((int)sidebar.Bounds.Width, (int)sidebar.Bounds.Height)
+            );
+            inspectorImage.Render(sidebar);
+            inspectorImage.Save("inspector.png");
+        }
         Click(new(300, 440));
         UpdateLayout();
         Test(Map.Bounds == canvas && overlay.Bounds == canvas, "Stable map on deselection");

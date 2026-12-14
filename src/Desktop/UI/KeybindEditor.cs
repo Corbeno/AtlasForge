@@ -11,13 +11,8 @@ namespace AtlasForge;
 
 partial class Editor
 {
-    readonly TextBlock tagHint = Note("");
     bool keybindLoadFailed;
     string keybindPath = KeybindStore.FilePath;
-
-    void UpdateTagHint() =>
-        tagHint.Text =
-            $"{Keybinds.TagEnter.Keys} applies a value. Changes also apply when switching features.";
 
     Control KeyboardControls()
     {
@@ -81,7 +76,6 @@ partial class Editor
                 keybindLoadFailed = false;
                 Refresh();
                 RefreshHint();
-                UpdateTagHint();
             }
         }
         Refresh();

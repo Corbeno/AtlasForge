@@ -94,25 +94,8 @@ internal static class KeybindStore
         var saved = Changes(action, keys);
         if (Validate(saved) is { } warning)
             return warning;
-        var temp = path + "." + Guid.NewGuid() + ".tmp";
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            try
-            {
-                File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(saved, json));
-                File.Move(temp, path, true);
-            }
-            finally
-            {
-                if (File.Exists(temp))
-                    File.Delete(temp);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return "Could not save keybinds. " + ex.Message;
-        }
+        if (PreferenceFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(saved, json)) is { } error)
+            return "Could not save keybinds. " + error;
         Apply(saved);
         return null;
     }

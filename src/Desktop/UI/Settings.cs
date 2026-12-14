@@ -55,27 +55,10 @@ partial class Editor
 
     Control BuildSettings()
     {
-        var labels = Check("Labels", overlay.Names, v =>
-        {
-            overlay.Names = v;
-            overlay.InvalidateVisual();
-        });
-        var nodes = Check("Nodes", Map.Nodes, v =>
-        {
-            Map.Nodes = v;
-            Map.RequestNextFrameRendering();
-        });
-        var display = Col(
+        var editing = Col(
             12,
-            Section("Map display"),
-            labels,
-            nodes,
-            Note(
-                $"Untagged vertices appear from zoom {RenderMetrics.VertexZoom}. White vertices belong to one way, gray vertices are shared, and rings mark tagged nodes."
-            ),
-            Rule(),
             Section("Drawing"),
-            Check("Snap to existing nodes", snap, v => snap = v),
+            PreferenceToggle("Snap to existing nodes", snap, v => snap = v),
             Note($"Hold {Keybinds.BypassSnap} while drawing to temporarily bypass snapping.")
         );
         var presets = Col(
@@ -89,7 +72,7 @@ partial class Editor
 
         var pages = new (string Name, string Icon, Control Content)[]
         {
-            ("Display & editing", "settings", display),
+            ("Editing", "settings", editing),
             ("Presets", "tag", presets),
             ("Keybinds", "help", ShortcutList()),
         };

@@ -17,7 +17,7 @@ partial class Editor
     {
         ((StackPanel)viewButton.Content!).Children.Add(Icon("chevron", Muted, 14));
         viewButton.Flyout = viewMenu;
-        var groups = Col(14, ImageryControls());
+        var groups = Col(10, DisplayControls(), Rule(), ImageryControls());
         viewMenu.Content = new ScrollViewer
         {
             Content = groups,
@@ -25,6 +25,25 @@ partial class Editor
             MaxHeight = 460,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
+    }
+
+    Control DisplayControls()
+    {
+        var labels = PreferenceToggle("Labels", overlay.Names, v =>
+        {
+            overlay.Names = v;
+            overlay.InvalidateVisual();
+        });
+        var nodes = PreferenceToggle("Nodes", Map.Nodes, v =>
+        {
+            Map.Nodes = v;
+            Map.RequestNextFrameRendering();
+        });
+        ToolTip.SetTip(
+            nodes,
+            $"Untagged vertices appear from zoom {RenderMetrics.VertexZoom}.\nWhite vertices belong to one way, gray vertices are shared, and rings mark tagged nodes."
+        );
+        return Col(5, Section("Map display"), Row(24, labels, nodes));
     }
 }
 

@@ -67,7 +67,7 @@ partial class Editor
         Map.Clear();
         Doc = doc;
         documentName = name;
-        tagDirty = false;
+        tagForm = null;
         SetMode(Tool.Select);
         Map.Rebuild(Doc.Index);
         View();

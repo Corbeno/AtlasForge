@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using Avalonia.Media;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
 using Palette = AtlasForge.Theme;
@@ -13,7 +12,6 @@ partial class Editor
 {
     readonly Task<PresetCatalog> initialCatalog = Task.Run(PresetStore.Load);
     PresetCatalog? catalog;
-    readonly StackPanel presetCard = Col(8);
     readonly TextBlock schemaVersion = T("Loading iD presets…", UiMetrics.SmallFont, Muted, true);
     readonly Button schemaButton;
 
@@ -39,70 +37,7 @@ partial class Editor
             $"{value.Presets.Count:N0} definitions · {value.Fields.Count:N0} fields · {value.Brands.All.Length:N0} brands"
         );
         schemaButton.IsEnabled = true;
-        UpdatePresetCard();
-    }
-
-    void UpdatePresetCard()
-    {
-        presetCard.Children.Clear();
-        if (Selected is not { } key || Doc.Find(key) is not { } f)
-            return;
-        if (catalog == null)
-        {
-            presetCard.Children.Add(T("Loading presets…", UiMetrics.SmallFont, Muted));
-            return;
-        }
-        string geometry = PresetCatalog.Geometry(Doc, f);
-        var matched = catalog.Match(geometry, f.Tags);
-        var choose = Btn("", () => OpenPresets(), "tag", Keybinds.Preset);
-        choose.HorizontalAlignment = HorizontalAlignment.Stretch;
-        choose.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        choose.Padding = new(12, 10);
-        var label = matched == null || matched.Id == "area" ? "Choose a preset" : matched.Name;
-        choose.Content = Columns(
-            "Auto,*,Auto",
-            Icon("tag", Mint),
-            new Border { Margin = new(10, 0), Child = T(label, UiMetrics.BodyFont, Palette.Text, true) },
-            Icon("go", Muted, 16)
-        );
-        presetCard.Children.Add(
-            Columns("*,Auto", Section("Feature preset"), T(geometry, UiMetrics.SmallFont, Muted))
-        );
-        presetCard.Children.Add(choose);
-        if (matched?.BrandType is { } kind)
-            presetCard.Children.Add(T("Brand   ·   " + kind, UiMetrics.SmallFont, Mint));
-        if (f.Tags.Count == 0 || f.Tags.Count == 1 && f.Get("area") == "yes")
-        {
-            var shortcuts = new WrapPanel();
-            var defaults = catalog
-                .Defaults[geometry]
-                .SelectMany(id =>
-                    catalog.Categories.TryGetValue(id, out var category)
-                        ? category.Members.Take(1)
-                        : Enumerable.Repeat(id, 1)
-                );
-            foreach (
-                var id in defaults
-                    .Distinct()
-                    .Where(id =>
-                        catalog.Presets.TryGetValue(id, out var p)
-                        && p.Searchable
-                        && p.Geometry.Contains(geometry)
-                        && p.Add.Count > 0
-                        && id != "area"
-                    )
-                    .Take(3)
-            )
-            {
-                var p = catalog.Presets[id];
-                var button = Btn(p.Name, () => OpenPresets(id), tip: p.Summary);
-                button.Margin = new(0, 0, 5, 4);
-                button.MaxWidth = 275;
-                shortcuts.Children.Add(button);
-            }
-            if (shortcuts.Children.Count != 0)
-                presetCard.Children.Add(shortcuts);
-        }
+        tagForm?.SetCatalog(value);
     }
 
     async void OpenPresets(string? initial = null)
@@ -127,7 +62,7 @@ partial class Editor
             if (Doc.Find(key) != f || PresetCatalog.Geometry(Doc, f) != g)
             {
                 Status("Feature changed. Reopen presets to review.");
-                UpdatePresetCard();
+                Inspect();
                 return;
             }
             Commit([f with { Tags = result }], key);

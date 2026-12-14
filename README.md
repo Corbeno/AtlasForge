@@ -9,15 +9,17 @@ AtlasForge is a desktop editor for OpenStreetMap nodes and ways. It uses Avaloni
 
 The first launch shows the world. Scroll to zoom, or Shift + double-click a place to edit there. When **Live data** is on, visible editing areas are sent as bounding boxes to the [OpenStreetMap editing API](https://wiki.openstreetmap.org/wiki/API_v0.6) at zoom 15.5 through 23. Click **Live data** to pause.
 
-Use **Settings** in the top right to change map display, snapping and preset data. Changes take effect immediately. **F1** opens **Keybinds** by default. Click a shortcut, press the new combination and click **Save**. You can change each alternate separately. If another action in the same context uses the combination, choose a different one or reassign the other action first. Use the reset arrow beside an action or **Reset all** to restore defaults.
+Use **View** for map display and imagery. Set snapping under **Settings → Editing** and manage preset data under **Settings → Presets**. AtlasForge remembers **Labels**, **Nodes** and **Snap to existing nodes** between sessions. All three are on by default.
 
-AtlasForge saves customized shortcuts in `AtlasForge/keybinds.json` under local application data (or under `ATLASFORGE_DATA` if set). Mouse gestures are listed for reference. Keyboard defaults are defined in [Keybinds.cs](src/Desktop/UI/Keybinds.cs).
+**F1** opens **Keybinds** by default. Click a shortcut, press the new combination and click **Save**. You can change each alternate separately. If another action in the same context uses the combination, choose a different one or reassign the other action first. Use the reset arrow beside an action or **Reset all** to restore defaults.
+
+AtlasForge saves display and snapping preferences in `AtlasForge/preferences.json` and customized shortcuts in `AtlasForge/keybinds.json` under local application data (or under `ATLASFORGE_DATA` if set). Mouse gestures are listed for reference. Keyboard defaults are defined in [Keybinds.cs](src/Desktop/UI/Keybinds.cs).
 
 AtlasForge remembers the center and zoom of the last place you viewed, including places in tile mode. It saves after navigation settles and when the window closes. Returning to the full world or opening a local file leaves your place intact. Start with `--world` to bypass restoration. To reset the location, close AtlasForge and delete `AtlasForge/view.json` under local application data (or under `ATLASFORGE_DATA` if set). This file stores only latitude, longitude and zoom. Save your edits separately.
 
 ## Satellite imagery
 
-Open **View** in the header and select **Satellite** to show Esri World Imagery from zoom 15.5. Choose **Map only** to turn it off. The renderer places aerial and satellite photos beneath the OSM geometry and reduces polygon opacity. In **Settings → Display & editing**, turn off **Labels** or **Nodes** if the map is crowded. The world overview continues to use OSM tiles.
+Open **View** in the header and select **Satellite** to show Esri World Imagery from zoom 15.5. Choose **Map only** to turn it off. The renderer places aerial and satellite photos beneath the OSM geometry and reduces polygon opacity. In **View → Map display**, turn off **Labels** or **Nodes** if the map is crowded. The world overview continues to use OSM tiles.
 
 **Ctrl + left drag** shifts only the imagery. Use the alignment arrows in **View** for 0.25 m steps. Positive E moves east and positive N moves north. **Reset** restores zero offset. Check against reliable local control points or GPS traces before tracing. Photos can be old or displaced, and tall buildings can lean. Recheck the alignment when moving to another area. Offsets stay in memory for the current document and never change OSM coordinates or exports.
 
@@ -27,9 +29,11 @@ Satellite is off by default. When enabled, visible tile coordinates go to Esri. 
 
 ## Feature presets
 
-Select a feature and press **P**, or click **Feature preset** in the inspector. The picker starts with the best match for existing tags. Points, vertices on ways, lines and areas have separate results. Search by English name, synonym, preset ID or OSM tags such as `highway=residential`. Use the category selector to narrow the results.
+Select a feature and press **P**, or click **Feature type** at the top of the inspector. The picker starts with the best match for existing tags. Points, vertices on ways, lines and areas have separate results. Search by English name, synonym, preset ID or OSM tags such as `highway=residential`. Use the category selector to narrow the results.
 
-Try creating a point with **N**, pressing **P** and searching for `coffee`. Choose **Cafe**, fill in a name and use the dropdown next to **Cuisines** to select a value. For fields that accept multiple values, selecting an option again removes it. **Add field** offers additional keys such as wheelchair access. You can always edit raw OSM tags in the inspector.
+Try creating a point with **N**, pressing **P** and searching for `coffee`. Choose **Cafe**, fill in a name and use the dropdown next to **Cuisines** to select a value. For fields that accept multiple values, selecting an option again removes it. **Add field** offers additional keys such as wheelchair access. The inspector also shows fields for the current preset. Hover over the info icon beside the feature type for the ID, version, coordinates or measurements.
+
+**Fields** and **Tags** edit the same draft. Paste one `key=value` per line, or use the copy button to copy every tag. Additional equals signs in values are preserved. Embedded line breaks are written as `\n` and literal backslashes as `\\`. Clear a field or remove a line to delete a tag. Valid edits apply after a half-second pause or immediately when you leave the input. Invalid lines and duplicate keys stay in the editor for correction. Escape discards pending edits. Use Undo for changes that have already applied.
 
 Review **Tag changes**, including removals when switching types. The picker uses the schema's identifying tags, additional tags, removal rules and geometry-specific defaults. **Apply preset** or **Ctrl+Enter** commits the form as one undoable change. Escape cancels the form. Raw tag edits made before opening the picker are applied separately.
 
@@ -103,7 +107,7 @@ Following [iD's map loader](https://github.com/openstreetmap/iD/blob/develop/mod
 | Remove the last draft vertex | Backspace |
 | Cancel drawing or deselect | Escape |
 | Delete an unreferenced object | Delete |
-| Edit tags | Use the inspector and click Apply tags. Press Enter in a value field to apply |
+| Edit tags | Edits apply automatically. Enter applies a field edit immediately and inserts a new line in Tags |
 | Find or change a feature preset | P while a feature is selected |
 | Search and apply a preset | Ctrl+F to focus preset search, Ctrl+Enter to apply |
 | Undo or redo | Ctrl+Z or Ctrl+Y (also Ctrl+Shift+Z) |

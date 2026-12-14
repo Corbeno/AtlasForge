@@ -272,7 +272,7 @@ internal static class Keybinds
     public static readonly Shortcut TagEnter = Define(
         nameof(TagEnter),
         "Tag fields",
-        "Move to value or apply tags",
+        "Apply tags from a field",
         ShortcutScope.Tags,
         new Chord(K.Enter)
     );

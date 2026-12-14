@@ -6,6 +6,9 @@ internal static class UiMetrics
     public const int InitialHeight = 900;
     public const int MinWindowWidth = 1040;
     public const int MinWindowHeight = 640;
+    public const int InspectorWidth = 410;
+    public const int TagEditDelayMs = 500;
+    public const double InspectorInputFont = 15;
     public const int ControlHeight = 34;
     public const int IconCanvas = 24;
     public const int IconSize = 18;
