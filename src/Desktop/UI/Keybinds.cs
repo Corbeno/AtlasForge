@@ -205,15 +205,6 @@ public static class Keybinds
         new Chord(K.G)
     );
 
-    /// <summary>Zoom to fit all loaded features.</summary>
-    public static readonly Shortcut Fit = Define(
-        nameof(Fit),
-        "Map",
-        "Fit loaded data",
-        ShortcutScope.Map,
-        new Chord(K.F)
-    );
-
     /// <summary>Zoom in one level at the center of the map.</summary>
     public static readonly Shortcut ZoomIn = Define(
         nameof(ZoomIn),
@@ -233,15 +224,6 @@ public static class Keybinds
         ShortcutScope.Map,
         new Chord(K.OemMinus),
         new Chord(K.Subtract)
-    );
-
-    /// <summary>Open Settings on the Keybinds page.</summary>
-    public static readonly Shortcut Help = Define(
-        nameof(Help),
-        "Map",
-        "Show keybinds",
-        ShortcutScope.Editor,
-        new Chord(K.F1)
     );
 
     /// <summary>Switch to selection mode.</summary>
@@ -342,24 +324,6 @@ public static class Keybinds
         "Remove last vertex",
         ShortcutScope.Editing,
         new Chord(K.Back)
-    );
-
-    /// <summary>Enter editing mode at the center of the overview.</summary>
-    public static readonly Shortcut EditCenter = Define(
-        nameof(EditCenter),
-        "Overview",
-        "Edit at center",
-        ShortcutScope.Overview,
-        new Chord(K.Enter)
-    );
-
-    /// <summary>Return to the last editing view from the overview.</summary>
-    public static readonly Shortcut Return = Define(
-        nameof(Return),
-        "Overview",
-        "Return to last view",
-        ShortcutScope.Overview,
-        new Chord(K.Escape)
     );
 
     /// <summary>Apply changes from a tag field.</summary>

@@ -9,7 +9,7 @@ using Palette = AtlasForge.Theme;
 
 namespace AtlasForge;
 
-/// <summary>Adds the Keybinds page and the shortcut that opens it.</summary>
+/// <summary>Adds the Keybinds page to Settings.</summary>
 internal sealed class ShortcutsPlugin : IAtlasPlugin
 {
     Editor editor = null!;
@@ -22,8 +22,6 @@ internal sealed class ShortcutsPlugin : IAtlasPlugin
             if (!Program.Args.Contains("--smoke"))
                 keybindLoadFailed = !KeybindStore.Load(keybindPath);
         });
-        p.Command(Keybinds.Help, e => e.OpenSettings("keys"));
-        p.Add("help", UiSlot.HeaderRight, e => e.CommandButton("", "help", Keybinds.Help, flat: true), 90);
         p.Settings("keys", "Keybinds", _ => ShortcutList(), 30, "help");
     }
 

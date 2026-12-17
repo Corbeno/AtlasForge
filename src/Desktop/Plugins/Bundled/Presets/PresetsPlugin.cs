@@ -78,7 +78,7 @@ internal sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
         catch (Exception e)
         {
             schemaVersion.Text = "Presets unavailable";
-            editor.Status(e.Message);
+            ToolTip.SetTip(schemaVersion, e.Message);
         }
     }
 
@@ -118,12 +118,11 @@ internal sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
         {
             if (editor.Doc.Find(key) != f || PresetCatalog.Geometry(editor.Doc, f) != g)
             {
-                editor.Status("Feature changed. Reopen presets to review.");
+                await editor.Alert("Feature changed", "Reopen presets to review the updated feature.");
                 editor.RefreshInspector();
                 return;
             }
             editor.Commit([f with { Tags = result }], key);
-            editor.Status($"Preset applied · {Keybinds.Undo.Keys} to undo");
         }
         editor.Surface.Focus();
     }

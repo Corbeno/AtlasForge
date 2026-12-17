@@ -33,16 +33,6 @@ public enum Tool
 /// <see cref="EditorEvent.Opened"/> to move the camera after startup.
 /// Use <see cref="Commit"/> for edits so the map and undo history stay in sync.
 /// </remarks>
-/// <example>
-/// Show the selected feature’s name when the selection changes.
-/// <code>
-/// plugin.On(EditorEvent.SelectionChanged, editor =>
-/// {
-///     if (editor.Selected is { } key &amp;&amp; editor.Doc.Find(key) is { } feature)
-///         editor.Status(feature.Title);
-/// });
-/// </code>
-/// </example>
 public partial class Editor : Window
 {
     /// <summary>Draws the map. Set BuildMesh during Starting to change how features are drawn.</summary>
@@ -81,9 +71,6 @@ public partial class Editor : Window
     /// <summary>Keeps the scroll position until the selected feature changes.</summary>
     readonly ScrollViewer inspectorScroll;
 
-    /// <summary>Camera position to restore when leaving the world overview.</summary>
-    (Point Center, double Zoom)? previousView;
-
     /// <summary>File that stores the startup location. Null disables reading and saving it.</summary>
     string? viewPath = Program.Args.Contains("--smoke") ? null : MapView.FilePath;
 
@@ -105,9 +92,6 @@ public partial class Editor : Window
     /// <summary>Holds controls that plugins build for the current selection.</summary>
     readonly StackPanel inspector = Col(14);
 
-    /// <summary>Latest message shown at the bottom left of the window.</summary>
-    readonly TextBlock status = T("Starting…", UiMetrics.SmallFont, Mint);
-
     /// <summary>Number of shapes in the current map index.</summary>
     readonly TextBlock stats = T("", UiMetrics.SmallFont, Muted);
 
@@ -119,9 +103,6 @@ public partial class Editor : Window
 
     /// <summary>Shows draw calls while editing and tile progress in overview mode.</summary>
     readonly TextBlock gpu = T("GPU", UiMetrics.SmallFont, Muted);
-
-    /// <summary>Number of changed features shown in the inspector footer.</summary>
-    readonly TextBlock changes = T("", UiMetrics.SmallFont, Mint, true);
 
     /// <summary>Updates rendering statistics and saves the camera after movement stops.</summary>
     readonly DispatcherTimer timer = new()
@@ -171,7 +152,7 @@ public partial class Editor : Window
     public Overlay Surface => overlay;
 
     /// <summary>Live OSM data loader. Check Downloads.Live to see whether downloads are enabled.</summary>
-    public Downloader Downloads => loader ??= new(Cam, MergeAsync, Status) { Live = false };
+    public Downloader Downloads => loader ??= new(Cam, MergeAsync) { Live = false };
 
     /// <summary>Map position and zoom. Set Center with Mercator.Project(latitude, longitude), then call View().</summary>
     public Camera Camera => Cam;
@@ -216,9 +197,6 @@ public partial class Editor : Window
     /// <summary>Allow overview tiles below editing zoom when a plugin supplies them.</summary>
     public bool OverviewEnabled { get; set; }
 
-    /// <summary>Last detailed view, or the saved location when starting at world scale.</summary>
-    public (Point Center, double Zoom)? PreviousView => previousView;
-
     /// <summary>The View menu button. Use it to show when a layer is active.</summary>
     public Button ViewButton => viewButton;
 
@@ -248,14 +226,11 @@ public partial class Editor : Window
         plugins.Notify(EditorEvent.DocumentChanged, this);
     }
 
-    /// <summary>Current message in the bottom bar. Use Status to change it.</summary>
-    public string? StatusText => status.Text;
-
     /// <summary>Command IDs registered for this window. Disabled plugins contribute no commands.</summary>
     public IEnumerable<string> Commands => plugins.CommandIds;
 
     /// <summary>Calls a command by ID.</summary>
-    /// <param name="id">Exact command name, for example Keybinds.Fit.Id.</param>
+    /// <param name="id">Exact command name, for example Keybinds.World.Id.</param>
     /// <returns>True if the command was found, even if its action failed or is still running.</returns>
     public bool Run(string id) => plugins.Run(id, this);
 
@@ -281,7 +256,7 @@ public partial class Editor : Window
         FontSize = UiMetrics.BodyFont;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        Tiles = new(Cam, Redraw, Status);
+        Tiles = new(Cam, Redraw, Program.Log);
 
         overlay = new Overlay(
             Map,
@@ -299,7 +274,7 @@ public partial class Editor : Window
         local = true;
         void Redraw() => overlay?.InvalidateVisual();
         Map.Log = Program.Log;
-        Map.Status = Status;
+        Map.Error = error => ToolTip.SetTip(gpu, error);
         Map.Updated = () =>
         {
             overlay.InvalidateVisual();
@@ -321,7 +296,7 @@ public partial class Editor : Window
         if (plugins.Has(UiSlot.ViewMenu))
         {
             ConfigureViewMenu();
-            right.Children.Insert(Math.Max(0, right.Children.Count - 1), viewButton);
+            right.Children.Add(viewButton);
         }
         right.Children.Add(Btn("Settings", () => ShowSettings(), "settings", "Settings", flat: true));
         var header = new Border
@@ -351,7 +326,6 @@ public partial class Editor : Window
         ToolTip.SetTip(credit, "https://www.openstreetmap.org/copyright");
         mapControls.Children.Add(credit);
 #if DEBUG
-        // Keep compiler errors visible even while live map downloads update the status bar.
         var diagnostic = Note("");
         diagnostic.Foreground = Warn;
         diagnostic.MaxLines = 5;
@@ -395,12 +369,14 @@ public partial class Editor : Window
         pane.Children.Add(inspectorScroll);
         var buttons = Row(4);
         plugins.Populate(UiSlot.InspectorActions, buttons, this);
+        buttons.HorizontalAlignment = HorizontalAlignment.Right;
         var actions = new Border
         {
             BorderBrush = Edge,
             BorderThickness = new(0, 1, 0, 0),
             Padding = new(16, 6),
-            Child = Columns("*,Auto", changes, buttons),
+            Child = buttons,
+            IsVisible = buttons.Children.Count > 0,
         };
         Grid.SetRow(actions, 2);
         pane.Children.Add(actions);
@@ -430,11 +406,12 @@ public partial class Editor : Window
         UpdateInspectorVisibility();
         var indicators = Row(12, stats, Rule(true), gpu, Rule(true), coords, zoom);
         plugins.Populate(UiSlot.Status, indicators, this);
+        indicators.HorizontalAlignment = HorizontalAlignment.Right;
         var bottom = new Border
         {
             Padding = new(15, 7),
             Background = Base,
-            Child = Columns("*,Auto", status, indicators),
+            Child = indicators,
         };
         var root = new Grid { RowDefinitions = new("60,*,36") };
         Grid.SetRow(mapArea, 1);
@@ -466,7 +443,6 @@ public partial class Editor : Window
             if (busy)
             {
                 e.Cancel = true;
-                Status("Wait for the file operation to finish.");
                 return;
             }
             if (Unsaved)
@@ -495,7 +471,6 @@ public partial class Editor : Window
         Opened += (_, _) =>
         {
             started = true;
-            Status("Ready");
             timer.Start();
             SetMode(Tool.Select);
             if (local)
@@ -550,48 +525,33 @@ public partial class Editor : Window
     void Counts()
     {
         stats.Text = $"{Doc.Index.Shapes.Count:N0} objects";
-        changes.Text = Doc.Changes == 0 ? "No changes" : $"{Doc.Changes:N0} changed";
         Title = $"{(Doc.Dirty ? "* " : "")}{documentName}  —  AtlasForge";
     }
 
-    /// <summary>Updates the message in the bottom bar and raises StatusChanged.</summary>
-    /// <param name="message">Short text for the user. The next status update replaces it.</param>
-    /// <remarks>Calling this inside a StatusChanged handler will trigger the same handler again.</remarks>
-    public void Status(string message)
-    {
-        status.Text = message;
-        ToolTip.SetTip(status, message);
-        status.Foreground = message.StartsWith("Paused ·") ? Warn : Mint;
-        plugins.Notify(EditorEvent.StatusChanged, this);
-    }
-
     /// <summary>Restores the last saved view or shows the world on first launch.</summary>
-    /// <param name="forceWorld">Open at world scale and keep the saved location available for return.</param>
+    /// <param name="forceWorld">Skip the saved location and open at world scale.</param>
     void StartMap(bool forceWorld)
     {
-        var saved = viewPath == null ? null : MapView.Read(viewPath);
-        if (saved != null && !forceWorld)
+        if (!forceWorld && viewPath != null && MapView.Read(viewPath) is { } saved)
         {
             Cam.Center = saved.Center();
             Cam.Zoom = saved.Zoom;
         }
         else
         {
-            if (saved != null)
-                previousView = (saved.Center(), saved.Zoom);
             Cam.Center = Mercator.Project(0, 0);
             Cam.Zoom = 0;
         }
         View(false);
     }
 
-    /// <summary>Writes the pending startup location, if any, and reports a failed write in the status bar.</summary>
+    /// <summary>Writes the pending startup location, if any.</summary>
     void SaveView()
     {
         if (pendingView == null || viewPath == null)
             return;
         if (!pendingView.Save(viewPath))
-            Status("Could not save the startup location");
+            Program.Log("Could not save the startup location");
         pendingView = null;
     }
 
@@ -633,8 +593,6 @@ public partial class Editor : Window
             );
             plugins.Notify(EditorEvent.OverviewChanged, this);
         }
-        if (!browse && Cam.Zoom >= Camera.EditingZoom)
-            previousView = (Cam.Center, Cam.Zoom);
         plugins.Notify(EditorEvent.ViewChanged, this);
         Map.RequestNextFrameRendering();
         overlay.InvalidateVisual();

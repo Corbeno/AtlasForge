@@ -11,7 +11,7 @@ public sealed class Overview : IDisposable
 {
     readonly Camera camera;
     readonly Action redraw;
-    readonly Action<string> status;
+    readonly Action<string> log;
     readonly Dictionary<Raster, RasterCache.Image> images = new();
     readonly Dictionary<Raster, CancellationTokenSource> requests = new();
     readonly HashSet<Raster> missed = new();
@@ -24,15 +24,14 @@ public sealed class Overview : IDisposable
     bool online;
     bool closed;
     DateTimeOffset retry;
-    string message = "";
     public int Ready => visible.Count(images.ContainsKey);
     public int Total => visible.Count;
 
-    public Overview(Camera camera, Action redraw, Action<string> status)
+    public Overview(Camera camera, Action redraw, Action<string> log)
     {
         this.camera = camera;
         this.redraw = redraw;
-        this.status = status;
+        this.log = log;
         timer.Tick += (_, _) =>
         {
             timer.Stop();
@@ -47,10 +46,7 @@ public sealed class Overview : IDisposable
         var oldZ = visible.Count == 0 ? -1 : visible[0].Z;
         bool paused = online && !network;
         if (online != network || active != enabled)
-        {
             missed.Clear();
-            message = "";
-        }
         active = enabled;
         online = network;
         visible.Clear();
@@ -96,18 +92,6 @@ public sealed class Overview : IDisposable
             requests.Add(key, cancel);
             Request(key, cancel, online);
         }
-        if (!active)
-            return;
-        string line =
-            Ready == Total ? $"Overview · zoom to {Camera.EditingZoom} to edit"
-            : !online ? "Overview · paused, cached tiles only"
-            : now < retry ? message
-            : $"Loading map · {Ready}/{Total}";
-        if (line != message)
-        {
-            message = line;
-            status(line);
-        }
     }
 
     async void Request(Raster key, CancellationTokenSource cancel, bool network)
@@ -151,8 +135,7 @@ public sealed class Overview : IDisposable
                         ? 60
                         : 8
                 );
-                message = "Map tiles · " + ex.GetBaseException().Message;
-                status(message);
+                log("Map tiles · " + ex.GetBaseException().Message);
                 DispatcherTimer.RunOnce(
                     () =>
                     {

@@ -114,7 +114,7 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
             return;
         if (editor.Doc.Users(key).Any())
         {
-            editor.Status("Referenced by a way or relation · cannot delete");
+            _ = editor.Alert("Cannot delete feature", "A way or relation still uses this feature.");
             return;
         }
         editor.Commit([], null, f);
@@ -306,7 +306,7 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
         bool area = editor.Mode == Tool.Area;
         if (ids.Distinct().Count() < (area || close ? 3 : 2))
         {
-            editor.Status("Add more distinct nodes");
+            hint.Text = "Add more distinct nodes";
             return;
         }
         if ((close || area) && ids[^1] != ids[0])

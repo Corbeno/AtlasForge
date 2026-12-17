@@ -52,9 +52,8 @@ internal sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
             || editor.Doc.Find(key) is not { } feature
         )
             return true;
-        if (form.Error is { } error)
+        if (form.Error != null)
         {
-            editor.Status(error);
             form.Raw.Focus();
             form.Raw.BringIntoView();
             return false;

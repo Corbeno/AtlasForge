@@ -35,6 +35,6 @@ internal sealed class MapPreferences
     {
         current = value;
         if (Path != null && value.Save(Path) is string error)
-            editor.Status("Could not save preferences. " + error);
+            _ = editor.Alert("Could not save preferences", error);
     }
 }

@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
-using static AtlasForge.Theme;
 using static AtlasForge.Ui;
 using B = AtlasForge.Keybinds;
 using Palette = AtlasForge.Theme;
@@ -16,30 +15,17 @@ internal sealed class NavigationPlugin : IAtlasPlugin
     Editor editor = null!;
     bool panning;
     Point downCenter;
-    internal Border? overviewBar;
-    Button backToEdit = null!;
 
     public void Configure(PluginBuilder p)
     {
         p.On(EditorEvent.Starting, e => editor = e);
         p.Command(B.World, _ => WorldMap());
-        p.Command(B.Fit, _ => Fit());
         p.Command(B.ZoomIn, _ => Zoom(1));
         p.Command(B.ZoomOut, _ => Zoom(-1));
-        p.Command(B.Return, _ => ReturnToEdit());
-        p.Command(B.EditCenter, _ => EditCenter());
         p.Add("navigation", UiSlot.Map, _ => Navigation());
-        p.Add("overview", UiSlot.Map, _ => OverviewTools());
         p.On(EditorEvent.PointerCaptureLost, _ => panning = false);
         p.On(EditorEvent.ToolChanged, _ => panning = false);
         p.On(EditorEvent.OverviewChanged, _ => panning = false);
-        p.On(EditorEvent.ViewChanged, e =>
-        {
-            if (overviewBar == null)
-                return;
-            overviewBar.IsVisible = e.Camera.Overview;
-            backToEdit.IsVisible = e.PreviousView.HasValue;
-        });
         p.Gesture("Pan in any tool", "Right or middle drag");
         p.Gesture("Zoom at pointer", "Scroll");
         p.Gesture("Zoom in overview", "Double-click");
@@ -47,7 +33,7 @@ internal sealed class NavigationPlugin : IAtlasPlugin
         p.Input((_, args) => Navigate(args));
     }
 
-    /// <summary>Builds the zoom, world and fit buttons beside the map.</summary>
+    /// <summary>Builds the zoom and world buttons beside the map.</summary>
     Control Navigation()
     {
         var nav = Card(
@@ -56,8 +42,7 @@ internal sealed class NavigationPlugin : IAtlasPlugin
                 editor.CommandButton("", "plus", B.ZoomIn, flat: true),
                 editor.CommandButton("", "minus", B.ZoomOut, flat: true),
                 Rule(),
-                editor.CommandButton("", "globe", B.World, flat: true),
-                editor.CommandButton("", "fit", B.Fit, flat: true)
+                editor.CommandButton("", "globe", B.World, flat: true)
             ),
             Palette.Panel,
             3
@@ -67,29 +52,6 @@ internal sealed class NavigationPlugin : IAtlasPlugin
         nav.Margin = new(14, 16);
 
         return nav;
-    }
-
-    /// <summary>Builds the controls to edit at the center or return to a previous view.</summary>
-    Control OverviewTools()
-    {
-        backToEdit = editor.CommandButton("Return to last view", "undo", B.Return, flat: true);
-        overviewBar = Card(
-            Row(
-                10,
-                Icon("globe", Mint),
-                T("Overview", UiMetrics.BodyFont, Palette.Text, true),
-                editor.CommandButton("Edit at center", "select", B.EditCenter, true),
-                backToEdit
-            ),
-            Palette.Panel,
-            6
-        );
-        overviewBar.IsVisible = false;
-        overviewBar.HorizontalAlignment = HorizontalAlignment.Center;
-        overviewBar.VerticalAlignment = VerticalAlignment.Top;
-        overviewBar.Margin = new(0, 16);
-
-        return overviewBar;
     }
 
     /// <summary>Centers the world at the widest zoom level and returns keyboard focus to the map.</summary>
@@ -102,58 +64,11 @@ internal sealed class NavigationPlugin : IAtlasPlugin
         editor.Surface.Focus();
     }
 
-    /// <summary>Restores the previous center and zoom if a return location exists.</summary>
-    void ReturnToEdit()
-    {
-        if (editor.PreviousView is not { } saved)
-            return;
-        editor.Camera.Center = saved.Center;
-        editor.Camera.Zoom = saved.Zoom;
-        editor.View();
-        editor.Surface.Focus();
-    }
-
-    /// <summary>Zooms to editing detail while keeping the current map center.</summary>
-    void EditCenter()
-    {
-        editor.Camera.Zoom = MapDefaults.DetailZoom;
-        editor.View();
-        editor.Surface.Focus();
-    }
-
     /// <summary>Changes zoom around the center of the map.</summary>
     /// <param name="delta">Zoom levels to add. Negative values zoom out.</param>
     internal void Zoom(double delta)
     {
         editor.Camera.ZoomAt(new Point(editor.Camera.Size.Width / 2, editor.Camera.Size.Height / 2), delta);
-        editor.View();
-    }
-
-    /// <summary>Centers the loaded nodes and chooses a zoom level that leaves room around them.</summary>
-    void Fit()
-    {
-        if (editor.Doc.Index.Shapes.Count == 0)
-        {
-            editor.Status("No data to fit");
-            return;
-        }
-        var extent = Shape.Extent(
-            editor.Doc.Items.Values.Where(f => f.Key.Type == Kind.Node).Select(f => f.Position)
-        );
-        editor.Camera.Center = extent.Center;
-        editor.IsLocal = !editor.Downloads.Live;
-        editor.Camera.Zoom = Math.Clamp(
-            MapDefaults.ReferenceZoom
-                + Math.Log2(
-                    MapDefaults.FitPaddingFactor
-                        * Math.Min(
-                            editor.Camera.Size.Width / Math.Max(0.01, extent.Width),
-                            editor.Camera.Size.Height / Math.Max(0.01, extent.Height)
-                        )
-                ),
-            editor.Camera.WorldZoom,
-            MapDefaults.MaxFitZoom
-        );
         editor.View();
     }
 

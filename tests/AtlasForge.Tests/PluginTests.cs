@@ -55,11 +55,11 @@ public class PluginTests : IDisposable
     [Theory]
     [InlineData("files", UiSlot.HeaderLeft, "Open")]
     [InlineData("live", UiSlot.HeaderRight, "Live")]
-    [InlineData("navigation", UiSlot.Map, "Fit")]
+    [InlineData("navigation", UiSlot.Map, "World")]
     [InlineData("editing", UiSlot.Tools, "Point")]
     [InlineData("tags", UiSlot.Inspector, "Discard")]
     [InlineData("presets", UiSlot.Settings, "Preset")]
-    [InlineData("shortcuts", UiSlot.Settings, "Help")]
+    [InlineData("shortcuts", UiSlot.Settings, null)]
     [InlineData("imagery", UiSlot.ViewMenu, null)]
     [InlineData("display", UiSlot.ViewMenu, null)]
     public void BundledPluginsRegisterIndependently(string id, UiSlot slot, string? command)

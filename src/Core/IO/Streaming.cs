@@ -81,10 +81,31 @@ public class Downloader
         DownloadLimits.ParallelRequests
     );
     public readonly HashSet<Tile> Loaded = new();
-    public bool Live = true;
+    bool live = true;
+
+    /// <summary>Raised when downloads pause, resume or report a different error.</summary>
+    public event Action? LiveChanged;
+
+    /// <summary>The error that paused downloads, cleared on resume or reset.</summary>
+    public string? Error { get; private set; }
+
+    public bool Live
+    {
+        get => live;
+        set => SetLive(value);
+    }
+
+    void SetLive(bool enabled, string? error = null)
+    {
+        if (live == enabled && Error == error)
+            return;
+        live = enabled;
+        Error = error;
+        LiveChanged?.Invoke();
+    }
+
     readonly Camera camera;
     readonly Func<List<Feature>, CancellationToken, Task> receive;
-    readonly Action<string> status;
     readonly Dictionary<Tile, CancellationTokenSource> active = new();
     readonly HashSet<Tile> merging = new();
     readonly DispatcherTimer timer = new()
@@ -92,13 +113,11 @@ public class Downloader
         Interval = TimeSpan.FromMilliseconds(DownloadLimits.ScheduleDelayMs),
     };
     CancellationTokenSource lifetime = new();
-    string last = "";
 
-    public Downloader(Camera cam, Func<List<Feature>, CancellationToken, Task> add, Action<string> report)
+    public Downloader(Camera cam, Func<List<Feature>, CancellationToken, Task> add)
     {
         camera = cam;
         receive = add;
-        status = report;
         timer.Tick += (_, _) =>
         {
             timer.Stop();
@@ -116,7 +135,6 @@ public class Downloader
         merging.Clear();
         Loaded.Clear();
         Live = live;
-        last = "";
     }
 
     bool Enabled =>
@@ -133,7 +151,6 @@ public class Downloader
         else
         {
             timer.Stop();
-            last = "";
             foreach (var (tile, request) in active.ToArray())
                 if (!merging.Contains(tile))
                     request.Cancel();
@@ -151,12 +168,6 @@ public class Downloader
         foreach (var (tile, request) in active.ToArray())
             if (!merging.Contains(tile) && !visible.Contains(tile))
                 request.Cancel();
-        string text = visible.Length == 0 ? "View loaded" : $"Downloading · {visible.Length} left";
-        if (last != text)
-        {
-            last = text;
-            status(text);
-        }
         foreach (var tile in visible)
         {
             if (active.Count - merging.Count >= DownloadLimits.ParallelRequests)
@@ -196,9 +207,8 @@ public class Downloader
         {
             if (!ct.IsCancellationRequested && !document.IsCancellationRequested)
             {
-                Live = false;
+                SetLive(false, ex.GetBaseException().Message);
                 ViewChanged();
-                status("Paused · " + ex.GetBaseException().Message);
             }
         }
         finally

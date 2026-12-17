@@ -49,7 +49,7 @@ partial class Editor
                         if (Tiles.Total > 0 && Tiles.Ready == Tiles.Total || watch.Elapsed.TotalSeconds > 20)
                         {
                             Program.Log(
-                                $"Overview {Tiles.Ready}/{Tiles.Total} at {Cam.Zoom:F2} in {watch.ElapsedMilliseconds} ms · {status.Text}"
+                                $"Overview {Tiles.Ready}/{Tiles.Total} at {Cam.Zoom:F2} in {watch.ElapsedMilliseconds} ms"
                             );
                             using var image = new RenderTargetBitmap(
                                 new((int)ClientSize.Width, (int)ClientSize.Height)
@@ -107,7 +107,7 @@ partial class Editor
             DispatcherTimer.RunOnce(
                 () =>
                 {
-                    Program.Log("Timeout " + status.Text);
+                    Program.Log($"Timeout after loading {Downloads.Loaded.Count} tiles. {Downloads.Error}");
                     Close();
                 },
                 TimeSpan.FromSeconds(35)
@@ -541,10 +541,7 @@ partial class Editor
         var path = viewPath = Path.Combine(dir.FullName, "view.json");
         try
         {
-            Check(
-                Cam.Overview && Cam.Zoom == Cam.WorldZoom && previousView == null,
-                "First launch must show the world"
-            );
+            Check(Cam.Overview && Cam.Zoom == Cam.WorldZoom, "First launch must show the world");
             var target = Mercator.Project(-33.8688, 151.2093);
             Cam.Center = target;
             Cam.Zoom = 12.75;
@@ -565,10 +562,10 @@ partial class Editor
             SaveView();
             StartMap(true);
             Check(Cam.Overview && Cam.Zoom == Cam.WorldZoom, "Forced world startup");
-            Run(Keybinds.Return.Id);
+            StartMap(false);
             Check(
                 !Cam.Overview && Cam.Zoom == 18.35 && (Cam.Center - end).ToVector().Length < 1e-6,
-                "Return from world"
+                "Forced world startup preserves the saved view"
             );
             local = true;
             Cam.Center = target;
@@ -779,28 +776,23 @@ partial class Editor
         Test(Doc.Items.Values.Any(f => f.Nodes.Length == 2), "Undo insertion");
         Run(Keybinds.Redo.Id);
         Test(Doc.Items.Values.Any(f => f.Nodes.Length == 3), "Redo insertion");
-        var prior = Cam.Center;
         int count = Doc.Changes;
         Run(Keybinds.World.Id);
         Test(Cam.Overview, "Switch to world");
         Click(new(300, 260));
         Test(Doc.Changes == count, "Cannot edit an overview tile");
-        Run(Keybinds.Return.Id);
-        Test(!Cam.Overview && Cam.Center == prior, "Return from world");
-        Cam.Zoom = 15.5;
+        Cam.Zoom = Camera.EditingZoom;
         View();
+        var prior = Cam.Center;
         Test(!Cam.Overview && toolbar.IsVisible, "Editable vectors at zoom 15.5");
         Required<NavigationPlugin>().Zoom(-0.1);
+        Test(Cam.Overview && !toolbar.IsVisible, "Tile overview below zoom 15.5");
+        Required<NavigationPlugin>().Zoom(0.1);
         Test(
-            Cam.Overview && Required<NavigationPlugin>().overviewBar!.IsVisible,
-            "Tile overview below zoom 15.5"
+            !Cam.Overview && toolbar.IsVisible && Cam.Center == prior && Doc.Changes == count,
+            "Zooming back to editing preserves the document"
         );
-        Run(Keybinds.Return.Id);
-        Test(
-            !Cam.Overview && Cam.Zoom == 15.5 && Cam.Center == prior && Doc.Changes == count,
-            "Restore wider editing view"
-        );
-        Program.Log("Zoom 15.5 vectors, 15.4 tiles, return to editing passed.");
+        Program.Log("Zoom 15.5 vectors, 15.4 tiles and zoom back to editing passed.");
         Run(Keybinds.World.Id);
         var target = Cam.World(new(480, 360));
         Click(new(480, 360), 2);

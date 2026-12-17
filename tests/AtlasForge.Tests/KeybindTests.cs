@@ -28,7 +28,7 @@ public class KeybindTests
         Assert.Contains("Save as", KeybindStore.Warning(Keybinds.Discard, [new(K.S, KeyModifiers.Control)]));
         Assert.Contains(
             "Redo",
-            KeybindStore.Warning(Keybinds.Return, [new(K.Z, KeyModifiers.Control | KeyModifiers.Shift)])
+            KeybindStore.Warning(Keybinds.World, [new(K.Z, KeyModifiers.Control | KeyModifiers.Shift)])
         );
         Assert.NotNull(KeybindStore.Warning(Keybinds.Redo, [new(K.F3), new(K.F3)]));
         Assert.NotNull(KeybindStore.Warning(Keybinds.Point, [new(K.LeftCtrl)]));

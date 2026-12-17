@@ -12,21 +12,16 @@ internal sealed class LivePlugin : IAtlasPlugin
 
     public void Configure(PluginBuilder p)
     {
-        p.Command("New", _ => NewLive());
         p.Command("Live", _ => ToggleLive());
-        p.Add(
-            "new",
-            UiSlot.HeaderLeft,
-            e => Btn("", () => e.Run("New"), "plus", "New live map", flat: true),
-            10
-        );
         p.Add("live", UiSlot.HeaderRight, _ => Row(6, live, Rule(true)), 10);
         p.On(EditorEvent.Starting, e =>
         {
             editor = e;
-            live = Btn("", () => e.Run("Live"), tip: "Pause or resume map tiles and editable data");
+            live = Btn("", () => e.Run("Live"));
             e.OverviewEnabled = true;
             e.Downloads.Live = true;
+            UpdateLive();
+            e.Downloads.LiveChanged += UpdateLive;
             e.IsLocal = false;
             e.DocumentName = "Live map";
         });
@@ -36,20 +31,13 @@ internal sealed class LivePlugin : IAtlasPlugin
             e.OverviewTiles.Change(e.Camera.Overview, e.Downloads.Live);
             e.Downloads.ViewChanged();
         });
-        p.On(EditorEvent.OverviewChanged, e =>
-        {
-            if (!e.Downloads.Live)
-                e.Status("Downloads paused");
-        });
-        p.On(EditorEvent.StatusChanged, _ => UpdateLive());
-        p.On(EditorEvent.ToolChanged, e =>
-            e.Status(e.Downloads.Live ? "Live data enabled" : "Downloads paused")
-        );
+        p.On(EditorEvent.Closed, e => e.Downloads.LiveChanged -= UpdateLive);
     }
 
     /// <summary>Updates the live button label and color to match the current download state.</summary>
     void UpdateLive()
     {
+        ToolTip.SetTip(live, editor.Downloads.Error ?? "Pause or resume map tiles and editable data");
         live.Content = Row(
             7,
             Icon("globe", editor.Downloads.Live ? Mint : Muted),
@@ -57,22 +45,11 @@ internal sealed class LivePlugin : IAtlasPlugin
         );
     }
 
-    /// <summary>Starts a blank live map at editing zoom after checking for unsaved work.</summary>
-    async void NewLive()
-    {
-        if (editor.IsBusy || !await editor.MayDiscard())
-            return;
-        editor.Replace(new(), "Live map", true);
-        editor.Camera.Zoom = Math.Max(MapDefaults.DetailZoom, editor.Camera.Zoom);
-        editor.View();
-    }
-
     /// <summary>Leaves local mode, switches live downloads on or off and refreshes the map.</summary>
     void ToggleLive()
     {
         editor.IsLocal = false;
         editor.Downloads.Live = !editor.Downloads.Live;
-        editor.Status(editor.Downloads.Live ? "Live data enabled" : "Downloads paused");
         editor.View();
     }
 }

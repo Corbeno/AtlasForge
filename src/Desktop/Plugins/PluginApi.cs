@@ -73,9 +73,6 @@ public enum EditorEvent
     /// <summary>The editor set the current tool and cleared the drawing. Read Editor.Mode for the tool.</summary>
     ToolChanged,
 
-    /// <summary>The status bar was updated. Read Editor.StatusText. Calling Status here triggers this event again.</summary>
-    StatusChanged,
-
     /// <summary>The editor window closed. Stop timers, cancel background work and release resources here.</summary>
     Closed,
 
@@ -198,12 +195,12 @@ public sealed class PluginBuilder
         Commands[id] = new(run, shortcut);
 
     /// <summary>Registers an action under the shortcut’s ID.</summary>
-    /// <param name="shortcut">Pass a built-in shortcut such as Keybinds.Fit to keep the user’s key choices.</param>
+    /// <param name="shortcut">Pass a built-in shortcut such as Keybinds.World to keep the user’s key choices.</param>
     /// <param name="run">Action to run when the key matches or the editor runs this ID.</param>
     public void Command(Shortcut shortcut, Action<Editor> run) => Command(shortcut.Id, run, shortcut);
 
     /// <summary>Removes a command and its shortcut. Remove its button separately if needed.</summary>
-    /// <param name="id">Exact command ID, for example Keybinds.Fit.Id.</param>
+    /// <param name="id">Exact command ID, for example Keybinds.World.Id.</param>
     public void RemoveCommand(string id) => Commands[id] = null;
 
     /// <summary>Runs a callback whenever the chosen event occurs. Plugins run in registration order.</summary>

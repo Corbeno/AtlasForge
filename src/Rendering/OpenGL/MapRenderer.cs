@@ -13,7 +13,7 @@ public sealed partial class MapRenderer : OpenGlControlBase
     public readonly Camera Camera = new();
     public readonly Dictionary<Cell, Mesh> Scene = new();
     public long Revision { get; private set; }
-    public Action<string>? Status;
+    public Action<string>? Error;
     public Action? Updated;
     public bool Nodes = true;
     public string? Device;
@@ -81,7 +81,7 @@ public sealed partial class MapRenderer : OpenGlControlBase
     void Report(Action<Exception> failed, Exception ex)
     {
         failed(ex);
-        Dispatcher.UIThread.Post(() => Status?.Invoke("GPU plugin error · " + ex.Message));
+        Dispatcher.UIThread.Post(() => Error?.Invoke("GPU plugin error · " + ex.Message));
     }
 
     // Startup can fall back to a previous definition. Live edits must succeed as a set.
@@ -144,7 +144,7 @@ public sealed partial class MapRenderer : OpenGlControlBase
     {
         ready = false;
         Log?.Invoke(e.ToString());
-        Dispatcher.UIThread.Post(() => Status?.Invoke("GPU error · " + e.Message));
+        Dispatcher.UIThread.Post(() => Error?.Invoke("GPU error · " + e.Message));
     }
 
     protected override void OnOpenGlDeinit(GlInterface api) => Shutdown(false);

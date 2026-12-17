@@ -64,7 +64,7 @@ public sealed partial class MapRenderer
         }
         catch (Exception e)
         {
-            Status?.Invoke(e.GetBaseException().Message);
+            Error?.Invoke(e.GetBaseException().Message);
         }
     }
 }

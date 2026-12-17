@@ -39,40 +39,43 @@ internal sealed class FilesPlugin : IAtlasPlugin
         {
             if (Program.Args.FirstOrDefault() is string arg && File.Exists(arg))
             {
-                LoadStartup(arg);
+                Open(arg);
             }
         });
     }
 
     async void StartSave(bool diff) => await editor.RunBusy(() => Save(diff));
 
-    async void LoadStartup(string path) => await editor.RunBusy(() => Load(path));
-
-    /// <summary>Lets the user choose an OSM file, then checks for unsaved work before loading it.</summary>
-    async void Open()
+    /// <summary>Opens the startup file or asks the user to choose a local map.</summary>
+    async void Open(string? path = null)
     {
         if (editor.IsBusy)
             return;
         try
         {
-            var files = await editor.StorageProvider.OpenFilePickerAsync(
-                new()
-                {
-                    Title = "Open OSM XML",
-                    AllowMultiple = false,
-                    FileTypeFilter =
-                    [
-                        new("OpenStreetMap XML") { Patterns = ["*.osm", "*.osm.gz", "*.xml"] },
-                        FilePickerFileTypes.All,
-                    ],
-                }
-            );
-            if (files.FirstOrDefault()?.TryGetLocalPath() is string path && await editor.MayDiscard())
-                await editor.RunBusy(() => Load(path));
+            if (path == null)
+            {
+                var files = await editor.StorageProvider.OpenFilePickerAsync(
+                    new()
+                    {
+                        Title = "Open OSM XML",
+                        AllowMultiple = false,
+                        FileTypeFilter =
+                        [
+                            new("OpenStreetMap XML") { Patterns = ["*.osm", "*.osm.gz", "*.xml"] },
+                            FilePickerFileTypes.All,
+                        ],
+                    }
+                );
+                path = files.FirstOrDefault()?.TryGetLocalPath();
+                if (path == null || !await editor.MayDiscard())
+                    return;
+            }
+            await editor.RunBusy(() => Load(path));
         }
         catch (Exception e)
         {
-            editor.Status("Open failed · " + e.Message);
+            await editor.Alert("Open failed", e.Message);
         }
     }
 
@@ -80,7 +83,6 @@ internal sealed class FilesPlugin : IAtlasPlugin
     /// <param name="path">Local path to the OSM file.</param>
     async Task Load(string path)
     {
-        editor.Status("Reading OSM XML…");
         editor.IsEnabled = false;
         try
         {
@@ -90,18 +92,33 @@ internal sealed class FilesPlugin : IAtlasPlugin
                 d.Merge(Osm.Open(path));
                 return d;
             });
+            FrameDocument(editor.Camera, doc);
             editor.Replace(doc, Path.GetFileName(path), false);
-            editor.Run(B.Fit.Id);
-            editor.Status("Opened file · downloads paused");
-        }
-        catch (Exception e)
-        {
-            editor.Status("Open failed · " + e.Message);
         }
         finally
         {
             editor.IsEnabled = true;
         }
+    }
+
+    /// <summary>Place a newly opened file in the viewport before showing its geometry.</summary>
+    internal static void FrameDocument(Camera camera, Document doc)
+    {
+        if (doc.Index.Shapes.Count == 0)
+            return;
+        var extent = Shape.Extent(
+            doc.Items.Values.Where(f => f.Key.Type == Kind.Node).Select(f => f.Position)
+        );
+        var scale = Math.Min(
+            camera.Size.Width / Math.Max(0.01, extent.Width),
+            camera.Size.Height / Math.Max(0.01, extent.Height)
+        );
+        camera.Center = extent.Center;
+        camera.Zoom = Math.Clamp(
+            MapDefaults.ReferenceZoom + Math.Log2(MapDefaults.FitPaddingFactor * scale),
+            camera.WorldZoom,
+            MapDefaults.MaxFitZoom
+        );
     }
 
     /// <summary>Applies pending tags and writes a snapshot of the document.</summary>
@@ -112,12 +129,12 @@ internal sealed class FilesPlugin : IAtlasPlugin
             return;
         if (editor.Draft.Count > 0)
         {
-            editor.Status("Finish or cancel the drawing before saving");
+            await editor.Alert("Drawing in progress", "Finish or cancel the drawing before saving.");
             return;
         }
         if (diff && editor.Doc.Changes == 0)
         {
-            editor.Status("No edits to export");
+            await editor.Alert("Export changes", "There are no edits to export.");
             return;
         }
         try
@@ -142,11 +159,10 @@ internal sealed class FilesPlugin : IAtlasPlugin
             {
                 editor.MarkSaved(state, Path.GetFileName(path));
             }
-            editor.Status((diff ? "Exported " : "Saved ") + Path.GetFileName(path));
         }
         catch (Exception e)
         {
-            editor.Status("Save failed · " + e.Message);
+            await editor.Alert(diff ? "Export failed" : "Save failed", e.Message);
         }
     }
 }

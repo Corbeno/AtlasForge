@@ -15,7 +15,15 @@ partial class Editor
     /// <param name="ok">Label for the action that confirms the choice.</param>
     /// <param name="cancel">Label for the action that leaves the editor unchanged.</param>
     /// <returns>True only when the user confirms.</returns>
-    public async Task<bool> Ask(string title, string message, string ok = "Discard", string cancel = "Cancel")
+    public Task<bool> Ask(string title, string message, string ok = "Discard", string cancel = "Cancel") =>
+        ShowPrompt(title, message, ok, cancel);
+
+    /// <summary>Shows a message with a single OK button.</summary>
+    /// <param name="title">Window title and heading.</param>
+    /// <param name="message">What went wrong and how to proceed.</param>
+    public Task Alert(string title, string message) => ShowPrompt(title, message, "OK", null);
+
+    Task<bool> ShowPrompt(string title, string message, string ok, string? cancel)
     {
         var window = new Window
         {
@@ -27,15 +35,18 @@ partial class Editor
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
         var buttons = Row(8);
-        var back = Btn(cancel, () => window.Close(false));
-        back.IsCancel = true;
-        buttons.Children.Add(back);
+        if (cancel != null)
+        {
+            var back = Btn(cancel, () => window.Close(false));
+            back.IsCancel = true;
+            buttons.Children.Add(back);
+        }
         buttons.Children.Add(Btn(ok, () => window.Close(true), accent: true));
         buttons.HorizontalAlignment = HorizontalAlignment.Right;
         var content = Col(16, T(title, UiMetrics.TitleFont, Palette.Text, true), Note(message), buttons);
         content.Margin = new(24);
         window.Content = content;
-        return await window.ShowDialog<bool>(this);
+        return window.ShowDialog<bool>(TopLevel.GetTopLevel(settings) as Window ?? this);
     }
 
     /// <summary>Returns true if there is no pending work or the user agrees to discard it.</summary>

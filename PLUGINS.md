@@ -109,7 +109,6 @@ Use `editor.CommandButton(title, icon, shortcut)` to make a button that runs the
 | `DocumentChanged` | Read updated data after edits, undo, redo or downloads. |
 | `SelectionChanged` | Read `Selected`, which can be null. |
 | `ToolChanged` | Read `Mode` after the editor sets a tool. |
-| `StatusChanged` | Read `StatusText`. Calling `Status` here would trigger the event again. |
 | `PointerCaptureLost` | Clear any drag in progress, even if the pointer left the window. |
 | `InspectorClearing` | Release references to controls that are about to leave the inspector. |
 | `OverviewChanged` | Check `Camera.Overview` to switch between overview and editing controls. |
@@ -133,10 +132,9 @@ Use the [Editor](src/Desktop/UI/Editor.cs) passed to your callback. It is an Ava
 | `Map` | Map renderer. A custom `BuildMesh` function runs on multiple worker threads. Keep UI work out of it. |
 | `Surface` | Overlay that receives pointer events. Use `args.GetPosition(editor.Surface)` for a pointer event. |
 | `OverviewTiles` | Overview tile manager. `Ready` counts loaded tiles and `Total` counts visible tiles. |
-| `Downloads` | OSM data loader. Check `Downloads.Live` to see whether live downloads are on. |
+| `Downloads` | OSM data loader. Read `Downloads.Live` and `Downloads.Error` when `Downloads.LiveChanged` fires. Unsubscribe in `Closed`. |
 | `PressPosition` | Where the current press began on the map. Subtract this from `Mouse` to measure a drag. |
 | `HasDragged` | True after the pointer travels beyond the editor’s click threshold. |
-| `PreviousView` | The center and zoom to restore after visiting the overview, if available. |
 | `OverviewEnabled` | Allow overview tiles at low zoom. The live plugin enables this. |
 | `ViewButton` | Button that opens the View menu. A layer can highlight it when active. |
 | `DocumentName` | Name shown in the title bar. |
@@ -145,7 +143,6 @@ Use the [Editor](src/Desktop/UI/Editor.cs) passed to your callback. It is an Ava
 | `IsLocal` | Whether the editor treats the current map as local data. |
 | `IsBusy` | A file operation is running. Wait before editing. |
 | `Unsaved` | Edits, pending tags or an unfinished drawing need attention before you replace the document. |
-| `StatusText` | Message in the bottom bar. Call `Status(message)` to change it. |
 | `Commands` | IDs of the actions registered in this window. |
 | `SettingsContent` | Shared settings panel. Call `OpenSettings()` to show it. |
 
@@ -162,7 +159,7 @@ A form with unfinished edits can implement `IEditBuffer`. Return true from `HasP
 - Use `RefreshDocument()` after changing `Doc` directly when you need to keep the current input and caret. Use `RefreshInspector()` to rebuild the selection panel and discard its current controls.
 - Use `MergeAsync(items, token)` for incoming map data. The editor merges small batches and refreshes the map. Call it on the UI thread.
 - Use `RunBusy(operation)` for a file task that must finish before the window can close. If another task is busy, the new task is skipped. Call `MarkSaved(revision, name)` after writing a full snapshot. Pass the revision captured before writing.
-- Use `await editor.MayDiscard()` before replacing a document. For a custom confirmation, `await editor.Ask(title, message, ok, cancel)` returns true only when the user confirms.
+- Use `await editor.MayDiscard()` before replacing a document. For a custom confirmation, `await editor.Ask(title, message, ok, cancel)` returns true only when the user confirms. Use `await editor.Alert(title, message)` for an error with a single OK button.
 
 ## Draw on the GPU
 
@@ -232,24 +229,24 @@ The editor supplies the window, map surface, document, selection, settings shell
 | Plugin | Responsibilities |
 | --- | --- |
 | [Files](src/Desktop/Plugins/Bundled/Files/FilesPlugin.cs) | File pickers, startup file, OSM read, save and export |
-| [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs) | New map, download switch, tile requests and editable data requests |
-| [Navigation](src/Desktop/Plugins/Bundled/Navigation/NavigationPlugin.cs) | Pan, zoom, fit, world view and return controls |
+| [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs) | Download switch, tile requests and editable data requests |
+| [Navigation](src/Desktop/Plugins/Bundled/Navigation/NavigationPlugin.cs) | Pan, zoom, world view and overview gestures |
 | [Editing](src/Desktop/Plugins/Bundled/Editing/EditingPlugin.cs) | Drawing, snapping, dragging, deletion, undo and redo |
 | [Tags](src/Desktop/Plugins/Bundled/Tags/TagsPlugin.cs) | Tag form, validation, connected ways and pending edits |
 | [Presets](src/Desktop/Plugins/Bundled/Presets/PresetsPlugin.cs) | Catalog, preset picker, updates and notifications to the tag form |
 | [Vector map](src/Desktop/Plugins/Bundled/VectorMap/VectorMapPlugin.cs) | Polygon and stroke shaders, visible chunks, vertex buffers and draw calls |
 | [Display](src/Desktop/Plugins/Bundled/Display/DisplayPlugin.cs) | Label and node visibility |
 | [Imagery](src/Desktop/Plugins/Bundled/Imagery/ImageryPlugin.cs) | Satellite textures, shaders, alignment, controls, credits and cleanup |
-| [Shortcuts](src/Desktop/Plugins/Bundled/Shortcuts/ShortcutsPlugin.cs) | Shortcut preferences, key editor, help button and gesture list |
+| [Shortcuts](src/Desktop/Plugins/Bundled/Shortcuts/ShortcutsPlugin.cs) | Shortcut preferences, key editor and gesture list |
 
 ## Replace a built-in action
 
 The [built-in plugins](src/Desktop/Plugins/Bundled) load in [registration order](src/Desktop/Plugins/BundledPlugins.cs). Imported plugins follow in filename order. The last registration for a control or command ID wins. Input handlers run in reverse plugin order.
 
-For example, this replaces the Fit action and keeps the user’s [Fit shortcut](src/Desktop/UI/Keybinds.cs). It uses the Home action from the first example.
+For example, this replaces the World map action and keeps the user’s [World map shortcut](src/Desktop/UI/Keybinds.cs). It uses the Home action from the first example.
 
 ```csharp
-plugin.Command(Keybinds.Fit, editor => editor.Run("center.go"));
+plugin.Command(Keybinds.World, editor => editor.Run("center.go"));
 ```
 
 For a new shortcut, give it a unique ID and choose a `ShortcutScope`. Use `Editing` for the editing map, `Overview` for the overview or `Map` for both. `Editor` also covers text fields, where normal typing takes priority. Separate dialogs handle their own shortcuts. Custom shortcuts do not appear in the built-in keybind list.

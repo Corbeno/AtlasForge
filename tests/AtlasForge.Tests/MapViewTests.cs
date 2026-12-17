@@ -3,6 +3,23 @@ namespace AtlasForge.Tests;
 public class MapViewTests
 {
     [Fact]
+    public void OpeningALocalMapShowsItsNodesInTheViewport()
+    {
+        var camera = new Camera { Size = new(1200, 800), Zoom = 19 };
+        var doc = new Document();
+        var a = new Feature(Key.N(1), 1, new(800000, 900000), [], new());
+        var b = new Feature(Key.N(2), 1, new(801000, 902000), [], new());
+        doc.Merge([a, b]);
+
+        FilesPlugin.FrameDocument(camera, doc);
+        camera.Constrain();
+
+        Assert.Equal(new Point(800500, 901000), camera.Center);
+        Assert.True(camera.View.Contains(a.Position));
+        Assert.True(camera.View.Contains(b.Position));
+    }
+
+    [Fact]
     public void FreshCameraFitsWholeWorld()
     {
         var camera = new Camera { Size = new(1070, 804) };

@@ -11,7 +11,7 @@ The first launch shows the world. Scroll to zoom, or Shift + double-click a plac
 
 Use **View** for map display and imagery. Set snapping under **Settings → Editing** and manage preset data under **Settings → Presets**. AtlasForge remembers **Labels**, **Nodes** and **Snap to existing nodes** between sessions. All three are on by default.
 
-**F1** opens **Keybinds** by default. Click a shortcut, press the new combination and click **Save**. You can change each alternate separately. If another action in the same context uses the combination, choose a different one or reassign the other action first. Use the reset arrow beside an action or **Reset all** to restore defaults.
+Open **Settings → Keybinds** to customize shortcuts. Click a shortcut, press the new combination and click **Save**. You can change each alternate separately. If another action in the same context uses the combination, choose a different one or reassign the other action first. Use the reset arrow beside an action or **Reset all** to restore defaults.
 
 AtlasForge saves display and snapping preferences in `AtlasForge/preferences.json` and customized shortcuts in `AtlasForge/keybinds.json` under local application data (or under `ATLASFORGE_DATA` if set). Mouse gestures are listed for reference. Keyboard defaults are defined in [Keybinds.cs](src/Desktop/UI/Keybinds.cs).
 
@@ -80,13 +80,13 @@ Commit the refreshed `assets/iD-presets.zip` and `assets/iD-brands.zip` with upd
 
 ## World map
 
-Press **G** or use the globe beside the zoom controls to see the world. Scroll over the area you want or double-click to zoom two levels. **Shift + double-click** jumps directly into editing at that location. **Enter** opens the location at the center of the map. **Esc** returns to your previous editing view. Start the app with `--world` to begin in the overview.
+Press **G** or use the globe beside the zoom controls to see the world. Scroll over the area you want or double-click to zoom two levels. **Shift + double-click** jumps directly into editing at that location. Start the app with `--world` to begin in the overview.
 
 Below zoom 15.5 the live workspace switches to standard OpenStreetMap tiles. Editing gestures are suspended, and existing changes and unfinished drawings are retained. At 15.5 and above the editable vector renderer takes over. The Labels switch controls the editor's own text. Names printed on raster tiles are part of the image.
 
 The overview requests only visible tiles from [OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/). It keeps decoded images in memory and caches PNGs with HTTP expiry and validators in the per-user local application data directory under `AtlasForge/Maps`. To use another compatible PNG tile provider, set `ATLASFORGE_TILES` to an HTTPS template containing `{z}`, `{x}` and `{y}`. Set `ATLASFORGE_CACHE` to override the cache base directory.
 
-Opening a local file pauses downloads and keeps its vectors visible at lower zooms. Press **G** to browse cached tiles and **Resume live data** for network access. If an error pauses live data, check the status bar before resuming. Use local extracts for large offline jobs and follow the [API usage policy](https://operations.osmfoundation.org/policies/api/).
+Opening a local file centers its contents, pauses downloads and keeps its vectors visible at lower zooms. Press **G** to browse cached tiles. If a download fails, hover over **Paused** for the error. Click **Paused** to resume live data. Use local extracts for large offline jobs and follow the [API usage policy](https://operations.osmfoundation.org/policies/api/).
 
 ## Map appearance and loading
 
@@ -104,9 +104,7 @@ Following [iD's map loader](https://github.com/openstreetmap/iD/blob/develop/mod
 | Zoom around the pointer | Wheel |
 | World overview | G or globe |
 | Zoom in on the overview | Double-click |
-| Edit a location from the overview | Shift + double-click or Enter for the map center |
-| Return to previous editing view | Escape in overview |
-| Fit loaded geometry | F |
+| Edit a location from the overview | Shift + double-click |
 | Select or move a node | S, then click or drag. Alt-click picks a way through a node |
 | Show vertex handles | Select a way or zoom to 17.75+ with Nodes enabled |
 | Add a point | N, then click |
@@ -122,7 +120,6 @@ Following [iD's map loader](https://github.com/openstreetmap/iD/blob/develop/mod
 | Search and apply a preset | Ctrl+F to focus preset search, Ctrl+Enter to apply |
 | Undo or redo | Ctrl+Z or Ctrl+Y (also Ctrl+Shift+Z) |
 | Open, save a copy, export edits | Ctrl+O, Ctrl+S, Ctrl+Shift+S |
-| Shortcut help | F1 |
 
 Click a node or way edge to open the inspector over the map. Click empty space or the interior of an area to deselect. Drag the inspector divider to widen long tag fields. A shared node moves for every way that uses it. New objects use negative IDs. Areas are closed ways, initially tagged `area=yes`. Add appropriate descriptive tags before using the data elsewhere.
 
@@ -132,7 +129,7 @@ Click a node or way edge to open the inspector over the map. Click empty space o
 - No login, changeset upload, conflict resolution, validation suite, PBF support or relation editor is included. Review changes against current server data in an established editor before contributing. A download may omit dependencies outside its bounding box. Deletion checks cover loaded references only.
 - Relation members and tags round-trip through XML. Multipolygon holes and relation styling are not assembled. Closed-way styling uses tag heuristics. Lengths and areas are local approximations. The map uses Web Mercator, limited to about ±85.05° latitude. Avoid polar and antimeridian edits.
 - XML is serialized from the editor model. Contributor metadata, original changeset numbers, timestamps, bounds and unknown extensions are omitted. Keep original files separately.
-- Incoming data fills missing IDs, keeping existing edits and deletions. Existing IDs are not refreshed in place. Downloaded data and history remain in memory for the session. Save, deselect and choose **New live map** to clear them. Use local extracts for very dense cells that exceed the server response limit.
+- Incoming data fills missing IDs, keeping existing edits and deletions. Existing IDs are not refreshed in place. Downloaded data and history remain in memory for the session. Use local extracts for very dense cells that exceed the server response limit.
 
 ## Rendering and measurements
 

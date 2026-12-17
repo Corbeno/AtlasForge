@@ -15,6 +15,8 @@ Read [README.md](README.md) for app behavior, build instructions and diagnostics
 
 ## Plugin conventions
 
+AtlasForge is in early development and has no published plugins. Change APIs directly and update callers and documentation together. Skip compatibility shims, reserved IDs and tests that only assert removed features are absent.
+
 1. Give each bundled plugin a folder under `src/Desktop/Plugins/Bundled/<Name>/`. Keep its entry class, helpers and shaders together. Register its factory and stable ID in [BundledPlugins.cs](src/Desktop/Plugins/BundledPlugins.cs).
 2. Implement `IAtlasPlugin.Configure(PluginBuilder)`. Register contributions here and use `EditorEvent.Starting` for work that needs the editor. Release subscriptions and owned resources on close. The registry publishes contributions only after configuration succeeds.
 3. Bundled plugins load in registration order, followed by imports in filename order. Later registrations can replace earlier IDs. Input handlers run in reverse order. Prefix new IDs to avoid accidental overrides. Use `FindPlugin<T>()` for optional collaborators and handle missing plugins.
