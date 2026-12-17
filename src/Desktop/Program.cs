@@ -118,5 +118,16 @@ static partial class Checks
         );
     }
 
-    public static Window Smoke() => new Editor().RunSmoke();
+    public static Window Smoke()
+    {
+#if DEBUG
+        if (Program.Args.Contains("--shaders"))
+        {
+            var store = new PluginStore(Path.GetTempPath(), defaultsOnly: true);
+            store.Entries.Add(new("shader-test", "Shader test", () => new ShaderTestPlugin()));
+            return new Editor(store).RunSmoke();
+        }
+#endif
+        return new Editor().RunSmoke();
+    }
 }

@@ -27,6 +27,7 @@ static class HotReload
 
 partial class Editor
 {
+    /// <summary>Refreshes affected map styles and controls after a code update while preserving pending tag edits.</summary>
     internal void RefreshAfterUpdate(Type[]? types)
     {
         bool Changed(Type target) =>
@@ -48,9 +49,8 @@ partial class Editor
         }
         if (Changed(typeof(Editor)) || Changed(typeof(Ui)))
         {
-            if (!tagDirty && !inspector.IsKeyboardFocusWithin)
-                Inspect();
-            RefreshHint();
+            if (!HasPendingEdits && !inspector.IsKeyboardFocusWithin)
+                RefreshInspector();
         }
         overlay.RefreshAfterUpdate();
         Map.RequestNextFrameRendering();

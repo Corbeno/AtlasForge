@@ -8,27 +8,82 @@ using Tags = System.Collections.Generic.Dictionary<string, string>;
 
 namespace AtlasForge;
 
-partial class Editor
+/// <summary>Lets the inspector use tagging data when a preset provider is enabled.</summary>
+internal interface IPresetSource
 {
-    readonly Task<PresetCatalog> initialCatalog = Task.Run(PresetStore.Load);
-    PresetCatalog? catalog;
-    readonly TextBlock schemaVersion = T("Loading iD presets…", UiMetrics.SmallFont, Muted, true);
-    readonly Button schemaButton;
+    PresetCatalog? Catalog { get; }
+    event Action<PresetCatalog>? Changed;
+}
 
+/// <summary>Loads tagging data and registers the preset picker and update controls.</summary>
+internal sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
+{
+    Editor editor = null!;
+    public PresetCatalog? Catalog => catalog;
+    public event Action<PresetCatalog>? Changed;
+
+    public void Configure(PluginBuilder p)
+    {
+        p.On(EditorEvent.Starting, e =>
+        {
+            editor = e;
+            schemaButton = Btn(
+                "Check for updates",
+                ManagePresets,
+                tip: "Check iD presets and the Name Suggestion Index",
+                flat: true
+            );
+            schemaButton.IsEnabled = false;
+        });
+        p.Command(Keybinds.Preset, _ => OpenPresets());
+        p.Settings("presets", "Presets", _ => PresetSettings(), 20, "tag");
+        p.On(EditorEvent.Opened, _ => LoadCatalog());
+    }
+
+    /// <summary>Shows the installed tagging data version and the button to check for updates.</summary>
+    Control PresetSettings()
+    {
+        var presets = Col(
+            14,
+            Section("Tagging data"),
+            Note(
+                "Check for updates to the iD tagging schema and Name Suggestion Index. AtlasForge checks the npm registry only when requested."
+            ),
+            Columns("*,Auto", schemaVersion, schemaButton)
+        );
+
+        return presets;
+    }
+
+    /// <summary>First background load of the tagging data. Starts when the presets plugin opens.</summary>
+    internal Task<PresetCatalog> initialCatalog = null!;
+
+    /// <summary>Current tagging data. Null until a catalog loads successfully.</summary>
+    PresetCatalog? catalog;
+
+    /// <summary>Shows the installed preset version or the current loading state.</summary>
+    readonly TextBlock schemaVersion = T("Loading iD presets…", UiMetrics.SmallFont, Muted, true);
+
+    /// <summary>Opens the update dialog once the catalog is available.</summary>
+    Button schemaButton = null!;
+
+    /// <summary>Loads preset data off the UI thread and reports failures in the editor.</summary>
     async void LoadCatalog()
     {
         try
         {
+            initialCatalog = Task.Run(PresetStore.Load);
             UseCatalog(await initialCatalog);
         }
         catch (Exception e)
         {
             schemaVersion.Text = "Presets unavailable";
-            Status(e.Message);
+            editor.Status(e.Message);
         }
     }
 
-    void UseCatalog(PresetCatalog value)
+    /// <summary>Makes the loaded presets available to the current tag form and update dialog.</summary>
+    internal void UseCatalog(PresetCatalog value)
     {
         catalog = value;
         schemaVersion.Text = $"iD presets   {value.Version}";
@@ -37,40 +92,43 @@ partial class Editor
             $"{value.Presets.Count:N0} definitions · {value.Fields.Count:N0} fields · {value.Brands.All.Length:N0} brands"
         );
         schemaButton.IsEnabled = true;
-        tagForm?.SetCatalog(value);
+        Changed?.Invoke(value);
     }
 
+    /// <summary>Opens the picker for the selected feature and checks for changes before applying the result.</summary>
+    /// <param name="initial">Optional preferred preset ID for the picker.</param>
     async void OpenPresets(string? initial = null)
     {
         if (
-            busy
-            || Cam.Overview
+            editor.IsBusy
+            || editor.Camera.Overview
             || catalog == null
-            || !ApplyTags()
-            || Selected is not { } key
-            || Doc.Find(key) is not { } f
+            || !editor.ApplyPendingEdits()
+            || editor.Selected is not { } key
+            || editor.Doc.Find(key) is not { } f
         )
             return;
-        string g = PresetCatalog.Geometry(Doc, f);
+        string g = PresetCatalog.Geometry(editor.Doc, f);
         var picker = new PresetPicker(catalog, f, g, catalog.Match(g, f.Tags), initial)
         {
-            Height = Math.Clamp(ClientSize.Height - 54, 480, 690),
+            Height = Math.Clamp(editor.ClientSize.Height - 54, 480, 690),
         };
-        var result = await picker.ShowDialog<Tags?>(this);
+        var result = await picker.ShowDialog<Tags?>(editor);
         if (result != null)
         {
-            if (Doc.Find(key) != f || PresetCatalog.Geometry(Doc, f) != g)
+            if (editor.Doc.Find(key) != f || PresetCatalog.Geometry(editor.Doc, f) != g)
             {
-                Status("Feature changed. Reopen presets to review.");
-                Inspect();
+                editor.Status("Feature changed. Reopen presets to review.");
+                editor.RefreshInspector();
                 return;
             }
-            Commit([f with { Tags = result }], key);
-            Status($"Preset applied · {Keybinds.Undo.Keys} to undo");
+            editor.Commit([f with { Tags = result }], key);
+            editor.Status($"Preset applied · {Keybinds.Undo.Keys} to undo");
         }
-        overlay.Focus();
+        editor.Surface.Focus();
     }
 
+    /// <summary>Checks for preset and brand updates and lets the user install or restore bundled data.</summary>
     async void ManagePresets()
     {
         if (catalog == null || TopLevel.GetTopLevel(schemaButton) is not Window owner)

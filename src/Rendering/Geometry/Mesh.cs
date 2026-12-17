@@ -40,7 +40,7 @@ public record Label(Key Key, Point Position, string Text, int Priority)
 }
 
 // Declaration order is the painter's order used by the stroke pass.
-internal enum StrokeLayer
+public enum StrokeLayer
 {
     Outline,
     Casing,

@@ -2,15 +2,13 @@ using Avalonia;
 using Avalonia.Media.Imaging;
 using Silk.NET.OpenGLES;
 
-namespace AtlasForge.Rendering;
+namespace AtlasForge;
 
-public sealed partial class MapRenderer
+internal sealed class ImageryPass : IRenderPass
 {
-    public ImageryLayer? Imagery { get; set; }
-    uint imageryProgram;
     readonly Dictionary<Raster, (Bitmap Source, uint Texture)> textures = new();
 
-    unsafe uint UploadImage(Bitmap bitmap)
+    unsafe uint UploadImage(GL gl, Bitmap bitmap)
     {
         const int size = MapDefaults.TilePixels;
         const int stride = size * 4;
@@ -62,23 +60,32 @@ public sealed partial class MapRenderer
         }
     }
 
-    void DrawImagery(ImageryLayer layer)
+    public void Release(GL gl)
     {
+        foreach (var entry in textures.Values)
+            gl.DeleteTexture(entry.Texture);
+    }
+
+    public void Draw(RenderFrame frame)
+    {
+        var camera = frame.Map.Camera;
+        if (camera.Overview || frame.Map.Imagery is not { Active: true } layer)
+            return;
+        var gl = frame.Gl;
+        uint imageryProgram = frame.Programs["imagery"];
         foreach (var (key, entry) in textures)
             if (layer.Images.GetValueOrDefault(key) != entry.Source)
             {
                 gl.DeleteTexture(entry.Texture);
                 textures.Remove(key);
             }
-        for (uint i = 0; i < 4; i++)
-            gl.DisableVertexAttribArray(i);
         gl.ActiveTexture(TextureUnit.Texture0);
         gl.UseProgram(imageryProgram);
         gl.Uniform1(gl.GetUniformLocation(imageryProgram, "imagery"), 0);
         gl.Uniform2(
             gl.GetUniformLocation(imageryProgram, "clip"),
-            2f / (float)Camera.Size.Width,
-            -2f / (float)Camera.Size.Height
+            2f / (float)camera.Size.Width,
+            -2f / (float)camera.Size.Height
         );
         var screen = gl.GetUniformLocation(imageryProgram, "screenRect");
         var source = gl.GetUniformLocation(imageryProgram, "sourceRect");
@@ -91,17 +98,17 @@ public sealed partial class MapRenderer
             if (!layer.Images.TryGetValue(parent, out var image))
                 continue;
             if (!textures.TryGetValue(parent, out var entry))
-                textures[parent] = entry = (image, UploadImage(image));
+                textures[parent] = entry = (image, UploadImage(gl, image));
             gl.BindTexture(TextureTarget.Texture2D, entry.Texture);
-            var top = Camera.Screen(tile.Bounds.TopLeft + layer.Shift);
-            float span = (float)(tile.Span * Camera.Scale);
+            var top = camera.Screen(tile.Bounds.TopLeft + layer.Shift);
+            float span = (float)(tile.Span * camera.Scale);
             var uv = (tile.Bounds.TopLeft - parent.Bounds.TopLeft) / parent.Span;
             float ratio = (float)tile.Span / parent.Span;
             gl.Uniform1(swizzle, image.Format == Avalonia.Platform.PixelFormat.Bgra8888 ? 1 : 0);
             gl.Uniform4(screen, (float)top.X, (float)top.Y, span, span);
             gl.Uniform4(source, (float)uv.X, (float)uv.Y, ratio, ratio);
             gl.DrawArrays(PrimitiveType.TriangleStrip, 0, 4);
-            Draws++;
+            frame.Map.Draws++;
         }
         gl.BindTexture(TextureTarget.Texture2D, 0);
     }

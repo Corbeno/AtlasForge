@@ -8,12 +8,15 @@ namespace AtlasForge;
 
 partial class Editor
 {
+    /// <summary>Page names shown in the settings sidebar.</summary>
     readonly ListBox sections = new() { Background = Base };
-    int keybindsIndex;
 
-    async void ShowSettings(bool keybinds = false) => await SettingsDialog(keybinds).ShowDialog(this);
+    readonly Dictionary<string, int> pageIndices = new();
 
-    Window SettingsDialog(bool keybinds)
+    async void ShowSettings(string? pageId = null) => await SettingsDialog(pageId).ShowDialog(this);
+
+    /// <summary>Hosts the shared settings pages. Done offers a restart once for plugin changes made here.</summary>
+    Window SettingsDialog(string? pageId = null)
     {
         var dialog = new Window
         {
@@ -25,9 +28,19 @@ partial class Editor
             Background = Palette.Panel,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
-        sections.SelectedIndex = keybinds ? keybindsIndex : 0;
-        var done = Btn("Done", dialog.Close, "check", accent: true);
-        var footer = Columns("*,Auto", Note("Changes take effect immediately."), done);
+        sections.SelectedIndex = pageIndices.GetValueOrDefault(pageId ?? "");
+        var initial = store.Entries.ToDictionary(entry => entry.Id, entry => entry.Enabled);
+        async void FinishSettings()
+        {
+            var restart = store.Entries.Any(entry =>
+                entry.Enabled != entry.Active && entry.Enabled != initial.GetValueOrDefault(entry.Id)
+            );
+            dialog.Close();
+            if (restart)
+                await OfferRestart();
+        }
+        var done = Btn("Done", FinishSettings, "check", accent: true);
+        var footer = Columns("*,Auto", Note("Plugin changes take effect after restart."), done);
         footer.Margin = new(20, 12);
         var layout = new Grid { RowDefinitions = new("*,1,Auto") };
         var divider = new Border { Background = Edge };
@@ -53,35 +66,18 @@ partial class Editor
         return dialog;
     }
 
+    /// <summary>Builds the pages registered by plugins and adds the built-in plugin manager last.</summary>
     Control BuildSettings()
     {
-        var editing = Col(
-            12,
-            Section("Drawing"),
-            PreferenceToggle("Snap to existing nodes", snap, v => snap = v),
-            Note($"Hold {Keybinds.BypassSnap} while drawing to temporarily bypass snapping.")
-        );
-        var presets = Col(
-            14,
-            Section("Tagging data"),
-            Note(
-                "Check for updates to the iD tagging schema and Name Suggestion Index. AtlasForge checks the npm registry only when requested."
-            ),
-            Columns("*,Auto", schemaVersion, schemaButton)
-        );
-
-        var pages = new (string Name, string Icon, Control Content)[]
-        {
-            ("Editing", "settings", editing),
-            ("Presets", "tag", presets),
-            ("Keybinds", "help", ShortcutList()),
-        };
+        var pages = plugins
+            .Build(UiSlot.Settings, this)
+            .Select(x => (x.Item.PageId, Name: x.Item.Title, x.Item.Icon, Content: x.Content))
+            .Append((PageId: "plugins", Name: "Plugins", Icon: "layers", Content: PluginSettings()));
         var panel = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         var views = new List<Control>();
         foreach (var page in pages)
         {
-            if (page.Name == "Keybinds")
-                keybindsIndex = views.Count;
+            pageIndices[page.PageId] = views.Count;
             sections.Items.Add(Row(10, Icon(page.Icon, Mint), T(page.Name, bold: true)));
             var content = Col(17, T(page.Name, 20, Palette.Text, true), Rule(), page.Content);
             content.Margin = new(24);
@@ -101,24 +97,5 @@ partial class Editor
             Child = sections,
         };
         return Columns("202,*", navigation, panel);
-    }
-
-    Control ShortcutList()
-    {
-        var list = Col(9);
-        void Entry(string name, string keys) =>
-            list.Children.Add(Columns("*,Auto", T(name), T(keys, UiMetrics.SmallFont, Mint, true)));
-        list.Children.Add(KeyboardControls());
-        list.Children.Add(Section("Mouse"));
-        Entry("Pan in any tool", "Right or middle drag");
-        Entry("Zoom at pointer", "Scroll");
-        Entry("Insert a vertex", "Double-click edge");
-        Entry("Pick way through node", $"{Keybinds.PickWay} + click");
-        Entry("Finish drawing", "Double-click");
-        Entry("Bypass snapping", $"{Keybinds.BypassSnap} + click");
-        Entry("Align imagery", $"{Keybinds.Align} + left drag");
-        Entry("Zoom in overview", "Double-click");
-        Entry("Edit at pointer in overview", $"{Keybinds.JumpToEdit} + double-click");
-        return list;
     }
 }

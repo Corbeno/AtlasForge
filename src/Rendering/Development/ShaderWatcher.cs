@@ -9,10 +9,9 @@ namespace AtlasForge.Rendering;
 internal sealed class ShaderWatcher : IDisposable
 {
     const int SettleMs = 100;
-    readonly FileSystemWatcher files;
+    readonly List<FileSystemWatcher> watchers = [];
     readonly Timer timer;
-    readonly string directory;
-    readonly string[] inputs;
+    readonly Dictionary<string, string> inputs;
     readonly Action redraw;
     int generation;
     bool disposed;
@@ -21,39 +20,40 @@ internal sealed class ShaderWatcher : IDisposable
 
     internal sealed record Snapshot(Dictionary<string, string> Sources, string? Error);
 
-    public ShaderWatcher(string directory, bool gles, Action redraw)
+    public ShaderWatcher(Dictionary<string, string> inputs, Action redraw)
     {
-        this.directory = directory;
+        this.inputs = inputs;
         this.redraw = redraw;
-        inputs =
-        [
-            ShaderCompiler.Profile(gles),
-            "fill.vert",
-            "fill.frag",
-            "line.vert",
-            "line.frag",
-            "imagery.vert",
-            "imagery.frag",
-        ];
-        files = new FileSystemWatcher(directory);
         timer = new Timer(Read);
-        files.Changed += Changed;
-        files.Created += Changed;
-        files.Deleted += Changed;
-        files.Renamed += (_, e) =>
+        try
         {
-            if (inputs.Contains(e.OldName) || inputs.Contains(e.Name))
-                Schedule();
-        };
-        files.Error += (_, _) => Schedule();
-        files.EnableRaisingEvents = true;
-        // A source may have changed since the last build or during context loss.
-        Schedule();
+            foreach (var folder in inputs.Values.Select(Path.GetDirectoryName).Distinct())
+            {
+                var files = new FileSystemWatcher(folder!);
+                watchers.Add(files);
+                files.Changed += Changed;
+                files.Created += Changed;
+                files.Deleted += Changed;
+                files.Renamed += (_, e) =>
+                {
+                    if (inputs.ContainsValue(e.OldFullPath) || inputs.ContainsValue(e.FullPath))
+                        Schedule();
+                };
+                files.Error += (_, _) => Schedule();
+                files.EnableRaisingEvents = true;
+            }
+            Schedule();
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     void Changed(object sender, FileSystemEventArgs e)
     {
-        if (inputs.Contains(e.Name))
+        if (inputs.ContainsValue(e.FullPath))
             Schedule();
     }
 
@@ -80,10 +80,7 @@ internal sealed class ShaderWatcher : IDisposable
         Snapshot result;
         try
         {
-            var sources = inputs.ToDictionary(
-                name => name,
-                name => File.ReadAllText(Path.Combine(directory, name))
-            );
+            var sources = inputs.ToDictionary(pair => pair.Key, pair => File.ReadAllText(pair.Value));
             result = new(sources, null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -114,7 +111,8 @@ internal sealed class ShaderWatcher : IDisposable
         lock (gate)
             disposed = true;
         timer.Dispose();
-        files.Dispose();
+        foreach (var files in watchers)
+            files.Dispose();
     }
 }
 
@@ -123,20 +121,40 @@ public sealed partial class MapRenderer
     ShaderWatcher? watcher;
     public event Action<string?>? ShaderReloaded;
 
-    public string? ShaderDirectory { get; set; } =
-        typeof(MapRenderer)
-            .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .FirstOrDefault(a => a.Key == "ShaderDirectory")
-            ?.Value;
+    public string? ShaderDirectory { get; set; }
+    static readonly string? Profiles = typeof(MapRenderer)
+        .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+        .FirstOrDefault(a => a.Key == "ShaderDirectory")
+        ?.Value;
+
+    public Dictionary<string, string> ShaderFiles(bool es)
+    {
+        var files = new Dictionary<string, string>();
+        void Include(string name, string? folder)
+        {
+            if (folder != null && Directory.Exists(ShaderDirectory ?? folder))
+                files[name] = Path.GetFullPath(Path.Combine(ShaderDirectory ?? folder, name));
+        }
+        Include(ShaderCompiler.Profile(es), Profiles);
+        foreach (var id in Pipeline.Passes.Values.SelectMany(p => p.Shaders).Distinct())
+        {
+            if (!Pipeline.Shaders.TryGetValue(id, out var definitions))
+                continue;
+            var folder = definitions[^1].DebugDirectory;
+            Include(id + ".vert", folder);
+            Include(id + ".frag", folder);
+        }
+        return files;
+    }
 
     void StartShaderWatcher()
     {
         StopShaderWatcher();
-        if (ShaderDirectory == null || !Directory.Exists(ShaderDirectory))
-            return;
         try
         {
-            watcher = new ShaderWatcher(ShaderDirectory, gles, RequestNextFrameRendering);
+            var files = ShaderFiles(gles);
+            if (files.Count > 0)
+                watcher = new ShaderWatcher(files, RequestNextFrameRendering);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -167,7 +185,7 @@ public sealed partial class MapRenderer
         }
         try
         {
-            ReplacePrograms(new ShaderCompiler(gl, gles, name => update.Sources[name]));
+            ReplacePrograms(update.Sources);
             ReportShaders(null);
         }
         catch (InvalidOperationException e)

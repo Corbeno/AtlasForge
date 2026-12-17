@@ -24,29 +24,17 @@ internal sealed record EditorPreferences(bool Labels = true, bool Nodes = true, 
     public string? Save(string path) => PreferenceFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(this));
 }
 
-internal static class PreferenceFile
+/// <summary>Shares the existing preferences file between the display and drawing plugins.</summary>
+internal sealed class MapPreferences
 {
-    public static string? Write(string path, byte[] data)
+    internal string? Path = Program.Args.Contains("--smoke") ? null : EditorPreferences.FilePath;
+    EditorPreferences? current;
+    public EditorPreferences Current => current ??= Path == null ? new() : EditorPreferences.Load(Path);
+
+    public void Save(Editor editor, EditorPreferences value)
     {
-        var temp = path + "." + Guid.NewGuid() + ".tmp";
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            try
-            {
-                File.WriteAllBytes(temp, data);
-                File.Move(temp, path, true);
-            }
-            finally
-            {
-                if (File.Exists(temp))
-                    File.Delete(temp);
-            }
-            return null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return ex.Message;
-        }
+        current = value;
+        if (Path != null && value.Save(Path) is string error)
+            editor.Status("Could not save preferences. " + error);
     }
 }

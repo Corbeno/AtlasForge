@@ -1,0 +1,138 @@
+using Avalonia.Controls;
+using static AtlasForge.Theme;
+using static AtlasForge.Ui;
+
+namespace AtlasForge;
+
+/// <summary>Adds tag editing to the inspector and a shortcut to discard pending changes.</summary>
+internal sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
+{
+    Editor editor = null!;
+    IPresetSource? presets;
+
+    public void Configure(PluginBuilder p)
+    {
+        p.On(EditorEvent.Starting, e =>
+        {
+            editor = e;
+            presets = e.FindPlugin<IPresetSource>();
+            if (presets != null)
+                presets.Changed += UpdateCatalog;
+        });
+        p.On(EditorEvent.Closed, _ =>
+        {
+            if (presets != null)
+                presets.Changed -= UpdateCatalog;
+        });
+        p.On(EditorEvent.DocumentReplaced, _ => tagForm = null);
+        p.On(EditorEvent.InspectorClearing, _ => tagForm = null);
+        p.Command(Keybinds.Discard, e =>
+        {
+            e.RefreshInspector();
+            e.Surface.Focus();
+        });
+        p.Add("tags", UiSlot.Inspector, _ => TagInspector(), 10);
+    }
+
+    void UpdateCatalog(PresetCatalog value) => tagForm?.SetCatalog(value);
+
+    /// <summary>Tag editor for the selected feature. Null when no form is open.</summary>
+    internal TagForm? tagForm;
+
+    /// <summary>True when the form contains changes that have not reached the document.</summary>
+    public bool HasPendingEdits => tagForm?.Dirty == true;
+
+    /// <summary>Saves pending tags without moving the caret or rebuilding the form.</summary>
+    /// <returns>False if the user must correct a tag error before continuing.</returns>
+    public bool ApplyEdits()
+    {
+        if (
+            tagForm is not { Dirty: true } form
+            || editor.Selected is not { } key
+            || editor.Doc.Find(key) is not { } feature
+        )
+            return true;
+        if (form.Error is { } error)
+        {
+            editor.Status(error);
+            form.Raw.Focus();
+            form.Raw.BringIntoView();
+            return false;
+        }
+        // Keep the active input, caret and scroll position intact while applying a typing pause.
+        editor.Doc.Commit([feature with { Tags = new(form.Draft) }]);
+        var saved = editor.Doc.Find(key)!;
+        form.AcceptChanges(saved, FeatureInfo(saved));
+        editor.RefreshDocument();
+        return true;
+    }
+
+    /// <summary>Builds the tag form and links to ways that use the selected node.</summary>
+    Control TagInspector()
+    {
+        var key = editor.Selected!.Value;
+        var feature = editor.Doc.Find(key)!;
+        var group = Col(14);
+        tagForm = new TagForm(
+            editor.Doc,
+            feature,
+            presets?.Catalog,
+            editor.HasCommand("Preset") ? () => editor.Run("Preset") : null,
+            form =>
+            {
+                if (form == tagForm)
+                    ApplyEdits();
+            },
+            FeatureInfo(feature)
+        );
+        group.Children.Add(tagForm);
+        if (key.Type != Kind.Node)
+            return group;
+
+        var parents = editor.Doc.Users(key).Where(k => k.Type == Kind.Way).ToArray();
+        if (parents.Length == 0)
+            return group;
+        group.Children.Add(Section("Connected ways"));
+        foreach (var parent in parents.Take(3))
+        {
+            var button = Btn(
+                editor.Doc.Find(parent)!.Title,
+                () =>
+                {
+                    if (ApplyEdits())
+                        editor.Select(parent);
+                },
+                "way"
+            );
+            button.MaxWidth = 272;
+            group.Children.Add(button);
+        }
+        return group;
+    }
+
+    /// <summary>Formats the feature ID, version and edit state, plus coordinates or measurements.</summary>
+    string FeatureInfo(Feature f)
+    {
+        var text =
+            $"{f.Key}   ·   {(f.Version == 0 ? "New" : $"v{f.Version}")}   ·   {f.Action ?? "Unchanged"}";
+        if (f.Key.Type == Kind.Node)
+            return text + "\n" + Mercator.Format(f.Position);
+
+        if (!editor.Doc.Index.Shapes.TryGetValue(f.Key, out var shape))
+            return text;
+        var pts = shape.Points;
+        double length = 0;
+        double area = 0;
+        for (int i = 1; i < pts.Length; i++)
+        {
+            var a = pts[i - 1] - pts[0];
+            var b = pts[i] - pts[0];
+            length += (a - b).ToVector().Length;
+            area += a.X * b.Y - a.Y * b.X;
+        }
+        var scale = Mercator.Meters(pts[0]);
+        return text
+            + $"\n{pts.Length - (f.Closed ? 1 : 0)} vertices   ·   {length * scale:N1} m"
+            + (f.Area ? $"   ·   {Math.Abs(area) * scale * scale / 2:N0} m²" : "");
+    }
+}

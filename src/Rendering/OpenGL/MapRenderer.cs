@@ -23,18 +23,25 @@ public sealed partial class MapRenderer : OpenGlControlBase
     public long FrameStart;
     public Action<string>? Log;
     public Action<int, int, uint, Func<byte[]>>? FrameTest;
-    readonly Dictionary<Cell, GpuChunk> resident = new();
+    public ImageryLayer? Imagery { get; set; }
+
+    /// <summary>Set up passes before the map is shown. Use PluginBuilder for plugin registrations.</summary>
+    public RenderPipeline Pipeline { get; set; } = new();
     readonly Dictionary<Cell, long> ticket = new();
-    readonly List<(Cell Cell, GpuChunk Gpu)> draw = new();
     long serial;
     GL gl = null!;
-    uint fillProgram;
-    uint lineProgram;
-    uint vao;
     bool ready;
     bool gles;
+    Dictionary<string, uint> programs = new();
 
-    record GpuChunk(Mesh Source, uint Areas, uint Strokes);
+    // An invalid inline override cannot change on disk. Keep its working fallback on reload.
+    readonly Dictionary<string, ShaderSource> inlineFallbacks = new();
+    readonly List<ActivePass> passes = new();
+
+    sealed record ActivePass(RenderStep Step, IRenderPass Pass, uint Vao)
+    {
+        public bool Failed;
+    }
 
     protected override void OnOpenGlInit(GlInterface api)
     {
@@ -45,21 +52,24 @@ public sealed partial class MapRenderer : OpenGlControlBase
             var version = gl.GetStringS(StringName.Version);
             gles = version.Contains("OpenGL ES");
             Log?.Invoke($"{Device} / {version}");
-            vao = gl.GenVertexArray();
+            foreach (var step in Pipeline.Passes.Values.OrderBy(step => step.Order))
+            {
+                try
+                {
+                    var pass = step.Create()
+                        ?? throw new InvalidOperationException("Missing render pass instance");
+                    passes.Add(new(step, pass, gl.GenVertexArray()));
+                }
+                catch (Exception ex)
+                {
+                    Report(step.Failed, ex);
+                }
+            }
+            ReplacePrograms();
 #if DEBUG
             StartShaderWatcher();
-            try
-            {
-                ReplacePrograms(new ShaderCompiler(gl, gles));
-            }
-            catch (Exception e) when (watcher != null)
-            {
-                // A Debug build can start with a broken embedded shader. Let the next save repair it.
-                ReportShaders(e.Message);
-            }
-#else
-            ReplacePrograms(new ShaderCompiler(gl, gles));
 #endif
+            ready = true;
             Dispatcher.UIThread.Post(() => Updated?.Invoke());
         }
         catch (Exception e)
@@ -68,34 +78,66 @@ public sealed partial class MapRenderer : OpenGlControlBase
         }
     }
 
-    // Replace all passes together, so a failed link never leaves a half-updated frame.
-    void ReplacePrograms(ShaderCompiler compiler)
+    void Report(Action<Exception> failed, Exception ex)
     {
-        uint fill = compiler.Link("fill");
-        uint line = 0;
-        uint imagery;
+        failed(ex);
+        Dispatcher.UIThread.Post(() => Status?.Invoke("GPU plugin error · " + ex.Message));
+    }
+
+    // Startup can fall back to a previous definition. Live edits must succeed as a set.
+    void ReplacePrograms(Dictionary<string, string>? edits = null)
+    {
+        var next = new Dictionary<string, uint>();
+        var profile = ShaderCompiler.Profile(gles);
         try
         {
-            line = compiler.Link("line");
-            imagery = compiler.Link("imagery");
+            foreach (var id in passes.SelectMany(p => p.Step.Shaders).Distinct())
+            {
+                if (!Pipeline.Shaders.TryGetValue(id, out var definitions))
+                {
+                    foreach (var p in passes.Where(p => p.Step.Shaders.Contains(id)))
+                        Report(p.Step.Failed, new InvalidOperationException($"Missing shader {id}"));
+                    continue;
+                }
+                if (edits != null && inlineFallbacks.TryGetValue(id, out var fallback))
+                    definitions = [fallback];
+                for (int i = definitions.Count - 1; i >= 0; i--)
+                {
+                    var source = definitions[i];
+                    string Read(string file) =>
+                        edits?.GetValueOrDefault(file)
+                        ?? (
+                            file == profile ? ShaderCompiler.ReadEmbedded(file)
+                            : file.EndsWith(".vert", StringComparison.Ordinal) ? source.Vertex
+                            : source.Fragment
+                        );
+                    try
+                    {
+                        next[id] = new ShaderCompiler(gl, gles, Read).Link(id);
+                        if (
+                            edits == null
+                            && i != definitions.Count - 1
+                            && definitions[^1].DebugDirectory == null
+                        )
+                            inlineFallbacks[id] = source;
+                        break;
+                    }
+                    catch (InvalidOperationException ex) when (edits == null)
+                    {
+                        Report(source.Failed, ex);
+                    }
+                }
+            }
         }
         catch
         {
-            gl.DeleteProgram(fill);
-            if (line != 0)
-                gl.DeleteProgram(line);
+            foreach (var program in next.Values)
+                gl.DeleteProgram(program);
             throw;
         }
-        if (fillProgram != 0)
-            gl.DeleteProgram(fillProgram);
-        if (lineProgram != 0)
-            gl.DeleteProgram(lineProgram);
-        if (imageryProgram != 0)
-            gl.DeleteProgram(imageryProgram);
-        imageryProgram = imagery;
-        fillProgram = fill;
-        lineProgram = line;
-        ready = true;
+        foreach (var program in programs.Values)
+            gl.DeleteProgram(program);
+        programs = next;
     }
 
     void Failure(Exception e)
@@ -105,60 +147,39 @@ public sealed partial class MapRenderer : OpenGlControlBase
         Dispatcher.UIThread.Post(() => Status?.Invoke("GPU error · " + e.Message));
     }
 
-    void Free(GpuChunk g)
-    {
-        gl.DeleteBuffer(g.Areas);
-        gl.DeleteBuffer(g.Strokes);
-    }
+    protected override void OnOpenGlDeinit(GlInterface api) => Shutdown(false);
 
-    protected override void OnOpenGlDeinit(GlInterface api)
+    protected override void OnOpenGlLost() => Shutdown(true);
+
+    void Shutdown(bool lost)
     {
 #if DEBUG
         StopShaderWatcher();
 #endif
-        if (gl == null)
-            return;
-        foreach (var g in resident.Values)
-            Free(g);
-        resident.Clear();
-        foreach (var entry in textures.Values)
-            gl.DeleteTexture(entry.Texture);
-        gl.DeleteProgram(imageryProgram);
-        gl.DeleteVertexArray(vao);
-        gl.DeleteProgram(lineProgram);
-        gl.DeleteProgram(fillProgram);
-        textures.Clear();
-        imageryProgram = fillProgram = lineProgram = vao = 0;
-        gl.Dispose();
         ready = false;
-    }
-
-    protected override void OnOpenGlLost()
-    {
-#if DEBUG
-        StopShaderWatcher();
-#endif
-        textures.Clear();
-        imageryProgram = fillProgram = lineProgram = vao = 0;
-        resident.Clear();
-        ready = false;
-    }
-
-    unsafe uint Upload<T>(T[] data)
-        where T : unmanaged
-    {
-        if (data.Length == 0)
-            return 0;
-        var buf = gl.GenBuffer();
-        gl.BindBuffer(BufferTargetARB.ArrayBuffer, buf);
-        fixed (T* p = data)
-            gl.BufferData(
-                BufferTargetARB.ArrayBuffer,
-                (nuint)(data.Length * sizeof(T)),
-                p,
-                BufferUsageARB.StaticDraw
-            );
-        return buf;
+        foreach (var p in passes)
+        {
+            try
+            {
+                if (lost)
+                    p.Pass.ContextLost();
+                else
+                    p.Pass.Release(gl);
+            }
+            catch (Exception ex)
+            {
+                Report(p.Step.Failed, ex);
+            }
+            if (!lost)
+                gl.DeleteVertexArray(p.Vao);
+        }
+        passes.Clear();
+        if (!lost)
+            foreach (var program in programs.Values)
+                gl.DeleteProgram(program);
+        programs.Clear();
+        inlineFallbacks.Clear();
+        gl?.Dispose();
     }
 
     protected override void OnOpenGlRender(GlInterface api, int fb)
@@ -178,36 +199,15 @@ public sealed partial class MapRenderer : OpenGlControlBase
         }
     }
 
-    void PrepareVisibleChunks()
+    void BindTarget(int fb, int w, int h, uint vao)
     {
-        var view = Camera.View.Inflate(RenderMetrics.CullPadding / Camera.Scale);
-        var keep = view.Inflate(RenderMetrics.ResidentPadding / Camera.Scale);
-        draw.Clear();
-        Draws = 0;
-        foreach (var (c, g) in resident)
-            if (!g.Source.Bounds.Intersects(keep) || Scene.GetValueOrDefault(c) != g.Source)
-            {
-                Free(g);
-                resident.Remove(c);
-            }
-        foreach (var (c, m) in Scene)
-        {
-            if (!m.Bounds.Intersects(view))
-                continue;
-            if (!resident.TryGetValue(c, out var gpu))
-                resident[c] = gpu = new(m, Upload(m.Fills), Upload(m.Lines));
-            draw.Add((c, gpu));
-        }
-        draw.Sort((a, b) => b.Gpu.Source.Bounds.Width.CompareTo(a.Gpu.Source.Bounds.Width));
-        Visible = draw.Count;
-    }
-
-    void RenderMap(int fb)
-    {
-        var start = FrameStart = Stopwatch.GetTimestamp();
-        var dpi = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-        int w = (int)Math.Round(Bounds.Width * dpi);
-        int h = (int)Math.Round(Bounds.Height * dpi);
+        gl.BindVertexArray(vao);
+        gl.BindBuffer(BufferTargetARB.ArrayBuffer, 0);
+        gl.UseProgram(0);
+        gl.ActiveTexture(TextureUnit.Texture0);
+        gl.BindTexture(TextureTarget.Texture2D, 0);
+        gl.ColorMask(true, true, true, true);
+        gl.BlendEquation(BlendEquationModeEXT.FuncAdd);
         gl.BindFramebuffer(FramebufferTarget.Framebuffer, (uint)fb);
         gl.Viewport(0, 0, (uint)w, (uint)h);
         gl.Disable(EnableCap.DepthTest);
@@ -216,23 +216,35 @@ public sealed partial class MapRenderer : OpenGlControlBase
         gl.Disable(EnableCap.StencilTest);
         gl.Enable(EnableCap.Blend);
         gl.BlendFunc(BlendingFactor.One, BlendingFactor.OneMinusSrcAlpha);
+    }
+
+    void RenderMap(int fb)
+    {
+        var start = FrameStart = Stopwatch.GetTimestamp();
+        var dpi = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        int w = (int)Math.Round(Bounds.Width * dpi);
+        int h = (int)Math.Round(Bounds.Height * dpi);
+        BindTarget(fb, w, h, 0);
         gl.ClearColor(MapColors.BackgroundRed, MapColors.BackgroundGreen, MapColors.BackgroundBlue, 1);
         gl.Clear(ClearBufferMask.ColorBufferBit);
-        if (Camera.Overview)
+        Visible = Draws = 0;
+        var frame = new RenderFrame(gl, this, (uint)fb, w, h, gles, programs);
+        foreach (var p in passes)
         {
-            Draws = 0;
-            Visible = 0;
-            return;
+            if (p.Failed || !p.Step.Shaders.All(programs.ContainsKey))
+                continue;
+            BindTarget(fb, w, h, p.Vao);
+            try
+            {
+                p.Pass.Draw(frame);
+            }
+            catch (Exception ex)
+            {
+                p.Failed = true;
+                Report(p.Step.Failed, ex);
+            }
         }
-        PrepareVisibleChunks();
-        gl.BindVertexArray(vao);
-        if (Imagery is { Active: true } layer)
-            DrawImagery(layer);
-        DrawFills();
-        DrawStrokes();
-        gl.BindVertexArray(0);
-        gl.BindBuffer(BufferTargetARB.ArrayBuffer, 0);
-        gl.UseProgram(0);
+        BindTarget(fb, w, h, 0);
         CpuMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         if (FrameTest is { } inspect)
         {

@@ -10,14 +10,24 @@ namespace AtlasForge;
 
 partial class Editor
 {
-    readonly Button viewButton = Btn("View", null, "layers", "Map views and imagery", flat: true);
+    /// <summary>Opens the View menu when plugins provide display options.</summary>
+    readonly Button viewButton = Btn("View", null, "layers", "Map display options", flat: true);
+
+    /// <summary>Holds display options and pauses editor shortcuts while open.</summary>
     readonly Flyout viewMenu = new() { Placement = PlacementMode.BottomEdgeAlignedRight };
 
+    /// <summary>Places plugin controls in a scrollable menu with dividers between groups.</summary>
     void ConfigureViewMenu()
     {
         ((StackPanel)viewButton.Content!).Children.Add(Icon("chevron", Muted, 14));
         viewButton.Flyout = viewMenu;
-        var groups = Col(10, DisplayControls(), Rule(), ImageryControls());
+        var groups = Col(10);
+        foreach (var (_, control) in plugins.Build(UiSlot.ViewMenu, this))
+        {
+            if (groups.Children.Count != 0)
+                groups.Children.Add(Rule());
+            groups.Children.Add(control);
+        }
         viewMenu.Content = new ScrollViewer
         {
             Content = groups,
@@ -26,35 +36,24 @@ partial class Editor
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
     }
-
-    Control DisplayControls()
-    {
-        var labels = PreferenceToggle("Labels", overlay.Names, v =>
-        {
-            overlay.Names = v;
-            overlay.InvalidateVisual();
-        });
-        var nodes = PreferenceToggle("Nodes", Map.Nodes, v =>
-        {
-            Map.Nodes = v;
-            Map.RequestNextFrameRendering();
-        });
-        ToolTip.SetTip(
-            nodes,
-            $"Untagged vertices appear from zoom {RenderMetrics.VertexZoom}.\nWhite vertices belong to one way, gray vertices are shared, and rings mark tagged nodes."
-        );
-        return Col(5, Section("Map display"), Row(24, labels, nodes));
-    }
 }
 
-// Each group owns its selection, independently of the visible (filtered) rows.
-internal sealed class ViewChoices<T> : StackPanel
+/// <summary>Single-choice list with a search field for more than six options. Filtering keeps the selection.</summary>
+public sealed class ViewChoices<T> : StackPanel
     where T : notnull
 {
     readonly Dictionary<T, (Button Button, Control Check, string Search)> rows = new();
+
+    /// <summary>ID of the current choice, even if it is hidden by the filter.</summary>
     public T Selected { get; private set; }
+
+    /// <summary>Reports the new ID after the selection changes.</summary>
     public event Action<T>? Changed;
 
+    /// <summary>Build a labeled group of choices for a menu or settings page.</summary>
+    /// <param name="heading">Group title shown above the choices.</param>
+    /// <param name="initial">ID of the initially selected row.</param>
+    /// <param name="choices">Each row has a unique ID, title, description and bundled icon name.</param>
     public ViewChoices(
         string heading,
         T initial,
@@ -99,6 +98,7 @@ internal sealed class ViewChoices<T> : StackPanel
         };
     }
 
+    /// <summary>Mark the row with this ID as selected and raise Changed if it differs.</summary>
     public void Select(T id)
     {
         if (EqualityComparer<T>.Default.Equals(id, Selected))

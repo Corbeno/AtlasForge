@@ -1,0 +1,403 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using static AtlasForge.Theme;
+using static AtlasForge.Ui;
+using B = AtlasForge.Keybinds;
+using Palette = AtlasForge.Theme;
+
+namespace AtlasForge;
+
+/// <summary>Registers drawing tools, editing commands and pointer gestures.</summary>
+internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
+{
+    Editor editor = null!;
+    internal MapPreferences Preferences => preferences;
+    bool snap => preferences.Current.Snap;
+    bool selecting;
+    internal readonly Button[] modes = new Button[Enum.GetValues<Tool>().Length];
+    Button? undo;
+    Button? redo;
+    Button finish = null!;
+    Border? hintBox;
+    readonly TextBlock hint = T("", UiMetrics.SmallFont, Palette.Text, true);
+
+    public void Configure(PluginBuilder p)
+    {
+        p.On(EditorEvent.Starting, e => editor = e);
+        foreach (var tool in Enum.GetValues<Tool>())
+            p.Command(B.ForTool(tool), e => e.SetMode(tool));
+        p.Command(B.Undo, _ => History(false));
+        p.Command(B.Redo, _ => History(true));
+        p.Command(B.Delete, _ => Remove());
+        p.Command(B.Finish, _ => Finish());
+        p.Command(B.Cancel, e => e.SetMode(Tool.Select));
+        p.Command(B.RemoveLast, e =>
+        {
+            if (e.Draft.Count > 0)
+            {
+                e.Draft.RemoveAt(e.Draft.Count - 1);
+                RefreshHint();
+            }
+        });
+        p.Add(
+            "history",
+            UiSlot.HeaderLeft,
+            e =>
+            {
+                undo = e.CommandButton("", "undo", B.Undo, flat: true);
+                redo = e.CommandButton("", "redo", B.Redo, flat: true);
+                UpdateHistory(e);
+                return Row(4, Rule(true), undo, redo);
+            },
+            30
+        );
+        p.Add("drawing", UiSlot.Tools, _ => DrawingTools(), 10);
+        p.Add("hint", UiSlot.Map, _ => DrawingHint());
+        p.Add("delete", UiSlot.InspectorActions, e =>
+            e.CommandButton("Delete", "trash", B.Delete, flat: true)
+        );
+        p.Settings("editing", "Editing", _ => EditingSettings(), 10);
+        p.On(EditorEvent.DocumentChanged, UpdateHistory);
+        p.On(EditorEvent.DocumentReplaced, UpdateHistory);
+        p.On(EditorEvent.ToolChanged, e => UpdateTool(e.Mode));
+        p.On(EditorEvent.OverviewChanged, _ =>
+        {
+            selecting = false;
+            RefreshHint();
+        });
+        p.On(EditorEvent.PointerCaptureLost, _ => selecting = false);
+        p.On(EditorEvent.Ready, _ => B.RemoveLast.PropertyChanged += ShortcutChanged);
+        p.On(EditorEvent.Closed, _ => B.RemoveLast.PropertyChanged -= ShortcutChanged);
+        p.Gesture("Insert a vertex", "Double-click edge");
+        p.Gesture("Pick way through node", $"{B.PickWay} + click");
+        p.Gesture("Finish drawing", "Double-click");
+        p.Gesture("Bypass snapping", $"{B.BypassSnap} + click");
+        p.Input((_, args) => EditPointer(args));
+    }
+
+    void ShortcutChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args) =>
+        RefreshHint();
+
+    void UpdateHistory(Editor host)
+    {
+        if (undo != null)
+            undo.IsEnabled = host.Doc.Undo.Count > 0;
+        if (redo != null)
+            redo.IsEnabled = host.Doc.Redo.Count > 0;
+    }
+
+    /// <summary>Removes the last draft node if drawing. Otherwise steps through document history.</summary>
+    /// <param name="forward">True to redo an edit or false to undo one.</param>
+    void History(bool forward)
+    {
+        if (!editor.ApplyPendingEdits())
+            return;
+        if (editor.Draft.Count > 0)
+        {
+            editor.Draft.RemoveAt(editor.Draft.Count - 1);
+            RefreshHint();
+            return;
+        }
+        editor.Doc.History(forward);
+        editor.RefreshDocument();
+        editor.Select(null);
+    }
+
+    /// <summary>Deletes the selected feature unless a way or relation still uses it.</summary>
+    void Remove()
+    {
+        if (editor.Selected is not { } key || editor.Doc.Find(key) is not { } f)
+            return;
+        if (editor.Doc.Users(key).Any())
+        {
+            editor.Status("Referenced by a way or relation · cannot delete");
+            return;
+        }
+        editor.Commit([], null, f);
+    }
+
+    /// <summary>Routes a map gesture to selection, node dragging or drawing in editing mode.</summary>
+    void EditPointer(RoutedEventArgs args)
+    {
+        if (editor.Camera.Overview)
+            return;
+        if (args is PointerReleasedEventArgs release)
+        {
+            EndEdit(release);
+            return;
+        }
+        if (args is PointerEventArgs move && move.RoutedEvent == InputElement.PointerMovedEvent)
+        {
+            HoverOrDrag(move, editor.Mouse - editor.PressPosition);
+            return;
+        }
+        if (
+            args is not PointerPressedEventArgs e
+            || !e.GetCurrentPoint(editor.Surface).Properties.IsLeftButtonPressed
+        )
+            return;
+        e.Handled = true;
+        if (!editor.ApplyPendingEdits())
+            return;
+        if (editor.Mode != Tool.Select)
+        {
+            if (editor.Mode == Tool.Point)
+            {
+                var node = editor.Doc.Node(editor.Camera.World(editor.Mouse));
+                editor.SetMode(Tool.Select);
+                editor.Commit([node], node.Key);
+                return;
+            }
+            if (e.ClickCount >= 2 && editor.Draft.Count > 0)
+            {
+                Finish();
+                return;
+            }
+            if (
+                editor.Draft.Count >= 3
+                && (editor.Mouse - editor.Camera.Screen(editor.Draft[0].Position)).ToVector().Length < 10
+            )
+            {
+                Finish(true);
+                return;
+            }
+            var hit = SnapAt(editor.Mouse, e.KeyModifiers);
+            var n = hit?.Data ?? editor.Doc.Node(editor.Camera.World(editor.Mouse));
+            if (editor.Draft.LastOrDefault()?.Key != n.Key)
+                editor.Draft.Add(n);
+            RefreshHint();
+            return;
+        }
+        var shape = editor.Doc.Index.Pick(
+            editor.Camera.World(editor.Mouse),
+            UiMetrics.PickRadius / editor.Camera.Scale,
+            waysOnly: e.KeyModifiers.HasFlag(B.PickWay)
+        );
+        if (shape?.Data.Key.Type == Kind.Node)
+        {
+            editor.Drag = shape.Data;
+            editor.DragAt = editor.Drag.Position;
+            editor.Select(editor.Drag.Key);
+        }
+        else
+        {
+            if (shape != null && e.ClickCount == 2)
+            {
+                Insert(shape, editor.Camera.World(editor.Mouse));
+                return;
+            }
+            // Leave the press available to a navigation plugin. A click still selects the way.
+            e.Handled = false;
+            selecting = true;
+        }
+        e.Pointer.Capture(editor.Surface);
+    }
+
+    /// <summary>Finds a nearby node to reuse while drawing.</summary>
+    /// <param name="p">Pointer position on the overlay.</param>
+    /// <param name="mods">Held keys that may temporarily disable snapping.</param>
+    /// <returns>The target node shape, or null when snapping is off or no node is close enough.</returns>
+    Shape? SnapAt(Point p, KeyModifiers mods) =>
+        !snap || mods.HasFlag(B.BypassSnap)
+            ? null
+            : editor.Doc.Index.Pick(
+                editor.Camera.World(p),
+                UiMetrics.SnapRadius / editor.Camera.Scale,
+                nodesOnly: true
+            );
+
+    /// <summary>Previews a dragged node or highlights the feature under the pointer.</summary>
+    void HoverOrDrag(PointerEventArgs e, Point delta)
+    {
+        if (
+            selecting
+            || e.GetCurrentPoint(editor.Surface).Properties.IsRightButtonPressed
+            || e.GetCurrentPoint(editor.Surface).Properties.IsMiddleButtonPressed
+        )
+            return;
+        if (editor.Drag != null)
+        {
+            if (editor.HasDragged)
+                editor.DragAt = Mercator.Clamp(editor.Drag.Position + delta / editor.Camera.Scale);
+            editor.Surface.InvalidateVisual();
+            return;
+        }
+        var previous = editor.Hover;
+        editor.Hover =
+            editor.Mode == Tool.Select
+                ? editor.Doc.Index.Pick(
+                    editor.Camera.World(editor.Mouse),
+                    UiMetrics.PickRadius / editor.Camera.Scale,
+                    waysOnly: e.KeyModifiers.HasFlag(B.PickWay)
+                )
+            : editor.Mode == Tool.Point ? null
+            : SnapAt(editor.Mouse, e.KeyModifiers);
+        if (editor.Hover != previous || editor.Draft.Count > 0)
+            editor.Surface.InvalidateVisual();
+    }
+
+    /// <summary>Saves a dragged node’s new position or selects the feature under a stationary click.</summary>
+    void EndEdit(PointerReleasedEventArgs e)
+    {
+        var click = selecting && !editor.HasDragged;
+        selecting = false;
+        if (editor.Drag is { } n)
+        {
+            editor.Drag = null;
+            if (editor.HasDragged)
+                editor.Commit([n with { Position = editor.DragAt }], n.Key);
+        }
+        else if (click)
+            editor.Select(
+                editor
+                    .Doc.Index.Pick(
+                        editor.Camera.World(editor.PressPosition),
+                        UiMetrics.PickRadius / editor.Camera.Scale,
+                        waysOnly: e.KeyModifiers.HasFlag(B.PickWay)
+                    )
+                    ?.Data.Key
+            );
+    }
+
+    /// <summary>Adds a node to the nearest segment of a way. Selects the way if no segment is close enough.</summary>
+    /// <param name="s">Way shape picked on the map.</param>
+    /// <param name="p">Click position in world coordinates.</param>
+    void Insert(Shape s, Point p)
+    {
+        int at = 0;
+        double best = UiMetrics.InsertRadius / editor.Camera.Scale;
+        Point where = default;
+        for (int i = 1; i < s.Points.Length; i++)
+        {
+            var q = Shape.Closest(p, s.Points[i - 1], s.Points[i]);
+            var d = (q - p).ToVector().Length;
+            if (d < best)
+            {
+                best = d;
+                at = i;
+                where = q;
+            }
+        }
+        if (at == 0)
+        {
+            editor.Select(s.Data.Key);
+            return;
+        }
+        var node = editor.Doc.Node(where);
+        var ids = s.Data.Nodes.ToList();
+        ids.Insert(at, node.Key.Id);
+        editor.Commit([node, s.Data with { Nodes = ids.ToArray() }], node.Key);
+    }
+
+    /// <summary>Completes the current draft using the active tool’s normal closing behavior.</summary>
+    void Finish() => Finish(false);
+
+    /// <summary>Checks that the draft has enough distinct nodes and saves the way and new nodes together.</summary>
+    /// <param name="close">Join the last node to the first even for a way. Areas always close.</param>
+    void Finish(bool close)
+    {
+        if (editor.Mode is not (Tool.Way or Tool.Area))
+            return;
+        var ids = editor.Draft.Select(n => n.Key.Id).ToList();
+        bool area = editor.Mode == Tool.Area;
+        if (ids.Distinct().Count() < (area || close ? 3 : 2))
+        {
+            editor.Status("Add more distinct nodes");
+            return;
+        }
+        if ((close || area) && ids[^1] != ids[0])
+            ids.Add(ids[0]);
+        var way = editor.Doc.Way(ids.ToArray(), area);
+        var additions = editor
+            .Draft.Where(n => !editor.Doc.Items.ContainsKey(n.Key))
+            .DistinctBy(n => n.Key)
+            .Append(way)
+            .ToArray();
+        editor.SetMode(Tool.Select);
+        editor.Commit(additions, way.Key);
+    }
+
+    void UpdateTool(Tool mode)
+    {
+        selecting = false;
+        for (int i = 0; i < modes.Length; i++)
+        {
+            if (modes[i] == null)
+                continue;
+            bool active = i == (int)mode;
+            modes[i].Background = active ? ActiveTool : Brushes.Transparent;
+            var r = (StackPanel)modes[i].Content!;
+            ((TextBlock)r.Children[1]).Foreground = active ? Mint : Palette.Text;
+        }
+        RefreshHint();
+    }
+
+    /// <summary>Updates drawing instructions, Finish availability and the draft preview.</summary>
+    void RefreshHint()
+    {
+        if (hintBox == null)
+            return;
+        hintBox.IsVisible = !editor.Camera.Overview && editor.Mode != Tool.Select;
+        finish.IsVisible = editor.Mode is Tool.Way or Tool.Area;
+        finish.IsEnabled = editor.Draft.Count >= (editor.Mode == Tool.Area ? 3 : 2);
+        hint.Text =
+            editor.Mode == Tool.Point ? "Click to add a node"
+            : editor.Draft.Count == 0 ? "Click to start drawing"
+            : $"{editor.Draft.Count} nodes   ·   {B.RemoveLast.Keys} removes last";
+        editor.Surface.InvalidateVisual();
+    }
+
+    /// <summary>Builds one button per tool and keeps the buttons in tool order.</summary>
+    Control DrawingTools()
+    {
+        var tools = Row(3);
+        for (int i = 0; i < modes.Length; i++)
+        {
+            var tool = (Tool)i;
+            modes[i] = editor.CommandButton(
+                tool.ToString(),
+                tool.ToString().ToLowerInvariant(),
+                B.ForTool(tool),
+                flat: true
+            );
+            tools.Children.Add(modes[i]);
+        }
+
+        return tools;
+    }
+
+    /// <summary>Groups drawing instructions with the Finish and Cancel commands.</summary>
+    Control DrawingHint()
+    {
+        finish = editor.CommandButton("Finish", "check", B.Finish, true);
+        hintBox = Card(
+            Row(9, hint, finish, editor.CommandButton("", "close", B.Cancel, flat: true)),
+            Palette.Panel,
+            6
+        );
+        hintBox.HorizontalAlignment = HorizontalAlignment.Center;
+        hintBox.VerticalAlignment = VerticalAlignment.Bottom;
+        hintBox.Margin = new(0, 0, 0, 46);
+
+        return hintBox;
+    }
+
+    /// <summary>Adds the snapping preference and explains how to bypass it.</summary>
+    Control EditingSettings()
+    {
+        var editing = Col(
+            12,
+            Section("Drawing"),
+            Toggle("Snap to existing nodes", snap, v =>
+                preferences.Save(editor, preferences.Current with { Snap = v })
+            ),
+            Note($"Hold {Keybinds.BypassSnap} while drawing to temporarily bypass snapping.")
+        );
+
+        return editing;
+    }
+}

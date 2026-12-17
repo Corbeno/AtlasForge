@@ -4,6 +4,9 @@ namespace AtlasForge.Rendering;
 
 public sealed partial class MapRenderer
 {
+    /// <summary>Invoked concurrently on worker threads for dirty map cells.</summary>
+    public Func<Cell, Shape[], Mesh> BuildMesh { get; set; } = Mesh.Build;
+
     public void Clear()
     {
         Scene.Clear();
@@ -34,6 +37,7 @@ public sealed partial class MapRenderer
         index.Dirty.Clear();
         try
         {
+            var build = BuildMesh;
             var meshes = new Mesh[jobs.Count];
             await Task.Run(() =>
                 Parallel.For(
@@ -43,7 +47,7 @@ public sealed partial class MapRenderer
                     {
                         MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 2),
                     },
-                    i => meshes[i] = Mesh.Build(jobs[i].Cell, jobs[i].Data)
+                    i => meshes[i] = build(jobs[i].Cell, jobs[i].Data)
                 )
             );
             for (int i = 0; i < jobs.Count; i++)

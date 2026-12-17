@@ -10,8 +10,14 @@ using Path = Avalonia.Controls.Shapes.Path;
 
 namespace AtlasForge;
 
-static class Ui
+/// <summary>Helpers for building Avalonia controls that match AtlasForge.</summary>
+public static class Ui
 {
+    /// <summary>Creates a single line of text. Long text ends with an ellipsis.</summary>
+    /// <param name="s">Text to show.</param>
+    /// <param name="size">Font size in device-independent pixels.</param>
+    /// <param name="color">Text brush. Defaults to Theme.Text.</param>
+    /// <param name="bold">Use a heavier font for emphasis.</param>
     public static TextBlock T(
         string s,
         double size = UiMetrics.BodyFont,
@@ -28,6 +34,9 @@ static class Ui
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
 
+    /// <summary>Places controls side by side.</summary>
+    /// <param name="gap">Space between controls.</param>
+    /// <param name="children">Controls in left-to-right order.</param>
     public static StackPanel Row(double gap, params Control[] children)
     {
         var p = new StackPanel
@@ -41,6 +50,9 @@ static class Ui
         return p;
     }
 
+    /// <summary>Stacks controls vertically.</summary>
+    /// <param name="gap">Space between controls.</param>
+    /// <param name="children">Controls in top-to-bottom order.</param>
     public static StackPanel Col(double gap, params Control[] children)
     {
         var p = new StackPanel { Spacing = gap };
@@ -49,6 +61,9 @@ static class Ui
         return p;
     }
 
+    /// <summary>Places one control in each grid column.</summary>
+    /// <param name="spec">Avalonia column widths. For example, "*,Auto" gives remaining space to the first control.</param>
+    /// <param name="children">Controls in column order, starting on the left.</param>
     public static Grid Columns(string spec, params Control[] children)
     {
         var grid = new Grid { ColumnDefinitions = new(spec) };
@@ -60,6 +75,11 @@ static class Ui
         return grid;
     }
 
+    /// <summary>Wraps a control in a bordered panel.</summary>
+    /// <param name="c">Control to place inside.</param>
+    /// <param name="bg">Background brush. Defaults to Theme.Panel.</param>
+    /// <param name="pad">Space inside the border.</param>
+    /// <param name="radius">Corner radius. Use zero for square corners.</param>
     public static Border Card(
         Control c,
         IBrush? bg = null,
@@ -76,6 +96,8 @@ static class Ui
             Child = c,
         };
 
+    /// <summary>Creates a thin divider.</summary>
+    /// <param name="vertical">True for a vertical divider in a row. The default is horizontal.</param>
     public static Border Rule(bool vertical = false) =>
         new()
         {
@@ -85,6 +107,10 @@ static class Ui
             Margin = vertical ? new(5, 0) : new(0, 3),
         };
 
+    /// <summary>Creates a square icon from the bundled artwork.</summary>
+    /// <param name="name">File name from assets/icons without .svg, for example home.</param>
+    /// <param name="color">Stroke brush. Defaults to Theme.Text.</param>
+    /// <param name="size">Width and height in device-independent pixels.</param>
     public static Control Icon(string name, IBrush? color = null, int size = UiMetrics.IconSize)
     {
         var path = new Path
@@ -106,6 +132,13 @@ static class Ui
         };
     }
 
+    /// <summary>Creates a button whose tooltip tracks the current shortcut.</summary>
+    /// <param name="label">Button text. Use an empty string for an icon-only button.</param>
+    /// <param name="action">Action to run on click.</param>
+    /// <param name="icon">Icon name from assets/icons without the .svg extension.</param>
+    /// <param name="shortcut">Binding to display. Register the action separately with PluginBuilder.Command.</param>
+    /// <param name="accent">Use the mint background for a primary action.</param>
+    /// <param name="flat">Hide the normal background unless accent is true.</param>
     public static Button Btn(
         string label,
         Action action,
@@ -123,6 +156,13 @@ static class Ui
         return button;
     }
 
+    /// <summary>Creates a button with optional text, icon and tooltip.</summary>
+    /// <param name="label">Button text. Use an empty string for an icon-only button.</param>
+    /// <param name="action">Action to run on click, or null to attach your own handler.</param>
+    /// <param name="icon">Bundled icon name, or null for text only.</param>
+    /// <param name="tip">Optional tooltip text.</param>
+    /// <param name="accent">Use the mint background for a primary action.</param>
+    /// <param name="flat">Hide the normal background unless accent is true.</param>
     public static Button Btn(
         string label,
         Action? action,
@@ -160,6 +200,9 @@ static class Ui
         return b;
     }
 
+    /// <summary>Creates a single-line text input.</summary>
+    /// <param name="hint">Placeholder shown when the field is empty.</param>
+    /// <param name="value">Initial text. Defaults to empty.</param>
     public static TextBox Field(string hint, string value = "") =>
         new()
         {
@@ -175,6 +218,8 @@ static class Ui
             VerticalContentAlignment = VerticalAlignment.Center,
         };
 
+    /// <summary>Creates a small uppercase section heading.</summary>
+    /// <param name="s">Heading text.</param>
     public static TextBlock Section(string s)
     {
         var t = T(s.ToUpperInvariant(), UiMetrics.CaptionFont, Muted, true);
@@ -182,11 +227,31 @@ static class Ui
         return t;
     }
 
+    /// <summary>Creates secondary text that wraps across lines.</summary>
+    /// <param name="s">Explanation or hint to show.</param>
     public static TextBlock Note(string s)
     {
         var t = T(s, UiMetrics.BodyFont, Muted);
         t.TextWrapping = TextWrapping.Wrap;
         t.LineHeight = 20;
         return t;
+    }
+
+    /// <summary>Builds a checkbox that applies its change when the user checks or clears it.</summary>
+    /// <param name="title">Label beside the checkbox.</param>
+    /// <param name="value">Initial checked state.</param>
+    /// <param name="update">Applies the new checked state to the editor.</param>
+    public static CheckBox Toggle(string title, bool value, Action<bool> update)
+    {
+        var c = new CheckBox
+        {
+            Content = title,
+            IsChecked = value,
+            FontSize = 12,
+            Padding = new(4, 0),
+            MinWidth = 0,
+        };
+        c.IsCheckedChanged += (_, _) => update(c.IsChecked == true);
+        return c;
     }
 }

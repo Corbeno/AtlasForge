@@ -42,7 +42,7 @@ sealed class TagForm : StackPanel
         Document document,
         Feature feature,
         PresetCatalog? catalog,
-        Action openPreset,
+        Action? openPreset,
         Action<TagForm> apply,
         string info
     )
@@ -54,7 +54,8 @@ sealed class TagForm : StackPanel
         Spacing = 7;
 
         Children.Add(Section("Feature type"));
-        choose = Btn("", openPreset, "tag", Keybinds.Preset);
+        choose = Btn("", openPreset ?? (() => { }), "tag", Keybinds.Preset);
+        choose.IsVisible = openPreset != null;
         choose.HorizontalAlignment = choose.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         choose.Padding = new(12, 11);
         type.Margin = new(10, 0);
@@ -75,7 +76,7 @@ sealed class TagForm : StackPanel
         ToolTip.SetShowDelay(details, 150);
         ToolTip.SetPlacement(details, PlacementMode.Left);
         details.Click += (_, _) => ToolTip.SetIsOpen(details, true);
-        Children.Add(Columns("*,Auto", choose, details));
+        Children.Add(Columns("*,Auto", openPreset == null ? T(feature.Title) : choose, details));
 
         var arrow = Icon("chevron", Mint, 16);
         var toggle = Btn(
@@ -160,7 +161,8 @@ sealed class TagForm : StackPanel
         geometry = PresetCatalog.Geometry(document, feature with { Tags = Draft });
         preset = catalog?.Match(geometry, Draft);
         type.Text =
-            catalog == null ? "Loading presets…"
+            !choose.IsVisible ? geometry
+            : catalog == null ? "Loading presets…"
             : preset == null || preset.Id == "area" ? "Choose a preset"
             : preset.Name;
         count.Text = $"TAGS  ({Draft.Count})";
@@ -273,7 +275,7 @@ sealed class TagForm : StackPanel
             var input = Input(key, placeholder);
             var caption = T(label, UiMetrics.BodyFont, Muted, true);
             ToolTip.SetTip(caption, key);
-            fields.Children.Add(Col(3, caption, row == null ? input : PresetPicker.WithOptions(row, input)));
+            fields.Children.Add(Col(3, caption, row == null ? input : FieldControls.WithOptions(row, input)));
         }
         Add("name", "Name", "Common name (if any)");
         void AddRow(FormField row) =>
@@ -322,7 +324,7 @@ sealed class TagForm : StackPanel
         add = Btn(
             "Add field",
             () =>
-                PresetPicker.Choose(
+                FieldControls.Choose(
                     add,
                     more,
                     row => row.ToString(),

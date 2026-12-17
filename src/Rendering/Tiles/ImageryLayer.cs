@@ -34,9 +34,9 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
     bool online;
     bool disposed;
     public bool Active { get; private set; }
-    internal Point Shift { get; private set; }
-    internal IReadOnlyList<Raster> Visible => visible;
-    internal IReadOnlyDictionary<Raster, Bitmap> Images => images;
+    public Point Shift { get; private set; }
+    public IReadOnlyList<Raster> Visible => visible;
+    public IReadOnlyDictionary<Raster, Bitmap> Images => images;
     public int Ready => visible.Count(k => images.ContainsKey(Available(k)));
     public int Total => visible.Count;
 

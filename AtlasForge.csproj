@@ -1,11 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <OutputType>WinExe</OutputType>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
         <ApplicationManifest>app.manifest</ApplicationManifest>
         <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
     </PropertyGroup>
     <ItemGroup>
+        <EmbeddedResource
+            Include="src/Desktop/Plugins/Bundled/*/Shaders/*.*"
+            LogicalName="AtlasForge.Shaders.%(Filename)%(Extension)"
+            Watch="false"
+        />
         <Compile Include="src/Desktop/**/*.cs" />
         <ProjectReference Include="src/Core/AtlasForge.Core.csproj" />
         <ProjectReference Include="src/Rendering/AtlasForge.Rendering.csproj" />

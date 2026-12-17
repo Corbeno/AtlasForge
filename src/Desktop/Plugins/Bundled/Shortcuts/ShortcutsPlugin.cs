@@ -9,11 +9,46 @@ using Palette = AtlasForge.Theme;
 
 namespace AtlasForge;
 
-partial class Editor
+/// <summary>Adds the Keybinds page and the shortcut that opens it.</summary>
+internal sealed class ShortcutsPlugin : IAtlasPlugin
 {
-    bool keybindLoadFailed;
-    string keybindPath = KeybindStore.FilePath;
+    Editor editor = null!;
 
+    public void Configure(PluginBuilder p)
+    {
+        p.On(EditorEvent.Starting, e =>
+        {
+            editor = e;
+            if (!Program.Args.Contains("--smoke"))
+                keybindLoadFailed = !KeybindStore.Load(keybindPath);
+        });
+        p.Command(Keybinds.Help, e => e.OpenSettings("keys"));
+        p.Add("help", UiSlot.HeaderRight, e => e.CommandButton("", "help", Keybinds.Help, flat: true), 90);
+        p.Settings("keys", "Keybinds", _ => ShortcutList(), 30, "help");
+    }
+
+    /// <summary>Combines editable keyboard shortcuts with a list of mouse gestures.</summary>
+    Control ShortcutList()
+    {
+        var list = Col(9);
+        void Entry(string name, string keys) =>
+            list.Children.Add(Columns("*,Auto", T(name), T(keys, UiMetrics.SmallFont, Mint, true)));
+        list.Children.Add(KeyboardControls());
+        var gestures = editor.Gestures.ToList();
+        if (gestures.Count > 0)
+            list.Children.Add(Section("Mouse"));
+        foreach (var (action, gesture) in gestures)
+            Entry(action, gesture);
+        return list;
+    }
+
+    /// <summary>Shows a warning when the editor falls back to default shortcuts.</summary>
+    bool keybindLoadFailed;
+
+    /// <summary>File used to load and save custom keyboard shortcuts.</summary>
+    internal string keybindPath = KeybindStore.FilePath;
+
+    /// <summary>Lists available built-in shortcuts with controls to change or reset them.</summary>
     Control KeyboardControls()
     {
         var list = Col(8);
@@ -32,7 +67,15 @@ partial class Editor
             error.IsVisible = keybindLoadFailed;
             resetAll.IsEnabled = keybindLoadFailed || Keybinds.All.Any(a => a.Modified);
             rows.Children.Clear();
-            foreach (var group in Keybinds.All.GroupBy(a => a.Section))
+            bool Visible(Shortcut a) =>
+                a.Scope switch
+                {
+                    ShortcutScope.Settings => true,
+                    ShortcutScope.Presets => editor.HasCommand("Preset"),
+                    ShortcutScope.Tags => editor.HasCommand("Discard"),
+                    _ => editor.HasShortcut(a),
+                };
+            foreach (var group in Keybinds.All.Where(Visible).GroupBy(a => a.Section))
             {
                 rows.Children.Add(Section(group.Key));
                 foreach (var action in group)
@@ -75,14 +118,16 @@ partial class Editor
             {
                 keybindLoadFailed = false;
                 Refresh();
-                RefreshHint();
             }
         }
         Refresh();
         return list;
     }
 
-    Window ShortcutDialog(Shortcut? action, int? slot)
+    /// <summary>Checks for conflicting keys before saving a shortcut change.</summary>
+    /// <param name="action">Shortcut to edit. Null resets all shortcuts.</param>
+    /// <param name="slot">Index of the key combination to change. Null resets the chosen shortcut.</param>
+    internal Window ShortcutDialog(Shortcut? action, int? slot)
     {
         var dialog = new Window
         {
@@ -133,7 +178,7 @@ partial class Editor
             content.Children.Add(Card(preview, Base, 16));
             apply.IsEnabled = false;
             dialog.AddHandler(
-                KeyDownEvent,
+                InputElement.KeyDownEvent,
                 (_, e) =>
                 {
                     e.Handled = true;

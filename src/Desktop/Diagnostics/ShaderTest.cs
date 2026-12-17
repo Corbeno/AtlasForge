@@ -3,14 +3,42 @@ using System.Diagnostics;
 
 namespace AtlasForge;
 
+internal sealed class ShaderTestPlugin : IAtlasPlugin
+{
+    public void Configure(PluginBuilder p)
+    {
+        // Deliberately fail an override so the embedded imagery program must survive.
+        p.Shader("imagery", "#error expected invalid override", "void main(){}");
+        p.Shader(
+            "test.corner",
+            "void main(){gl_Position=vec4(gl_VertexID==1?3.0:-1.0,gl_VertexID==2?3.0:-1.0,0.0,1.0);}",
+            "out vec4 result; void main(){result=vec4(0.0,1.0,1.0,1.0);}"
+        );
+        p.RenderPass("test.corner", 400, () => new Corner(), "test.corner");
+    }
+
+    sealed class Corner : IRenderPass
+    {
+        public void Draw(RenderFrame frame)
+        {
+            if (!frame.Programs.ContainsKey("imagery"))
+                throw new InvalidOperationException("Failed override lost the bundled program");
+            var gl = frame.Gl;
+            gl.Viewport(0, 0, 4, 4);
+            gl.UseProgram(frame.Programs["test.corner"]);
+            gl.DrawArrays(Silk.NET.OpenGLES.PrimitiveType.Triangles, 0, 3);
+        }
+    }
+}
+
 partial class Editor
 {
     // Exercise real file notifications and GPU readback without touching the user's sources.
+    /// <summary>Uses temporary shader files to check GPU reloads and recovery from compilation errors.</summary>
     void PrepareShaderTest()
     {
-        var source = Map.ShaderDirectory ?? throw new InvalidOperationException("Missing shader directory");
         var scratch = Directory.CreateTempSubdirectory("AtlasForge-shaders-");
-        foreach (var path in Directory.EnumerateFiles(source))
+        foreach (var path in Map.ShaderFiles(false).Values.Concat(Map.ShaderFiles(true).Values).Distinct())
             File.Copy(path, Path.Combine(scratch.FullName, Path.GetFileName(path)));
         Map.ShaderDirectory = scratch.FullName;
         var next = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -49,6 +77,9 @@ partial class Editor
                 }
 
                 var before = await Pixels();
+                if (!before.AsSpan(0, 4).SequenceEqual(new byte[] { 0, 255, 255, 255 }))
+                    throw new Exception("Plugin shader did not draw the cyan corner");
+                Program.Log("Custom plugin shader readback passed.");
                 var revision = Map.Revision;
                 var file = Path.Combine(scratch.FullName, "line.frag");
                 var original = File.ReadAllText(file);

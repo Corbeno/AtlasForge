@@ -11,8 +11,10 @@ public class RenderingTests
     [InlineData("imagery.frag")]
     public void EmbeddedStagesHaveBothGraphicsProfiles(string file)
     {
-        var desktop = ShaderCompiler.Source(file, false);
-        var es = ShaderCompiler.Source(file, true);
+        string Read(string name) =>
+            name == file ? BundledPlugins.Stage(name) : ShaderCompiler.ReadEmbedded(name);
+        var desktop = ShaderCompiler.Source(file, false, Read);
+        var es = ShaderCompiler.Source(file, true, Read);
         Assert.StartsWith("#version 330 core", desktop);
         Assert.StartsWith("#version 300 es", es);
         Assert.Contains("precision highp float;", es);
@@ -35,10 +37,10 @@ public class RenderingTests
     [Fact]
     public void TaggedPointsStayVisibleWhenUntaggedVerticesAreHidden()
     {
-        Assert.True(MapRenderer.IsVisibleAtZoom(StrokeLayer.TaggedPoint, 15.5, false));
-        Assert.False(MapRenderer.IsVisibleAtZoom(StrokeLayer.Vertex, 15.5, true));
-        Assert.False(MapRenderer.IsVisibleAtZoom(StrokeLayer.Vertex, 18, false));
-        Assert.True(MapRenderer.IsVisibleAtZoom(StrokeLayer.Vertex, 17.75, true));
+        Assert.True(StrokePass.IsVisibleAtZoom(StrokeLayer.TaggedPoint, 15.5, false));
+        Assert.False(StrokePass.IsVisibleAtZoom(StrokeLayer.Vertex, 15.5, true));
+        Assert.False(StrokePass.IsVisibleAtZoom(StrokeLayer.Vertex, 18, false));
+        Assert.True(StrokePass.IsVisibleAtZoom(StrokeLayer.Vertex, 17.75, true));
     }
 
     [Fact]

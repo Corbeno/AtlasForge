@@ -11,6 +11,11 @@ namespace AtlasForge;
 
 partial class Editor
 {
+    T Required<T>()
+        where T : class =>
+        FindPlugin<T>() ?? throw new InvalidOperationException($"Missing plugin {typeof(T).Name}");
+
+    /// <summary>Runs the offscreen diagnostic checks. Reserved for the AtlasForge test runner.</summary>
     public Window RunSmoke()
     {
         Width = 1440;
@@ -19,7 +24,7 @@ partial class Editor
         ShowInTaskbar = false;
         ShowActivated = false;
         Position = new(-7000, -7000);
-        loader.Live = false;
+        Downloads.Live = false;
 #if DEBUG
         if (Program.Args.Contains("--shaders"))
         {
@@ -34,7 +39,7 @@ partial class Editor
         }
         if (Program.Args.Contains("--world"))
         {
-            loader.Live = !Program.Args.Contains("--offline");
+            Downloads.Live = !Program.Args.Contains("--offline");
             Opened += (_, _) =>
             {
                 var watch = Stopwatch.StartNew();
@@ -81,8 +86,8 @@ partial class Editor
             Replace(d, online ? "Live map" : "Benchmark", online);
             if (Program.Args.Contains("--imagery"))
             {
-                backgrounds.Select(BackgroundMap.Satellite);
-                SetOffset(new(1, -2));
+                Required<ImageryPlugin>().backgrounds.Select(ImageryPlugin.BackgroundMap.Satellite);
+                Required<ImageryPlugin>().SetOffset(new(1, -2));
             }
             if (Program.Args.Contains("--detail"))
             {
@@ -110,16 +115,19 @@ partial class Editor
         };
         Map.FrameTest = (w, h, error, capture) =>
         {
-            if (showImagery && (imagery.Total == 0 || imagery.Ready < imagery.Total))
+            if (
+                Required<ImageryPlugin>().showImagery
+                && (Map.Imagery!.Total == 0 || Map.Imagery!.Ready < Map.Imagery!.Total)
+            )
                 return;
-            if (Map.Draws == 0 || online && loader.Loaded.Count < 4)
+            if (Map.Draws == 0 || online && Downloads.Loaded.Count < 4)
                 return;
-            if (online && loader.Live)
+            if (online && Downloads.Live)
             {
-                if (showImagery)
-                    Program.Log($"Imagery {imagery.Ready}/{imagery.Total}");
-                ToggleLive();
-                Program.Log($"Live · {loader.Loaded.Count} tiles, {Doc.Items.Count} features");
+                if (Required<ImageryPlugin>().showImagery)
+                    Program.Log($"Imagery {Map.Imagery!.Ready}/{Map.Imagery!.Total}");
+                Run("Live");
+                Program.Log($"Live · {Downloads.Loaded.Count} tiles, {Doc.Items.Count} features");
             }
             var now = Stopwatch.GetTimestamp();
             if (last != 0)
@@ -132,7 +140,7 @@ partial class Editor
             {
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (!showImagery)
+                    if (!Required<ImageryPlugin>().showImagery)
                         Cam.Center += new Point(Math.Sin(times.Count * 0.1) * 1.5, 0.2);
                     View();
                 });
@@ -199,15 +207,18 @@ partial class Editor
         return this;
     }
 
+    /// <summary>Checks shortcut conflicts, saving and reset using a temporary file.</summary>
     async Task ExerciseKeybinds()
     {
-        var original = keybindPath;
-        keybindPath = Path.GetTempFileName();
+        var original = Required<ShortcutsPlugin>().keybindPath;
+        Required<ShortcutsPlugin>().keybindPath = Path.GetTempFileName();
         try
         {
             foreach (var reset in new[] { false, true })
             {
-                var dialog = reset ? ShortcutDialog(null, null) : ShortcutDialog(Keybinds.Point, 0);
+                var dialog = reset
+                    ? Required<ShortcutsPlugin>().ShortcutDialog(null, null)
+                    : Required<ShortcutsPlugin>().ShortcutDialog(Keybinds.Point, 0);
                 dialog.WindowStartupLocation = WindowStartupLocation.Manual;
                 dialog.Position = new(-6900, -6900);
                 dialog.ShowInTaskbar = dialog.ShowActivated = false;
@@ -228,22 +239,26 @@ partial class Editor
                 save.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 if (
                     !await result
-                    || !KeybindStore.Load(keybindPath)
+                    || !KeybindStore.Load(Required<ShortcutsPlugin>().keybindPath)
                     || Keybinds.Point.Keys != (reset ? "N" : "J")
                 )
                     throw new Exception("Shortcut persistence failed");
-                if (ToolTip.GetTip(modes[(int)Tool.Point]) as string != Keybinds.Point.Tip)
+                if (
+                    ToolTip.GetTip(Required<EditingPlugin>().modes[(int)Tool.Point]) as string
+                    != Keybinds.Point.Tip
+                )
                     throw new Exception("Shortcut tooltip did not refresh");
             }
             Program.Log("Keybind conflict, change, reload and reset passed.");
         }
         finally
         {
-            File.Delete(keybindPath);
-            keybindPath = original;
+            File.Delete(Required<ShortcutsPlugin>().keybindPath);
+            Required<ShortcutsPlugin>().keybindPath = original;
         }
     }
 
+    /// <summary>Checks map display choices, imagery alignment and filtering.</summary>
     async Task ExerciseViewMenu()
     {
         var sample = new ViewChoices<int>(
@@ -261,12 +276,12 @@ partial class Editor
         if (sample.Selected != 17 || sample.Children.OfType<Button>().Any(b => !b.IsVisible))
             throw new Exception("Clearing the imagery filter lost the selection");
 
-        if (local || loader.Live || Cam.Overview)
+        if (local || Downloads.Live || Cam.Overview)
             return;
         var canvas = Map.Bounds;
         viewMenu.ShowAt(viewButton);
         await Task.Delay(100);
-        if (!viewMenu.IsOpen || !backgrounds.IsEffectivelyVisible)
+        if (!viewMenu.IsOpen || !Required<ImageryPlugin>().backgrounds.IsEffectivelyVisible)
             throw new Exception("View menu did not open");
         var content = (Control)viewMenu.Content!;
         var toggles = content.GetVisualDescendants().OfType<CheckBox>().ToArray();
@@ -276,14 +291,21 @@ partial class Editor
         if (overlay.Names || !Map.Nodes)
             throw new Exception("Labels should only hide map text");
         nodes.IsChecked = false;
-        if (Map.Nodes || !snap)
+        if (Map.Nodes || !Required<EditingPlugin>().Preferences.Current.Snap)
             throw new Exception("Hiding nodes should preserve snapping");
-        if (EditorPreferences.Load(preferencesPath!) != new EditorPreferences(false, false, true))
+        if (
+            EditorPreferences.Load(Required<EditingPlugin>().Preferences.Path!)
+            != new EditorPreferences(false, false, true)
+        )
             throw new Exception("Display toggles were not saved");
-        var options = backgrounds.Children.OfType<Button>().ToArray();
+        var options = Required<ImageryPlugin>().backgrounds.Children.OfType<Button>().ToArray();
         options.Last().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         await Task.Delay(100);
-        if (!imagery.Active || !offsetReadout.IsEffectivelyVisible || Map.Bounds != canvas)
+        if (
+            !Map.Imagery!.Active
+            || !Required<ImageryPlugin>().offsetReadout.IsEffectivelyVisible
+            || Map.Bounds != canvas
+        )
             throw new Exception("Satellite view or alignment failed");
         using (var image = new RenderTargetBitmap(new((int)content.Bounds.Width, (int)content.Bounds.Height)))
         {
@@ -293,7 +315,7 @@ partial class Editor
         viewMenu.Hide();
         viewMenu.ShowAt(viewButton);
         await Task.Delay(100);
-        if (!showImagery || !viewMenu.IsOpen)
+        if (!Required<ImageryPlugin>().showImagery || !viewMenu.IsOpen)
             throw new Exception("Reopening View lost the satellite selection");
         if (labels.IsChecked != false || nodes.IsChecked != false || overlay.Names || Map.Nodes)
             throw new Exception("Reopening View lost map display settings");
@@ -301,24 +323,136 @@ partial class Editor
         if (!overlay.Names || !Map.Nodes)
             throw new Exception("Restoring labels and nodes failed");
         options.First().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        if (imagery.Active || imageryCredit.IsVisible || offsetReadout.IsEffectivelyVisible)
+        if (
+            Map.Imagery!.Active
+            || Required<ImageryPlugin>().imageryCredit.IsVisible
+            || Required<ImageryPlugin>().offsetReadout.IsEffectivelyVisible
+        )
             throw new Exception("Map only did not hide imagery and alignment");
         viewMenu.Hide();
         Program.Log("View menu, imagery selection and filtering passed.");
     }
 
+    /// <summary>Checks the base window, plugin restart prompt and saved preferences.</summary>
     async Task ExerciseSettings()
     {
+        var scratch = Directory.CreateTempSubdirectory("AtlasForge-plugins-");
+        foreach (var id in BundledPlugins.Create().Select(entry => entry.Id))
+        {
+            var isolated = new PluginStore(scratch.FullName, defaultsOnly: true);
+            foreach (var entry in isolated.Entries)
+                entry.Enabled = entry.Id == id;
+            var window = new Editor(isolated)
+            {
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Position = new(-7100, -7100),
+            };
+            if (id == "live")
+                window.Downloads.Live = false;
+            window.Show();
+            try
+            {
+                var node = window.Doc.Node(window.Camera.Center);
+                window.Commit([node], node.Key);
+                window.Select(null);
+                window.Replace(new Document(), "Isolated", false);
+                if ((window.Map.Imagery != null) != (id == "imagery") || window.Downloads.Live)
+                    throw new Exception($"Unexpected layer or network activity with {id} enabled");
+                if (isolated.Entries.Single(e => e.Enabled).Error is string error)
+                    throw new Exception($"Isolated plugin {id}: {error}");
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+        Program.Log("Each bundled plugin opened independently, handled document changes and closed.");
+        var configuration = new PluginStore(scratch.FullName, defaultsOnly: true);
+        foreach (var entry in configuration.Entries)
+            entry.Enabled = false;
+        var shell = new Editor(configuration)
+        {
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Position = new(-7100, -7100),
+        };
+        shell.Show();
+        try
+        {
+            if (
+                shell.Commands.Any()
+                || shell.loader != null
+                || shell.sections.Items.Count != 1
+                || shell.Map.Imagery != null
+            )
+                throw new Exception("Base window loaded disabled plugins");
+            shell.SetMode(Tool.Select);
+            shell.sections.SelectedIndex = 0;
+            async Task ClickDone(bool change, bool revert = false)
+            {
+                var window = shell.SettingsDialog();
+                window.ShowInTaskbar = window.ShowActivated = false;
+                var closed = window.ShowDialog(shell);
+                window.UpdateLayout();
+                if (change)
+                {
+                    foreach (var box in window.GetVisualDescendants().OfType<CheckBox>().Take(2))
+                    {
+                        box.IsChecked = !box.IsChecked;
+                        if (revert)
+                            box.IsChecked = !box.IsChecked;
+                    }
+                }
+                if (window.OwnedWindows.Any())
+                    throw new Exception("Restart prompt appeared before Done");
+                window
+                    .GetVisualDescendants()
+                    .OfType<Button>()
+                    .Single(b =>
+                        b.Content is StackPanel row
+                        && row.Children.OfType<TextBlock>().Any(t => t.Text == "Done")
+                    )
+                    .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await closed;
+            }
+            await ClickDone(true, true);
+            if (shell.OwnedWindows.Any())
+                throw new Exception("Unexpected restart for reverted changes");
+            await ClickDone(true);
+            var prompt = shell.OwnedWindows.Single(w => w.Title == "Restart AtlasForge?");
+            prompt.UpdateLayout();
+            prompt
+                .GetVisualDescendants()
+                .OfType<Button>()
+                .First(b => b.IsCancel)
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            if (shell.Commands.Any() || configuration.Entries.Take(2).Any(e => !e.Enabled))
+                throw new Exception("Deferring restart lost settings or changed the active plugins");
+            await ClickDone(false);
+            if (shell.OwnedWindows.Any())
+                throw new Exception("Unexpected repeat restart prompt");
+            Program.Log("Plugin restart on Done, multiple changes, Later and revert passed.");
+            Program.Log("Base window and plugin settings passed with all plugins disabled.");
+        }
+        finally
+        {
+            shell.Close();
+            scratch.Delete(true);
+        }
         await ExerciseViewMenu();
         await ExerciseKeybinds();
         foreach (var keys in new[] { false, true })
         {
-            var dialog = SettingsDialog(keys);
+            var dialog = SettingsDialog(keys ? "keys" : null);
             dialog.WindowStartupLocation = WindowStartupLocation.Manual;
             dialog.Position = new(-6900, -6900);
             dialog.ShowInTaskbar = dialog.ShowActivated = false;
             var closed = dialog.ShowDialog(this);
-            if (sections.SelectedIndex != (keys ? keybindsIndex : 0))
+            if (sections.SelectedIndex != (keys ? pageIndices["keys"] : 0))
                 throw new Exception("Wrong settings section");
             for (int i = 0; i < sections.Items.Count; i++)
             {
@@ -335,8 +469,9 @@ partial class Editor
                     .Single(c => c.Content as string == "Snap to existing nodes");
                 toggle.IsChecked = false;
                 if (
-                    snap
-                    || EditorPreferences.Load(preferencesPath!) != new EditorPreferences(true, true, false)
+                    Required<EditingPlugin>().Preferences.Current.Snap
+                    || EditorPreferences.Load(Required<EditingPlugin>().Preferences.Path!)
+                        != new EditorPreferences(true, true, false)
                 )
                     throw new Exception("Snapping preference was not saved independently");
                 toggle.IsChecked = true;
@@ -347,22 +482,23 @@ partial class Editor
         Program.Log("Settings navigation, reopening and preference saving passed.");
     }
 
+    /// <summary>Checks the preset picker, brand search and undo after applying tags.</summary>
     async void ExercisePresets()
     {
-        preferencesPath = Path.GetTempFileName();
+        Required<EditingPlugin>().Preferences.Path = Path.GetTempFileName();
         try
         {
             await ExerciseSettings();
         }
         finally
         {
-            File.Delete(preferencesPath);
-            preferencesPath = null;
+            File.Delete(Required<EditingPlugin>().Preferences.Path!);
+            Required<EditingPlugin>().Preferences.Path = null;
         }
-        UseCatalog(await initialCatalog);
+        Required<PresetsPlugin>().UseCatalog(await Required<PresetsPlugin>().initialCatalog);
         var node = Doc.Node(Cam.Center);
         Commit([node], node.Key);
-        var picker = new PresetPicker(catalog!, Doc.Find(node.Key)!, "point", null)
+        var picker = new PresetPicker(Required<PresetsPlugin>().Catalog!, Doc.Find(node.Key)!, "point", null)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
             Position = new(-6900, -6900),
@@ -382,10 +518,10 @@ partial class Editor
         )
             throw new Exception("Form edit failed");
         Commit([node with { Tags = tags }], node.Key);
-        History(false);
+        Run(Keybinds.Undo.Id);
         if (Doc.Find(node.Key)!.Tags.Count != 0)
             throw new Exception("Preset undo");
-        History(true);
+        Run(Keybinds.Redo.Id);
         if (Doc.Find(node.Key)!.Get("name") != "McDonald's")
             throw new Exception("Preset redo");
         Program.Log("Preset picker, brand search, changes and undo/redo passed.");
@@ -393,6 +529,7 @@ partial class Editor
         Close();
     }
 
+    /// <summary>Checks view restoration, world mode and recovery from an invalid saved view.</summary>
     async void ExerciseStartup(object? sender, EventArgs args)
     {
         static void Check(bool ok, string message)
@@ -414,7 +551,7 @@ partial class Editor
             View();
             await Task.Delay(1550);
             Check(File.Exists(path), "Settled view was not saved");
-            WorldMap();
+            Run(Keybinds.World.Id);
             StartMap(false);
             Check(
                 Cam.Overview && Cam.Zoom == 12.75 && (Cam.Center - target).ToVector().Length < 1e-6,
@@ -424,11 +561,11 @@ partial class Editor
             Cam.Zoom = 18.35;
             View();
             var end = Cam.Center;
-            WorldMap();
+            Run(Keybinds.World.Id);
             SaveView();
             StartMap(true);
             Check(Cam.Overview && Cam.Zoom == Cam.WorldZoom, "Forced world startup");
-            ReturnToEdit();
+            Run(Keybinds.Return.Id);
             Check(
                 !Cam.Overview && Cam.Zoom == 18.35 && (Cam.Center - end).ToVector().Length < 1e-6,
                 "Return from world"
@@ -464,6 +601,7 @@ partial class Editor
         Close();
     }
 
+    /// <summary>Creates a grid of buildings around the map center for repeatable offline tests.</summary>
     internal static IEnumerable<Feature> Synthetic(int radius)
     {
         long id = 1;
@@ -485,6 +623,7 @@ partial class Editor
         }
     }
 
+    /// <summary>Simulates pointer and keyboard actions to check drawing, tag editing and navigation.</summary>
     async Task Exercise()
     {
         const string iconPrefix = "AtlasForge.Icons.";
@@ -565,31 +704,37 @@ partial class Editor
             "Stable map on selection"
         );
         Test(Doc.Changes == 1, "Draw node");
-        var name = tagForm!.Inputs["name"];
+        var name = Required<TagsPlugin>().tagForm!.Inputs["name"];
         int history = Doc.Undo.Count;
         name.Focus();
         name.Text = "UI";
         name.Text = "UI check";
         name.CaretIndex = 2;
-        Test(tagForm.Raw.Text == "name=UI check", "Field to raw tags");
+        Test(Required<TagsPlugin>().tagForm!.Raw.Text == "name=UI check", "Field to raw tags");
         await Task.Delay(UiMetrics.TagEditDelayMs + 150);
         Test(
             Doc.Items.Values.Single().Get("name") == "UI check" && Doc.Undo.Count == history + 1,
             "Apply one edit after a typing pause"
         );
-        Test(tagForm.Inputs["name"] == name && name.CaretIndex == 2, "Preserve active field");
+        Test(
+            Required<TagsPlugin>().tagForm!.Inputs["name"] == name && name.CaretIndex == 2,
+            "Preserve active field"
+        );
         name.Text = "After blur";
-        tagForm.Raw.Focus();
+        Required<TagsPlugin>().tagForm!.Raw.Focus();
         Test(Doc.Items.Values.Single().Get("name") == "After blur", "Immediate field blur");
-        tagForm.Raw.Text = "name=UI check\nname=Duplicate";
+        Required<TagsPlugin>().tagForm!.Raw.Text = "name=UI check\nname=Duplicate";
         await Task.Delay(UiMetrics.TagEditDelayMs + 150);
-        Test(!ApplyTags() && Doc.Items.Values.Single().Get("name") == "After blur", "Reject duplicate keys");
-        tagForm.Raw.Text = "name=UI check\naddr:street=Main St\ncustom=a=b";
-        Test(tagForm.Inputs["addr:street"].Text == "Main St", "Pasted address");
-        tagForm.Inputs["addr:city"].Focus();
+        Test(
+            !ApplyPendingEdits() && Doc.Items.Values.Single().Get("name") == "After blur",
+            "Reject duplicate keys"
+        );
+        Required<TagsPlugin>().tagForm!.Raw.Text = "name=UI check\naddr:street=Main St\ncustom=a=b";
+        Test(Required<TagsPlugin>().tagForm!.Inputs["addr:street"].Text == "Main St", "Pasted address");
+        Required<TagsPlugin>().tagForm!.Inputs["addr:city"].Focus();
         Test(Doc.Items.Values.Single().Get("custom") == "a=b", "Apply raw tags on blur");
-        tagForm.Inputs["addr:city"].Text = "Ankeny";
-        Test(ApplyTags() && Doc.Items.Values.Single().Get("custom") == "a=b", "Keep custom tags");
+        Required<TagsPlugin>().tagForm!.Inputs["addr:city"].Text = "Ankeny";
+        Test(ApplyPendingEdits() && Doc.Items.Values.Single().Get("custom") == "a=b", "Keep custom tags");
         Test(Doc.Items.Values.Single().Get("name") == "UI check", "Tag editing");
         Click(new(210, 210), drag: new(290, 280));
         Test(
@@ -600,15 +745,15 @@ partial class Editor
         Click(new(200, 400));
         Click(new(400, 400));
         Click(new(300, 500));
-        Finish();
+        Run(Keybinds.Finish.Id);
         Test(Doc.Items.Values.Any(f => f.Area), "Draw polygon");
         Test(sidebar.IsVisible, "Inspect newly drawn area");
-        tagForm!.Raw.Text =
+        Required<TagsPlugin>().tagForm!.Raw.Text =
             "building=apartments\naddr:housenumber=2333\naddr:street=Southwest Plaza Parkway\naddr:city=Ankeny\naddr:state=IA\naddr:postcode=50023\nbuilding:levels=2\nroof:levels=1";
-        if (catalog != null)
+        if (Required<PresetsPlugin>().Catalog != null)
         {
-            Test(tagForm.Inputs["building:levels"].Text == "2", "Apartment fields");
-            tagForm.Inputs["building:levels"].Text = "3";
+            Test(Required<TagsPlugin>().tagForm!.Inputs["building:levels"].Text == "2", "Apartment fields");
+            Required<TagsPlugin>().tagForm!.Inputs["building:levels"].Text = "3";
             await Task.Delay(UiMetrics.TagEditDelayMs + 150);
             Test(Doc.Find(Selected!.Value)!.Get("building:levels") == "3", "Apartment levels");
             UpdateLayout();
@@ -627,33 +772,36 @@ partial class Editor
         SetMode(Tool.Way);
         Click(new(200, 350));
         Click(new(400, 350));
-        Finish();
+        Run(Keybinds.Finish.Id);
         Click(new(300, 350), 2);
         Test(Doc.Items.Values.Any(f => f.Nodes.Length == 3), "Insert vertex");
-        History(false);
+        Run(Keybinds.Undo.Id);
         Test(Doc.Items.Values.Any(f => f.Nodes.Length == 2), "Undo insertion");
-        History(true);
+        Run(Keybinds.Redo.Id);
         Test(Doc.Items.Values.Any(f => f.Nodes.Length == 3), "Redo insertion");
         var prior = Cam.Center;
         int count = Doc.Changes;
-        WorldMap();
+        Run(Keybinds.World.Id);
         Test(Cam.Overview, "Switch to world");
         Click(new(300, 260));
         Test(Doc.Changes == count, "Cannot edit an overview tile");
-        ReturnToEdit();
+        Run(Keybinds.Return.Id);
         Test(!Cam.Overview && Cam.Center == prior, "Return from world");
         Cam.Zoom = 15.5;
         View();
         Test(!Cam.Overview && toolbar.IsVisible, "Editable vectors at zoom 15.5");
-        Zoom(-0.1);
-        Test(Cam.Overview && overviewBar.IsVisible, "Tile overview below zoom 15.5");
-        ReturnToEdit();
+        Required<NavigationPlugin>().Zoom(-0.1);
+        Test(
+            Cam.Overview && Required<NavigationPlugin>().overviewBar!.IsVisible,
+            "Tile overview below zoom 15.5"
+        );
+        Run(Keybinds.Return.Id);
         Test(
             !Cam.Overview && Cam.Zoom == 15.5 && Cam.Center == prior && Doc.Changes == count,
             "Restore wider editing view"
         );
         Program.Log("Zoom 15.5 vectors, 15.4 tiles, return to editing passed.");
-        WorldMap();
+        Run(Keybinds.World.Id);
         var target = Cam.World(new(480, 360));
         Click(new(480, 360), 2);
         Test(

@@ -17,6 +17,16 @@ AtlasForge saves display and snapping preferences in `AtlasForge/preferences.jso
 
 AtlasForge remembers the center and zoom of the last place you viewed, including places in tile mode. It saves after navigation settles and when the window closes. Returning to the full world or opening a local file leaves your place intact. Start with `--world` to bypass restoration. To reset the location, close AtlasForge and delete `AtlasForge/view.json` under local application data (or under `ATLASFORGE_DATA` if set). This file stores only latitude, longitude and zoom. Save your edits separately.
 
+## Plugins
+
+Open **Settings → Plugins** to toggle bundled or imported features. Restart AtlasForge to apply the changes. The base window, map surface, document and plugin settings remain available with all ten bundled plugins off. Geometry editing provides selection for the tag inspector and presets. Leave OSM files enabled to save edits.
+
+Choose **Choose DLL** to import a local plugin, or paste an HTTPS Git repository URL and click **Import Git repo**. Git must be on your PATH for repository imports. The default branch must have one compiled plugin DLL at its root. AtlasForge reads that file without checking out or building the project. There is no catalog or automatic update check.
+
+**Only enable code you trust.** Imported plugins start disabled. Enabled plugins run in the desktop process with your account's permissions. Start with `--safe-mode` to skip imported plugins and turn off a faulty plugin. AtlasForge saves toggles in `plugins.json` and assemblies in `plugins/` alongside `preferences.json`. To remove a plugin, close the app and delete its DLL. A changed DLL needs approval again.
+
+See [Writing plugins](PLUGINS.md) for a working example, the API and the bundled registrations.
+
 ## Satellite imagery
 
 Open **View** in the header and select **Satellite** to show Esri World Imagery from zoom 15.5. Choose **Map only** to turn it off. The renderer places aerial and satellite photos beneath the OSM geometry and reduces polygon opacity. In **View → Map display**, turn off **Labels** or **Nodes** if the map is crowded. The world overview continues to use OSM tiles.
@@ -164,15 +174,15 @@ Open the folder containing `AtlasForge.slnx` and install **WebGL GLSL Editor** (
 
 Choose **Terminal → Run Task → AtlasForge: Run with shader hot reload**. Any Debug launch also works, including `dotnet watch run`. Zoom to 15.5 or higher so the editable geometry is visible. The world overview uses raster tiles.
 
-Save a stage in `src/Rendering/Shaders/` to redraw the map automatically. Try `line.frag` for roads and nodes or `fill.frag` for polygons. The renderer also watches the active header, `es.glsl` for OpenGL ES or `desktop.glsl` for desktop OpenGL. If compilation or linking fails, the map keeps the last working shaders. Hover over the error banner for details, then save a correction to retry.
+Save a stage in `src/Desktop/Plugins/Bundled/VectorMap/Shaders/` or `src/Desktop/Plugins/Bundled/Imagery/Shaders/` to redraw the map automatically. Try `line.frag` for roads and nodes or `fill.frag` for polygons. The renderer also watches the active header, `es.glsl` for OpenGL ES or `desktop.glsl` for desktop OpenGL. If compilation or linking fails, the map keeps the last working shaders. Hover over the error banner for details, then save a correction to retry.
 
 Run `dotnet run --project AtlasForge.csproj --configuration Debug -- --smoke --shaders` to check live changes, error handling and recovery on the GPU using temporary copies of the shaders. Release builds use embedded shaders and require a rebuild.
 
 ### Adding rendering features
 
-Shader sources are GLSL files under `src/Rendering/Shaders/`. The build embeds them into the rendering library. Each pair shares a name, with a vertex stage (`.vert`) and a fragment stage (`.frag`). The compiler selects the OpenGL 3.3 or GLES 3.0 preamble at runtime. Keep version directives in the two profile files.
+Each GPU plugin owns its GLSL files. The build embeds bundled stages into the desktop app. The rendering library supplies the shared headers in `src/Rendering/Shaders/`. Each pair shares a name, with a vertex stage (`.vert`) and a fragment stage (`.frag`). The compiler selects the OpenGL 3.3 or GLES 3.0 preamble at runtime. Keep version directives in the two profile files.
 
-For a new pass, add the stage pair, include its files in `ShaderWatcher`, link it in `ReplacePrograms` alongside the other programs, and release the program on context teardown. Define the vertex format alongside the mesh data, configure its attributes in `OpenGL/RenderPasses.cs`, and call the pass in draw order from `RenderMap`. Keep CPU geometry work in `Geometry/`. Run the unit tests and GPU smoke check after changing layout or shader interfaces.
+See [Draw on the GPU](PLUGINS.md#draw-on-the-gpu) for a working plugin, pass ordering, shader overrides and cleanup.
 
 ## Styling and assets
 
