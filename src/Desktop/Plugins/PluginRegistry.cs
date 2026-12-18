@@ -8,6 +8,7 @@ internal sealed class PluginRegistry
 {
     readonly Dictionary<string, (PluginEntry Owner, Contribution Item)> controls = new();
     readonly Dictionary<string, (PluginEntry Owner, EditorCommand Item)> commands = new();
+    readonly Dictionary<string, (PluginEntry Owner, FeatureAction Item)> featureActions = new();
     readonly List<(PluginEntry Owner, PluginBuilder Plugin, IAtlasPlugin Instance)> active = new();
 
     public void Activate(PluginEntry entry, string dataRoot)
@@ -34,6 +35,11 @@ internal sealed class PluginRegistry
                     commands.Remove(id);
                 else
                     commands[id] = (entry, item);
+            foreach (var (id, item) in builder.FeatureActions)
+                if (item == null)
+                    featureActions.Remove(id);
+                else
+                    featureActions[id] = (entry, item);
             active.Add((entry, builder, instance));
             entry.Active = true;
         }
@@ -95,6 +101,31 @@ internal sealed class PluginRegistry
     public bool HasShortcut(Shortcut shortcut) => commands.Values.Any(c => c.Item.Shortcut == shortcut);
 
     public IEnumerable<string> CommandIds => commands.Keys;
+
+    public IEnumerable<(string Id, FeatureAction Item, string Keys)> FeatureMenu(Editor editor)
+    {
+        foreach (var (id, (owner, item)) in featureActions.OrderBy(pair => pair.Value.Item.Order))
+        {
+            if (!commands.TryGetValue(id, out var command))
+                continue;
+            try
+            {
+                if (item.Available?.Invoke(editor) == false)
+                    continue;
+            }
+            catch (Exception ex)
+            {
+                owner.Fail(ex);
+                continue;
+            }
+            var binding = command.Item.Shortcut;
+            yield return (
+                id,
+                item,
+                binding != null && binding.Scope.HasFlag(ShortcutScope.Editing) ? binding.Keys : ""
+            );
+        }
+    }
 
     public IEnumerable<(Contribution Item, Control Content)> Build(UiSlot slot, Editor editor)
     {

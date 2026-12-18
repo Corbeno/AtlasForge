@@ -10,7 +10,10 @@ partial class Editor
     public Tool Mode;
 
     /// <summary>ID of the selected feature, or null. Use Doc.Find to read it and Select to change it.</summary>
-    public Key? Selected;
+    public Key? Selected => Selection.Count == 0 ? null : Selection[^1];
+
+    /// <summary>Highlighted features in selection order. The last feature appears in the inspector.</summary>
+    public IReadOnlyList<Key> Selection { get; private set; } = [];
 
     /// <summary>Feature under the pointer or the current snap target. Null when there is no target.</summary>
     public Shape? Hover;
@@ -52,7 +55,6 @@ partial class Editor
         Draft.Clear();
         Drag = null;
         Hover = null;
-        Selected = null;
         overlay.Cursor = new(mode == Tool.Select ? StandardCursorType.Arrow : StandardCursorType.Cross);
 
         Select(null);
@@ -63,11 +65,16 @@ partial class Editor
     /// <summary>Refreshes the inspector and map highlight. Resolve pending edits before switching features.</summary>
     /// <param name="k">Feature key to select, or null to clear the selection.</param>
     /// <remarks>This rebuilds the inspector even if the same feature is selected again.</remarks>
-    public void Select(Key? k)
+    public void Select(Key? k) => SelectMany(k.HasValue ? [k.Value] : []);
+
+    /// <summary>Highlight several features and inspect the last one. Resolve pending edits first.</summary>
+    public void SelectMany(IEnumerable<Key> keys)
     {
+        var selection = keys.Distinct().ToArray();
+        Key? k = selection.Length == 0 ? null : selection[^1];
         if (k != Selected)
             inspectorScroll.Offset = default;
-        Selected = k;
+        Selection = selection;
         RefreshInspector();
         plugins.Notify(EditorEvent.SelectionChanged, this);
         Counts();
@@ -120,7 +127,7 @@ partial class Editor
     /// <summary>Offers key presses to plugins first, then checks shortcuts while preserving normal text input.</summary>
     void Keys(object? sender, KeyEventArgs e)
     {
-        if (busy || viewMenu.IsOpen)
+        if (busy || viewMenu.IsOpen || featureMenu?.IsOpen == true)
             return;
         plugins.Input(this, e);
         if (e.Handled || e.Source is TextBox && new Chord(e.Key, e.KeyModifiers).IsTypingKey)

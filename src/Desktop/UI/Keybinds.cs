@@ -83,6 +83,9 @@ public readonly record struct Chord(K Key, KeyModifiers Modifiers = KeyModifiers
         + (
             Key switch
             {
+                K.OemOpenBrackets => "[",
+                K.OemCloseBrackets => "]",
+                K.OemPipe => "\\",
                 K.OemPlus => "=",
                 K.OemMinus => "−",
                 K.Add => "Num +",
@@ -212,7 +215,6 @@ public static class Keybinds
         "Zoom in",
         ShortcutScope.Map,
         new Chord(K.OemPlus),
-        new Chord(K.OemPlus, KeyModifiers.Shift),
         new Chord(K.Add)
     );
 
@@ -226,13 +228,105 @@ public static class Keybinds
         new Chord(K.Subtract)
     );
 
+    /// <summary>Pan left.</summary>
+    public static readonly Shortcut PanLeft = Define(
+        nameof(PanLeft),
+        "Map",
+        "Pan left",
+        ShortcutScope.Map,
+        new Chord(K.Left)
+    );
+
+    /// <summary>Pan left farther.</summary>
+    public static readonly Shortcut PanLeftMore = Define(
+        nameof(PanLeftMore),
+        "Map",
+        "Pan left farther",
+        ShortcutScope.Map,
+        new Chord(K.Left, KeyModifiers.Alt)
+    );
+
+    /// <summary>Pan right.</summary>
+    public static readonly Shortcut PanRight = Define(
+        nameof(PanRight),
+        "Map",
+        "Pan right",
+        ShortcutScope.Map,
+        new Chord(K.Right)
+    );
+
+    /// <summary>Pan right farther.</summary>
+    public static readonly Shortcut PanRightMore = Define(
+        nameof(PanRightMore),
+        "Map",
+        "Pan right farther",
+        ShortcutScope.Map,
+        new Chord(K.Right, KeyModifiers.Alt)
+    );
+
+    /// <summary>Pan up.</summary>
+    public static readonly Shortcut PanUp = Define(
+        nameof(PanUp),
+        "Map",
+        "Pan up",
+        ShortcutScope.Map,
+        new Chord(K.Up)
+    );
+
+    /// <summary>Pan up farther.</summary>
+    public static readonly Shortcut PanUpMore = Define(
+        nameof(PanUpMore),
+        "Map",
+        "Pan up farther",
+        ShortcutScope.Map,
+        new Chord(K.Up, KeyModifiers.Alt)
+    );
+
+    /// <summary>Pan down.</summary>
+    public static readonly Shortcut PanDown = Define(
+        nameof(PanDown),
+        "Map",
+        "Pan down",
+        ShortcutScope.Map,
+        new Chord(K.Down)
+    );
+
+    /// <summary>Pan down farther.</summary>
+    public static readonly Shortcut PanDownMore = Define(
+        nameof(PanDownMore),
+        "Map",
+        "Pan down farther",
+        ShortcutScope.Map,
+        new Chord(K.Down, KeyModifiers.Alt)
+    );
+
+    /// <summary>Zoom in two levels.</summary>
+    public static readonly Shortcut ZoomInMore = Define(
+        nameof(ZoomInMore),
+        "Map",
+        "Zoom in two levels",
+        ShortcutScope.Map,
+        new Chord(K.OemPlus, KeyModifiers.Alt),
+        new Chord(K.Add, KeyModifiers.Alt)
+    );
+
+    /// <summary>Zoom out two levels.</summary>
+    public static readonly Shortcut ZoomOutMore = Define(
+        nameof(ZoomOutMore),
+        "Map",
+        "Zoom out two levels",
+        ShortcutScope.Map,
+        new Chord(K.OemMinus, KeyModifiers.Alt),
+        new Chord(K.Subtract, KeyModifiers.Alt)
+    );
+
     /// <summary>Switch to selection mode.</summary>
     public static readonly Shortcut Select = Define(
         nameof(Select),
         "Editing",
         "Select or drag",
         ShortcutScope.Editing,
-        new Chord(K.S)
+        new Chord(K.D0)
     );
 
     /// <summary>Start placing a point.</summary>
@@ -241,6 +335,7 @@ public static class Keybinds
         "Editing",
         "Add point",
         ShortcutScope.Editing,
+        new Chord(K.D1),
         new Chord(K.N)
     );
 
@@ -250,6 +345,7 @@ public static class Keybinds
         "Editing",
         "Draw way",
         ShortcutScope.Editing,
+        new Chord(K.D2),
         new Chord(K.W)
     );
 
@@ -259,7 +355,7 @@ public static class Keybinds
         "Editing",
         "Draw area",
         ShortcutScope.Editing,
-        new Chord(K.A)
+        new Chord(K.D3)
     );
 
     /// <summary>Open the preset picker for the selected feature.</summary>
@@ -290,13 +386,14 @@ public static class Keybinds
         new Chord(K.Z, KeyModifiers.Control | KeyModifiers.Shift)
     );
 
-    /// <summary>Delete the selected feature if nothing references it.</summary>
+    /// <summary>Delete selected features and all vertices used only by the deleted ways.</summary>
     public static readonly Shortcut Delete = Define(
         nameof(Delete),
         "Editing",
         "Delete selection",
         ShortcutScope.Editing,
-        new Chord(K.Delete)
+        new Chord(K.Delete),
+        new Chord(K.Back, KeyModifiers.Control)
     );
 
     /// <summary>Cancel the current drawing or clear the selection.</summary>
@@ -324,6 +421,367 @@ public static class Keybinds
         "Remove last vertex",
         ShortcutScope.Editing,
         new Chord(K.Back)
+    );
+
+    /// <summary>Open the selected feature's action menu.</summary>
+    public static readonly Shortcut FeatureMenu = Define(
+        nameof(FeatureMenu),
+        "Selection",
+        "Feature menu",
+        ShortcutScope.Editing,
+        new Chord(K.Apps),
+        new Chord(K.F10, KeyModifiers.Shift)
+    );
+
+    /// <summary>Select or place at pointer.</summary>
+    public static readonly Shortcut Place = Define(
+        nameof(Place),
+        "Geometry",
+        "Select or place at pointer",
+        ShortcutScope.Editing,
+        new Chord(K.Space)
+    );
+
+    /// <summary>Continue line.</summary>
+    public static readonly Shortcut Continue = Define(
+        nameof(Continue),
+        "Geometry",
+        "Continue line",
+        ShortcutScope.Editing,
+        new Chord(K.A)
+    );
+
+    /// <summary>Follow adjacent way.</summary>
+    public static readonly Shortcut Follow = Define(
+        nameof(Follow),
+        "Geometry",
+        "Follow adjacent way",
+        ShortcutScope.Editing,
+        new Chord(K.F)
+    );
+
+    /// <summary>Split at vertices.</summary>
+    public static readonly Shortcut Split = Define(
+        nameof(Split),
+        "Geometry",
+        "Split at vertices",
+        ShortcutScope.Editing,
+        new Chord(K.X)
+    );
+
+    /// <summary>Combine features.</summary>
+    public static readonly Shortcut Combine = Define(
+        nameof(Combine),
+        "Geometry",
+        "Combine features",
+        ShortcutScope.Editing,
+        new Chord(K.C)
+    );
+
+    /// <summary>Disconnect shared vertices.</summary>
+    public static readonly Shortcut Disconnect = Define(
+        nameof(Disconnect),
+        "Geometry",
+        "Disconnect shared vertices",
+        ShortcutScope.Editing,
+        new Chord(K.D)
+    );
+
+    /// <summary>Extract point.</summary>
+    public static readonly Shortcut Extract = Define(
+        nameof(Extract),
+        "Geometry",
+        "Extract point",
+        ShortcutScope.Editing,
+        new Chord(K.E)
+    );
+
+    /// <summary>Extract without relations.</summary>
+    public static readonly Shortcut ExtractOnly = Define(
+        nameof(ExtractOnly),
+        "Geometry",
+        "Extract without relations",
+        ShortcutScope.Editing,
+        new Chord(K.E, KeyModifiers.Shift)
+    );
+
+    /// <summary>Reverse direction.</summary>
+    public static readonly Shortcut Reverse = Define(
+        nameof(Reverse),
+        "Geometry",
+        "Reverse direction",
+        ShortcutScope.Editing,
+        new Chord(K.V)
+    );
+
+    /// <summary>Square corners.</summary>
+    public static readonly Shortcut Square = Define(
+        nameof(Square),
+        "Geometry",
+        "Square corners",
+        ShortcutScope.Editing,
+        new Chord(K.Q)
+    );
+
+    /// <summary>Straighten.</summary>
+    public static readonly Shortcut Straighten = Define(
+        nameof(Straighten),
+        "Geometry",
+        "Straighten",
+        ShortcutScope.Editing,
+        new Chord(K.S)
+    );
+
+    /// <summary>Circularize.</summary>
+    public static readonly Shortcut Circularize = Define(
+        nameof(Circularize),
+        "Geometry",
+        "Circularize",
+        ShortcutScope.Editing,
+        new Chord(K.O)
+    );
+
+    /// <summary>Flip along long axis.</summary>
+    public static readonly Shortcut ReflectLong = Define(
+        nameof(ReflectLong),
+        "Geometry",
+        "Flip along long axis",
+        ShortcutScope.Editing,
+        new Chord(K.T)
+    );
+
+    /// <summary>Flip along short axis.</summary>
+    public static readonly Shortcut ReflectShort = Define(
+        nameof(ReflectShort),
+        "Geometry",
+        "Flip along short axis",
+        ShortcutScope.Editing,
+        new Chord(K.Y)
+    );
+
+    /// <summary>Move selection.</summary>
+    public static readonly Shortcut Move = Define(
+        nameof(Move),
+        "Geometry",
+        "Move selection",
+        ShortcutScope.Editing,
+        new Chord(K.M)
+    );
+
+    /// <summary>Rotate selection.</summary>
+    public static readonly Shortcut Rotate = Define(
+        nameof(Rotate),
+        "Geometry",
+        "Rotate selection",
+        ShortcutScope.Editing,
+        new Chord(K.R)
+    );
+
+    /// <summary>Copy selection.</summary>
+    public static readonly Shortcut Copy = Define(
+        nameof(Copy),
+        "Geometry",
+        "Copy selection",
+        ShortcutScope.Editing,
+        new Chord(K.C, KeyModifiers.Control)
+    );
+
+    /// <summary>Paste at pointer.</summary>
+    public static readonly Shortcut Paste = Define(
+        nameof(Paste),
+        "Geometry",
+        "Paste at pointer",
+        ShortcutScope.Editing,
+        new Chord(K.V, KeyModifiers.Control)
+    );
+
+    /// <summary>Zoom to selection.</summary>
+    public static readonly Shortcut ZoomSelection = Define(
+        nameof(ZoomSelection),
+        "Selection",
+        "Zoom to selection",
+        ShortcutScope.Editing,
+        new Chord(K.Z)
+    );
+
+    /// <summary>Select parent way.</summary>
+    public static readonly Shortcut Parent = Define(
+        nameof(Parent),
+        "Selection",
+        "Select parent way",
+        ShortcutScope.Editing,
+        new Chord(K.Up, KeyModifiers.Control)
+    );
+
+    /// <summary>Select child node.</summary>
+    public static readonly Shortcut Child = Define(
+        nameof(Child),
+        "Selection",
+        "Select child node",
+        ShortcutScope.Editing,
+        new Chord(K.Down, KeyModifiers.Control)
+    );
+
+    /// <summary>Cycle parent way.</summary>
+    public static readonly Shortcut CycleParent = Define(
+        nameof(CycleParent),
+        "Selection",
+        "Cycle parent way",
+        ShortcutScope.Editing,
+        new Chord(K.OemPipe),
+        new Chord(K.Pause)
+    );
+
+    /// <summary>Previous vertex.</summary>
+    public static readonly Shortcut PreviousVertex = Define(
+        nameof(PreviousVertex),
+        "Selection",
+        "Previous vertex",
+        ShortcutScope.Editing,
+        new Chord(K.OemOpenBrackets),
+        new Chord(K.Home)
+    );
+
+    /// <summary>Next vertex.</summary>
+    public static readonly Shortcut NextVertex = Define(
+        nameof(NextVertex),
+        "Selection",
+        "Next vertex",
+        ShortcutScope.Editing,
+        new Chord(K.OemCloseBrackets),
+        new Chord(K.End)
+    );
+
+    /// <summary>First vertex.</summary>
+    public static readonly Shortcut FirstVertex = Define(
+        nameof(FirstVertex),
+        "Selection",
+        "First vertex",
+        ShortcutScope.Editing,
+        new Chord(K.OemOpenBrackets, KeyModifiers.Shift),
+        new Chord(K.PageUp)
+    );
+
+    /// <summary>Last vertex.</summary>
+    public static readonly Shortcut LastVertex = Define(
+        nameof(LastVertex),
+        "Selection",
+        "Last vertex",
+        ShortcutScope.Editing,
+        new Chord(K.OemCloseBrackets, KeyModifiers.Shift),
+        new Chord(K.PageDown)
+    );
+
+    /// <summary>Nudge Up.</summary>
+    public static readonly Shortcut NudgeUp = Define(
+        nameof(NudgeUp),
+        "Transform",
+        "Nudge Up",
+        ShortcutScope.Editing,
+        new Chord(K.Up, KeyModifiers.Shift)
+    );
+
+    /// <summary>Nudge Down.</summary>
+    public static readonly Shortcut NudgeDown = Define(
+        nameof(NudgeDown),
+        "Transform",
+        "Nudge Down",
+        ShortcutScope.Editing,
+        new Chord(K.Down, KeyModifiers.Shift)
+    );
+
+    /// <summary>Nudge Left.</summary>
+    public static readonly Shortcut NudgeLeft = Define(
+        nameof(NudgeLeft),
+        "Transform",
+        "Nudge Left",
+        ShortcutScope.Editing,
+        new Chord(K.Left, KeyModifiers.Shift)
+    );
+
+    /// <summary>Nudge Right.</summary>
+    public static readonly Shortcut NudgeRight = Define(
+        nameof(NudgeRight),
+        "Transform",
+        "Nudge Right",
+        ShortcutScope.Editing,
+        new Chord(K.Right, KeyModifiers.Shift)
+    );
+
+    /// <summary>Grow.</summary>
+    public static readonly Shortcut Grow = Define(
+        nameof(Grow),
+        "Transform",
+        "Grow",
+        ShortcutScope.Editing,
+        new Chord(K.OemPlus, KeyModifiers.Shift),
+        new Chord(K.Add, KeyModifiers.Shift)
+    );
+
+    /// <summary>Shrink.</summary>
+    public static readonly Shortcut Shrink = Define(
+        nameof(Shrink),
+        "Transform",
+        "Shrink",
+        ShortcutScope.Editing,
+        new Chord(K.OemMinus, KeyModifiers.Shift),
+        new Chord(K.Subtract, KeyModifiers.Shift)
+    );
+
+    /// <summary>Nudge Up more.</summary>
+    public static readonly Shortcut NudgeUpMore = Define(
+        nameof(NudgeUpMore),
+        "Transform",
+        "Nudge Up more",
+        ShortcutScope.Editing,
+        new Chord(K.Up, KeyModifiers.Alt | KeyModifiers.Shift)
+    );
+
+    /// <summary>Nudge Down more.</summary>
+    public static readonly Shortcut NudgeDownMore = Define(
+        nameof(NudgeDownMore),
+        "Transform",
+        "Nudge Down more",
+        ShortcutScope.Editing,
+        new Chord(K.Down, KeyModifiers.Alt | KeyModifiers.Shift)
+    );
+
+    /// <summary>Nudge Left more.</summary>
+    public static readonly Shortcut NudgeLeftMore = Define(
+        nameof(NudgeLeftMore),
+        "Transform",
+        "Nudge Left more",
+        ShortcutScope.Editing,
+        new Chord(K.Left, KeyModifiers.Alt | KeyModifiers.Shift)
+    );
+
+    /// <summary>Nudge Right more.</summary>
+    public static readonly Shortcut NudgeRightMore = Define(
+        nameof(NudgeRightMore),
+        "Transform",
+        "Nudge Right more",
+        ShortcutScope.Editing,
+        new Chord(K.Right, KeyModifiers.Alt | KeyModifiers.Shift)
+    );
+
+    /// <summary>Grow more.</summary>
+    public static readonly Shortcut GrowMore = Define(
+        nameof(GrowMore),
+        "Transform",
+        "Grow more",
+        ShortcutScope.Editing,
+        new Chord(K.OemPlus, KeyModifiers.Alt | KeyModifiers.Shift),
+        new Chord(K.Add, KeyModifiers.Alt | KeyModifiers.Shift)
+    );
+
+    /// <summary>Shrink more.</summary>
+    public static readonly Shortcut ShrinkMore = Define(
+        nameof(ShrinkMore),
+        "Transform",
+        "Shrink more",
+        ShortcutScope.Editing,
+        new Chord(K.OemMinus, KeyModifiers.Alt | KeyModifiers.Shift),
+        new Chord(K.Subtract, KeyModifiers.Alt | KeyModifiers.Shift)
     );
 
     /// <summary>Apply changes from a tag field.</summary>
@@ -423,7 +881,7 @@ public static class Keybinds
     public const KeyModifiers PickWay = KeyModifiers.Alt;
 
     /// <summary>Hold while drawing to skip snapping to nearby nodes.</summary>
-    public const KeyModifiers BypassSnap = KeyModifiers.Shift;
+    public const KeyModifiers BypassSnap = KeyModifiers.Alt;
 
     /// <summary>Hold while double-clicking the overview to edit at the pointer.</summary>
     public const KeyModifiers JumpToEdit = KeyModifiers.Shift;

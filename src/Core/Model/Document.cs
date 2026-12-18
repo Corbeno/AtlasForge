@@ -97,17 +97,35 @@ public class Document
                 Index.Update(k, this);
     }
 
-    public void Commit(IEnumerable<Feature> updates, Feature? delete = null)
+    public void Commit(IEnumerable<Feature> updates, Feature? delete = null) =>
+        CommitBatch(updates, delete == null ? [] : [delete]);
+
+    /// <summary>Apply changes together, checking references against the resulting document.</summary>
+    public void CommitBatch(IEnumerable<Feature> updates, IEnumerable<Feature> deletions)
     {
         var edits = updates
             .Select(f => new Edit(Find(f.Key), f with { Action = f.Key.Id < 0 ? "create" : "modify" }))
             .ToList();
-        if (delete != null)
+        var removed = deletions.ToDictionary(f => f.Key);
+        var changed = edits.ToDictionary(e => e.After!.Key, e => e.After!);
+        foreach (var delete in removed.Values)
         {
-            if (Users(delete.Key).Any())
+            if (
+                Find(delete.Key) != delete
+                || changed.ContainsKey(delete.Key)
+                || Users(delete.Key).Any(k => !removed.ContainsKey(k) && !changed.ContainsKey(k))
+            )
                 throw new InvalidOperationException("This object is still referenced.");
             edits.Add(new(delete, delete.Key.Id < 0 ? null : delete with { Action = "delete" }));
         }
+        if (
+            removed.Count > 0
+            && changed.Values.Any(f =>
+                f.Nodes.Any(id => removed.ContainsKey(Key.N(id)))
+                || f.Members?.Any(m => removed.ContainsKey(m.Ref)) == true
+            )
+        )
+            throw new InvalidOperationException("This object is still referenced.");
         if (edits.Count == 0)
             return;
         var step = new Step(edits.ToArray(), State, ++revision);

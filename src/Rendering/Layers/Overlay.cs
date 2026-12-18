@@ -9,7 +9,7 @@ namespace AtlasForge.Rendering;
 
 public readonly record struct OverlayState(
     Document Doc,
-    Key? Selected,
+    IReadOnlyList<Key> Selection,
     Shape? Hover,
     Feature? Drag,
     Point DragAt,
@@ -177,14 +177,15 @@ public sealed class Overlay(
                     Mark(Pos(i));
         }
         var doc = interaction.Doc;
-        if (interaction.Hover != null && interaction.Hover.Data.Key != interaction.Selected)
+        if (interaction.Hover != null && !interaction.Selection.Contains(interaction.Hover.Data.Key))
             Outline(interaction.Hover, false);
         if (interaction.Drag != null)
             foreach (var key in doc.Users(interaction.Drag.Key))
                 if (doc.Index.Shapes.TryGetValue(key, out var way))
                     Outline(way, true);
-        if (interaction.Selected is { } k && doc.Index.Shapes.TryGetValue(k, out var sel))
-            Outline(sel, true);
+        foreach (var k in interaction.Selection)
+            if (doc.Index.Shapes.TryGetValue(k, out var sel))
+                Outline(sel, true);
         if (interaction.Draft.Count > 0)
         {
             var points = interaction.Draft.Select(n => cam.Screen(n.Position)).ToArray();

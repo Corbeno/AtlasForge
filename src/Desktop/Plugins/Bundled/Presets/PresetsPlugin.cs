@@ -36,6 +36,7 @@ internal sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
             schemaButton.IsEnabled = false;
         });
         p.Command(Keybinds.Preset, _ => OpenPresets());
+        p.FeatureMenu(Keybinds.Preset.Id, "Edit preset", e => e.Selection.Count == 1 && Catalog != null, 10);
         p.Settings("presets", "Presets", _ => PresetSettings(), 20, "tag");
         p.On(EditorEvent.Opened, _ => LoadCatalog());
     }

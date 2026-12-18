@@ -12,12 +12,12 @@ using Palette = AtlasForge.Theme;
 namespace AtlasForge;
 
 /// <summary>Registers drawing tools, editing commands and pointer gestures.</summary>
-internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
+internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
 {
     Editor editor = null!;
     internal MapPreferences Preferences => preferences;
     bool snap => preferences.Current.Snap;
-    bool selecting;
+    bool extendSelection;
     internal readonly Button[] modes = new Button[Enum.GetValues<Tool>().Length];
     Button? undo;
     Button? redo;
@@ -32,13 +32,30 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
             p.Command(B.ForTool(tool), e => e.SetMode(tool));
         p.Command(B.Undo, _ => History(false));
         p.Command(B.Redo, _ => History(true));
-        p.Command(B.Delete, _ => Remove());
-        p.Command(B.Finish, _ => Finish());
-        p.Command(B.Cancel, e => e.SetMode(Tool.Select));
+        Operations(p);
+        p.Command(B.Finish, _ =>
+        {
+            if (transform != null)
+                AcceptTransform();
+            else
+                Finish();
+        });
+        p.Command(B.Cancel, e =>
+        {
+            if (transform != null)
+                StopPreview();
+            else
+                e.SetMode(Tool.Select);
+        });
         p.Command(B.RemoveLast, e =>
         {
             if (e.Draft.Count > 0)
             {
+                if (extension != null && e.Draft.Count == 1)
+                {
+                    e.SetMode(Tool.Select);
+                    return;
+                }
                 e.Draft.RemoveAt(e.Draft.Count - 1);
                 RefreshHint();
             }
@@ -63,13 +80,12 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
         p.Settings("editing", "Editing", _ => EditingSettings(), 10);
         p.On(EditorEvent.DocumentChanged, UpdateHistory);
         p.On(EditorEvent.DocumentReplaced, UpdateHistory);
-        p.On(EditorEvent.ToolChanged, e => UpdateTool(e.Mode));
-        p.On(EditorEvent.OverviewChanged, _ =>
+        p.On(EditorEvent.ToolChanged, e =>
         {
-            selecting = false;
-            RefreshHint();
+            extension = null;
+            UpdateTool(e.Mode);
         });
-        p.On(EditorEvent.PointerCaptureLost, _ => selecting = false);
+        p.On(EditorEvent.OverviewChanged, _ => StopPreview());
         p.On(EditorEvent.Ready, _ => B.RemoveLast.PropertyChanged += ShortcutChanged);
         p.On(EditorEvent.Closed, _ => B.RemoveLast.PropertyChanged -= ShortcutChanged);
         p.Gesture("Insert a vertex", "Double-click edge");
@@ -98,6 +114,11 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
             return;
         if (editor.Draft.Count > 0)
         {
+            if (extension != null && editor.Draft.Count == 1)
+            {
+                editor.SetMode(Tool.Select);
+                return;
+            }
             editor.Draft.RemoveAt(editor.Draft.Count - 1);
             RefreshHint();
             return;
@@ -107,17 +128,39 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
         editor.Select(null);
     }
 
-    /// <summary>Deletes the selected feature unless a way or relation still uses it.</summary>
-    void Remove()
+    void Place(KeyModifiers mods, int clicks)
     {
-        if (editor.Selected is not { } key || editor.Doc.Find(key) is not { } f)
-            return;
-        if (editor.Doc.Users(key).Any())
+        if (editor.Mode == Tool.Point)
         {
-            _ = editor.Alert("Cannot delete feature", "A way or relation still uses this feature.");
+            var node = editor.Doc.Node(editor.Camera.World(editor.Mouse));
+            editor.SetMode(Tool.Select);
+            editor.Commit([node], node.Key);
             return;
         }
-        editor.Commit([], null, f);
+        if (clicks >= 2 && editor.Draft.Count > 0)
+        {
+            Finish();
+            return;
+        }
+        if (
+            extension == null
+            && editor.Draft.Count >= 3
+            && (editor.Mouse - editor.Camera.Screen(editor.Draft[0].Position)).ToVector().Length < 10
+        )
+        {
+            Finish(true);
+            return;
+        }
+        var hit = SnapAt(editor.Mouse, mods);
+        var n = hit?.Data ?? editor.Doc.Node(editor.Camera.World(editor.Mouse));
+        if (editor.Draft.LastOrDefault()?.Key == n.Key && editor.Draft.Count >= 2)
+        {
+            Finish();
+            return;
+        }
+        if (editor.Draft.LastOrDefault()?.Key != n.Key)
+            editor.Draft.Add(n);
+        RefreshHint();
     }
 
     /// <summary>Routes a map gesture to selection, node dragging or drawing in editing mode.</summary>
@@ -127,17 +170,59 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
             return;
         if (args is PointerReleasedEventArgs release)
         {
-            EndEdit(release);
+            if (release.InitialPressMouseButton == MouseButton.Right)
+            {
+                if (
+                    !editor.HasDragged
+                    && editor.Mode == Tool.Select
+                    && transform == null
+                    && editor.ApplyPendingEdits()
+                )
+                {
+                    var target = editor.Doc.Index.Pick(
+                        editor.Camera.World(editor.PressPosition),
+                        UiMetrics.PickRadius / editor.Camera.Scale,
+                        waysOnly: release.KeyModifiers.HasFlag(B.PickWay)
+                    );
+                    if (target != null)
+                    {
+                        var key = target.Data.Key;
+                        if (!editor.Selection.Contains(key))
+                            editor.Select(key);
+                        editor.OpenFeatureMenu();
+                    }
+                }
+                return;
+            }
+            if (release.InitialPressMouseButton == MouseButton.Left)
+                EndEdit(release);
             return;
         }
         if (args is PointerEventArgs move && move.RoutedEvent == InputElement.PointerMovedEvent)
         {
+            var buttons = move.GetCurrentPoint(editor.Surface).Properties;
+            if (buttons.IsRightButtonPressed || buttons.IsMiddleButtonPressed)
+                return;
+            if (transform != null)
+            {
+                ShowPreview();
+                return;
+            }
+            if (boxing)
+            {
+                if (!editor.HasDragged)
+                    return;
+                preview.Box = new Rect(editor.PressPosition, editor.Mouse).Normalize();
+                preview.InvalidateVisual();
+                return;
+            }
             HoverOrDrag(move, editor.Mouse - editor.PressPosition);
             return;
         }
         if (
             args is not PointerPressedEventArgs e
-            || !e.GetCurrentPoint(editor.Surface).Properties.IsLeftButtonPressed
+            || e.GetCurrentPoint(editor.Surface).Properties.PointerUpdateKind
+                != PointerUpdateKind.LeftButtonPressed
         )
             return;
         e.Handled = true;
@@ -145,31 +230,12 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
             return;
         if (editor.Mode != Tool.Select)
         {
-            if (editor.Mode == Tool.Point)
-            {
-                var node = editor.Doc.Node(editor.Camera.World(editor.Mouse));
-                editor.SetMode(Tool.Select);
-                editor.Commit([node], node.Key);
-                return;
-            }
-            if (e.ClickCount >= 2 && editor.Draft.Count > 0)
-            {
-                Finish();
-                return;
-            }
-            if (
-                editor.Draft.Count >= 3
-                && (editor.Mouse - editor.Camera.Screen(editor.Draft[0].Position)).ToVector().Length < 10
-            )
-            {
-                Finish(true);
-                return;
-            }
-            var hit = SnapAt(editor.Mouse, e.KeyModifiers);
-            var n = hit?.Data ?? editor.Doc.Node(editor.Camera.World(editor.Mouse));
-            if (editor.Draft.LastOrDefault()?.Key != n.Key)
-                editor.Draft.Add(n);
-            RefreshHint();
+            Place(e.KeyModifiers, e.ClickCount);
+            return;
+        }
+        if (transform != null)
+        {
+            AcceptTransform();
             return;
         }
         var shape = editor.Doc.Index.Pick(
@@ -177,7 +243,8 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
             UiMetrics.PickRadius / editor.Camera.Scale,
             waysOnly: e.KeyModifiers.HasFlag(B.PickWay)
         );
-        if (shape?.Data.Key.Type == Kind.Node)
+        extendSelection = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        if (!extendSelection && shape?.Data.Key.Type == Kind.Node)
         {
             editor.Drag = shape.Data;
             editor.DragAt = editor.Drag.Position;
@@ -185,16 +252,34 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
         }
         else
         {
-            if (shape != null && e.ClickCount == 2)
+            if (!extendSelection && shape != null && e.ClickCount == 2)
             {
                 Insert(shape, editor.Camera.World(editor.Mouse));
                 return;
             }
-            // Leave the press available to a navigation plugin. A click still selects the way.
-            e.Handled = false;
-            selecting = true;
+            if (!extendSelection && OnSelection(shape))
+            {
+                draggingSelection = true;
+                anchor = World;
+                transform = B.Move;
+            }
+            else
+                boxing = true;
         }
         e.Pointer.Capture(editor.Surface);
+    }
+
+    bool OnSelection(Shape? hit)
+    {
+        if (hit != null)
+            return editor.Selection.Contains(hit.Data.Key);
+        var point = World;
+        return editor.Selection.Any(key =>
+            editor.Doc.Index.Shapes.TryGetValue(key, out var shape)
+            && shape.Data.Area
+            && shape.Box.Contains(point)
+            && FeatureEdit.Inside(point, shape.Points)
+        );
     }
 
     /// <summary>Finds a nearby node to reuse while drawing.</summary>
@@ -202,7 +287,7 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
     /// <param name="mods">Held keys that may temporarily disable snapping.</param>
     /// <returns>The target node shape, or null when snapping is off or no node is close enough.</returns>
     Shape? SnapAt(Point p, KeyModifiers mods) =>
-        !snap || mods.HasFlag(B.BypassSnap)
+        !snap || (mods & (B.BypassSnap | KeyModifiers.Shift)) != 0
             ? null
             : editor.Doc.Index.Pick(
                 editor.Camera.World(p),
@@ -213,12 +298,6 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
     /// <summary>Previews a dragged node or highlights the feature under the pointer.</summary>
     void HoverOrDrag(PointerEventArgs e, Point delta)
     {
-        if (
-            selecting
-            || e.GetCurrentPoint(editor.Surface).Properties.IsRightButtonPressed
-            || e.GetCurrentPoint(editor.Surface).Properties.IsMiddleButtonPressed
-        )
-            return;
         if (editor.Drag != null)
         {
             if (editor.HasDragged)
@@ -243,24 +322,48 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
     /// <summary>Saves a dragged node’s new position or selects the feature under a stationary click.</summary>
     void EndEdit(PointerReleasedEventArgs e)
     {
-        var click = selecting && !editor.HasDragged;
-        selecting = false;
+        if (boxing || draggingSelection)
+        {
+            if (draggingSelection)
+            {
+                if (editor.HasDragged)
+                {
+                    AcceptTransform();
+                    return;
+                }
+                StopPreview();
+            }
+            boxing = false;
+            preview.Box = null;
+            preview.InvalidateVisual();
+            if (editor.HasDragged)
+                SelectGroup();
+            else
+            {
+                var hit = editor
+                    .Doc.Index.Pick(
+                        editor.Camera.World(editor.PressPosition),
+                        UiMetrics.PickRadius / editor.Camera.Scale,
+                        waysOnly: e.KeyModifiers.HasFlag(B.PickWay)
+                    )
+                    ?.Data.Key;
+                if (!extendSelection)
+                    editor.Select(hit);
+                else if (hit is { } key)
+                    editor.SelectMany(
+                        editor.Selection.Contains(key)
+                            ? editor.Selection.Where(id => id != key)
+                            : editor.Selection.Append(key)
+                    );
+            }
+            return;
+        }
         if (editor.Drag is { } n)
         {
             editor.Drag = null;
             if (editor.HasDragged)
                 editor.Commit([n with { Position = editor.DragAt }], n.Key);
         }
-        else if (click)
-            editor.Select(
-                editor
-                    .Doc.Index.Pick(
-                        editor.Camera.World(editor.PressPosition),
-                        UiMetrics.PickRadius / editor.Camera.Scale,
-                        waysOnly: e.KeyModifiers.HasFlag(B.PickWay)
-                    )
-                    ?.Data.Key
-            );
     }
 
     /// <summary>Adds a node to the nearest segment of a way. Selects the way if no segment is close enough.</summary>
@@ -311,7 +414,15 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
         }
         if ((close || area) && ids[^1] != ids[0])
             ids.Add(ids[0]);
-        var way = editor.Doc.Way(ids.ToArray(), area);
+        var way =
+            extension == null
+                ? editor.Doc.Way(ids.ToArray(), area)
+                : extension with
+                {
+                    Nodes = prepend
+                        ? [.. ids.AsEnumerable().Reverse().SkipLast(1), .. extension.Nodes]
+                        : [.. extension.Nodes, .. ids.Skip(1)],
+                };
         var additions = editor
             .Draft.Where(n => !editor.Doc.Items.ContainsKey(n.Key))
             .DistinctBy(n => n.Key)
@@ -323,7 +434,6 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
 
     void UpdateTool(Tool mode)
     {
-        selecting = false;
         for (int i = 0; i < modes.Length; i++)
         {
             if (modes[i] == null)
@@ -341,7 +451,13 @@ internal sealed class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
     {
         if (hintBox == null)
             return;
-        hintBox.IsVisible = !editor.Camera.Overview && editor.Mode != Tool.Select;
+        hintBox.IsVisible = !editor.Camera.Overview && (editor.Mode != Tool.Select || transform != null);
+        if (transform != null)
+        {
+            finish.IsVisible = finish.IsEnabled = true;
+            hint.Text = transform.Name + " · Click to apply";
+            return;
+        }
         finish.IsVisible = editor.Mode is Tool.Way or Tool.Area;
         finish.IsEnabled = editor.Draft.Count >= (editor.Mode == Tool.Area ? 3 : 2);
         hint.Text =

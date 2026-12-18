@@ -240,7 +240,7 @@ partial class Editor
                 if (
                     !await result
                     || !KeybindStore.Load(Required<ShortcutsPlugin>().keybindPath)
-                    || Keybinds.Point.Keys != (reset ? "N" : "J")
+                    || Keybinds.Point.Keys != (reset ? "1 / N" : "J / N")
                 )
                     throw new Exception("Shortcut persistence failed");
                 if (
@@ -633,29 +633,26 @@ partial class Editor
                 IconAssets.Geometry(resource[iconPrefix.Length..^4]);
         }
         var pointer = new Pointer(55, PointerType.Mouse, true);
-        var pressed = new PointerPointProperties(
-            RawInputModifiers.LeftMouseButton,
-            PointerUpdateKind.LeftButtonPressed
-        );
-        var released = new PointerPointProperties(
-            RawInputModifiers.None,
-            PointerUpdateKind.LeftButtonReleased
-        );
         Point Root(Point p) => overlay.TranslatePoint(p, this)!.Value;
-        void Click(Point p, int clicks = 1, Point? drag = null)
+        void Click(
+            Point p,
+            int clicks = 1,
+            Point? drag = null,
+            KeyModifiers mods = KeyModifiers.None,
+            bool right = false
+        )
         {
+            var pressed = new PointerPointProperties(
+                right ? RawInputModifiers.RightMouseButton : RawInputModifiers.LeftMouseButton,
+                right ? PointerUpdateKind.RightButtonPressed : PointerUpdateKind.LeftButtonPressed
+            );
+            var released = new PointerPointProperties(
+                RawInputModifiers.None,
+                right ? PointerUpdateKind.RightButtonReleased : PointerUpdateKind.LeftButtonReleased
+            );
             Press(
                 overlay,
-                new PointerPressedEventArgs(
-                    overlay,
-                    pointer,
-                    this,
-                    Root(p),
-                    1,
-                    pressed,
-                    KeyModifiers.Shift,
-                    clicks
-                )
+                new PointerPressedEventArgs(overlay, pointer, this, Root(p), 1, pressed, mods, clicks)
             );
             if (drag != null)
                 Move(
@@ -668,7 +665,7 @@ partial class Editor
                         Root(drag.Value),
                         2,
                         pressed,
-                        KeyModifiers.Shift
+                        mods
                     )
                 );
             Release(
@@ -680,8 +677,8 @@ partial class Editor
                     Root(drag ?? p),
                     3,
                     released,
-                    KeyModifiers.Shift,
-                    MouseButton.Left
+                    mods,
+                    right ? MouseButton.Right : MouseButton.Left
                 )
             );
         }
@@ -691,7 +688,9 @@ partial class Editor
                 throw new InvalidOperationException(reason);
         }
         Replace(new Document(), "UI checks", false);
-        SetMode(Tool.Point);
+        void PressMapKey(Avalonia.Input.Key key) =>
+            Keys(overlay, new KeyEventArgs { Key = key, Source = overlay });
+        PressMapKey(Avalonia.Input.Key.D1);
         UpdateLayout();
         var canvas = Map.Bounds;
         Click(new(210, 210));
@@ -738,7 +737,7 @@ partial class Editor
             (Cam.Screen(Doc.Items.Values.Single().Position) - new Point(290, 280)).ToVector().Length < 0.01,
             "Drag node"
         );
-        SetMode(Tool.Area);
+        PressMapKey(Avalonia.Input.Key.D3);
         Click(new(200, 400));
         Click(new(400, 400));
         Click(new(300, 500));
@@ -766,7 +765,7 @@ partial class Editor
         Test(Selected == null && !sidebar.IsVisible && !splitter.IsVisible, "Deselect inside area");
         Click(new(300, 400));
         Test(Selected?.Type == Kind.Way && sidebar.IsVisible, "Inspect area edge");
-        SetMode(Tool.Way);
+        PressMapKey(Avalonia.Input.Key.D2);
         Click(new(200, 350));
         Click(new(400, 350));
         Run(Keybinds.Finish.Id);
@@ -776,6 +775,130 @@ partial class Editor
         Test(Doc.Items.Values.Any(f => f.Nodes.Length == 2), "Undo insertion");
         Run(Keybinds.Redo.Id);
         Test(Doc.Items.Values.Any(f => f.Nodes.Length == 3), "Redo insertion");
+        Click(new(300, 350), right: true);
+        Test(featureMenu?.IsOpen == true, "Right-click opens vertex menu");
+        var splitItem = featureMenu!
+            .Items.OfType<MenuItem>()
+            .Single(item => Equals(item.Tag, Keybinds.Split.Id));
+        Test(
+            ((Grid)splitItem.Header!).Children.OfType<TextBlock>().Last().Text == "X",
+            "Show current shortcut"
+        );
+        Test(
+            !featureMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Tag, Keybinds.Combine.Id)),
+            "Hide invalid combine"
+        );
+        featureMenu.Close();
+        PressMapKey(Avalonia.Input.Key.X);
+        Test(Selection.Count == 2, "Split at selected vertex");
+        Click(new(250, 350));
+        Click(new(350, 350), mods: KeyModifiers.Shift);
+        Test(Selection.Count == 2, "Shift-select both lines");
+        PressMapKey(Avalonia.Input.Key.Apps);
+        var combine = featureMenu!
+            .Items.OfType<MenuItem>()
+            .Single(item => Equals(item.Tag, Keybinds.Combine.Id));
+        combine.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Program.Log("Feature menu, shortcut labels and combined selection passed.");
+        Test(Selection.Count == 1 && Doc.Items[Selection[0]].Nodes.Length == 3, "Combine lines");
+        PressMapKey(Avalonia.Input.Key.A);
+        Click(new(450, 350));
+        PressMapKey(Avalonia.Input.Key.Enter);
+        Test(Doc.Items[Selection[0]].Nodes.Length == 4, "Continue a line");
+        PressMapKey(Avalonia.Input.Key.D3);
+        Click(new(450, 400));
+        Click(new(550, 405));
+        Click(new(550, 500));
+        Click(new(450, 500));
+        PressMapKey(Avalonia.Input.Key.Enter);
+        var beforeSquare = Doc.State;
+        PressMapKey(Avalonia.Input.Key.Q);
+        Test(Doc.State != beforeSquare && Doc.Items[Selection[0]].Closed, "Square a building");
+        var squaredState = Doc.State;
+        var squaredSelection = Selection;
+        PressMapKey(Avalonia.Input.Key.Q);
+        Test(Doc.State == squaredState && Selection == squaredSelection, "Repeated square is a no-op");
+        Select(Key.N(Doc.Items[Selection[0]].Nodes[0]));
+        var cornerSelection = Selection;
+        PressMapKey(Avalonia.Input.Key.Q);
+        Test(Doc.State == squaredState && Selection == cornerSelection, "Square ignores a selected corner");
+        Test(
+            !plugins.FeatureMenu(this).Any(entry => entry.Id == Keybinds.Square.Id),
+            "Hide Square for a node"
+        );
+        Program.Log("Drawing keys, split, Shift-selection, combine, continue and square passed.");
+        var cameraBeforeBox = Cam.Center;
+        void CheckSelectionDrag(Point start)
+        {
+            var selected = Selection.ToArray();
+            var original = selected
+                .SelectMany(key => Doc.Items[key].Nodes)
+                .Distinct()
+                .ToDictionary(id => id, id => Doc.Items[Key.N(id)].Position);
+            var delta = new Point(30, 15);
+            var undoCount = Doc.Undo.Count;
+            Click(start, drag: start + delta);
+            Test(
+                Cam.Center == cameraBeforeBox
+                    && Selection.SequenceEqual(selected)
+                    && Doc.Undo.Count == undoCount + 1
+                    && original.All(pair =>
+                        (Cam.Screen(Doc.Items[Key.N(pair.Key)].Position) - Cam.Screen(pair.Value) - delta)
+                            .ToVector()
+                            .Length < 0.01
+                    ),
+                "Drag all selected vertices together in one edit"
+            );
+            Run(Keybinds.Undo.Id);
+            Test(
+                Doc.State == squaredState
+                    && original.All(pair => Doc.Items[Key.N(pair.Key)].Position == pair.Value),
+                "Undo selection drag"
+            );
+            SelectMany(selected);
+        }
+        Click(new(570, 520), drag: new(430, 380));
+        Test(
+            Selection.SequenceEqual(squaredSelection) && Cam.Center == cameraBeforeBox,
+            "Left drag replaces selection without panning"
+        );
+        CheckSelectionDrag(new(500, 450));
+        Click(new(180, 330), drag: new(470, 370), mods: KeyModifiers.Shift);
+        Test(Selection.Count == 2 && Selection.Contains(squaredSelection[0]), "Shift drag adds enclosed way");
+        CheckSelectionDrag(new(250, 350));
+        Click(new(250, 350));
+        CheckSelectionDrag(new(250, 350));
+        Program.Log("Dragging a selected line, area and group with undo passed.");
+        Click(new(430, 380), drag: new(570, 520));
+        var building = Doc.Items[squaredSelection[0]];
+        PressMapKey(Avalonia.Input.Key.Delete);
+        Test(
+            Doc.Find(building.Key) == null
+                && building.Nodes.All(id => !Doc.Index.Shapes.ContainsKey(Key.N(id))),
+            "Delete way and all its vertices"
+        );
+        Run(Keybinds.Undo.Id);
+        Test(building.Nodes.All(id => Doc.Index.Shapes.ContainsKey(Key.N(id))), "Undo restores vertices");
+        foreach (var tool in Enum.GetValues<Tool>())
+        {
+            SetMode(tool);
+            if (tool is Tool.Way or Tool.Area)
+                Click(new(100, 100));
+            var draft = Draft.ToArray();
+            Click(new(300, 350), drag: new(340, 380), right: true);
+            Test(
+                Cam.Center != cameraBeforeBox
+                    && Mode == tool
+                    && Draft.SequenceEqual(draft)
+                    && Doc.State == squaredState
+                    && featureMenu == null,
+                $"Pan in {tool}"
+            );
+            Cam.Center = cameraBeforeBox;
+            View();
+        }
+        SetMode(Tool.Select);
+        Program.Log("Box selection, vertex deletion and right drag in every tool passed.");
         int count = Doc.Changes;
         Run(Keybinds.World.Id);
         Test(Cam.Overview, "Switch to world");
@@ -795,7 +918,7 @@ partial class Editor
         Program.Log("Zoom 15.5 vectors, 15.4 tiles and zoom back to editing passed.");
         Run(Keybinds.World.Id);
         var target = Cam.World(new(480, 360));
-        Click(new(480, 360), 2);
+        Click(new(480, 360), 2, mods: KeyModifiers.Shift);
         Test(
             !Cam.Overview && (Cam.Center - target).ToVector().Length < 0.001 && Doc.Changes == count,
             "Jump to edit from overview"

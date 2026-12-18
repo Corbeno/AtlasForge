@@ -80,7 +80,7 @@ public class KeybindTests
         {
             File.WriteAllText(path, data);
             Assert.False(KeybindStore.Load(path));
-            Assert.Equal("N", Keybinds.Point.Keys);
+            Assert.Equal("1 / N", Keybinds.Point.Keys);
         }
         finally
         {
@@ -95,7 +95,7 @@ public class KeybindTests
         try
         {
             Assert.NotNull(KeybindStore.Save(Path.Combine(path, "invalid"), Keybinds.Point, [new(K.F2)]));
-            Assert.Equal("N", Keybinds.Point.Keys);
+            Assert.Equal("1 / N", Keybinds.Point.Keys);
         }
         finally
         {

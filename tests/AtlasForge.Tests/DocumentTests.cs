@@ -8,6 +8,19 @@ public class DocumentTests
     readonly Feature way = new(new(Kind.Way, 3), 1, default, [1, 2], new() { ["highway"] = "path" });
 
     [Fact]
+    public void BoxSelectionRequiresTheEntireWayAndTracksMovedVertices()
+    {
+        doc.Merge([a, b, way, doc.Node(new(1000, 1000))]);
+        var box = new Avalonia.Rect(119, 79, 5, 5);
+        Assert.Equal(3, doc.Index.Enclosed(box).Count());
+        doc.Commit([b with { Position = new(126, 80) }]);
+        Assert.Equal(a, Assert.Single(doc.Index.Enclosed(box)));
+        doc.History(false);
+        Assert.Contains(way, doc.Index.Enclosed(box));
+        Assert.Equal(4, doc.Index.Enclosed(new(0, 0, 2000, 2000)).Count());
+    }
+
+    [Fact]
     public void WayArrivingBeforeItsLastNodeIsIndexedWhenComplete()
     {
         doc.Merge([a, way]);

@@ -126,6 +126,25 @@ public class SpatialIndex
         Dirty.Add(s.Bucket);
     }
 
+    /// <summary>Find features entirely inside a selection rectangle in world coordinates.</summary>
+    public IEnumerable<Feature> Enclosed(Rect bounds)
+    {
+        // A contained shape always has its center in the rectangle. Query center
+        // buckets once each, falling back to the loaded shapes for very wide views.
+        if ((bounds.Width / Cell.Span + 1) * (bounds.Height / Cell.Span + 1) > Buckets.Count)
+        {
+            foreach (var shape in Shapes.Values)
+                if (bounds.Contains(shape.Box))
+                    yield return shape.Data;
+            yield break;
+        }
+        foreach (var cell in Cell.Over(bounds))
+            if (Buckets.TryGetValue(cell, out var group))
+                foreach (var shape in group.Values)
+                    if (bounds.Contains(shape.Box))
+                        yield return shape.Data;
+    }
+
     public Shape? Pick(Point p, double radius, bool nodesOnly = false, bool waysOnly = false)
     {
         radius = Math.Min(radius, 10);

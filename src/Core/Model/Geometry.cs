@@ -1,0 +1,177 @@
+using Avalonia;
+
+namespace AtlasForge.Core;
+
+public static class Geometry
+{
+    public static Point Rotate(Point p, double radians)
+    {
+        var (sin, cos) = Math.SinCos(radians);
+        return new(p.X * cos - p.Y * sin, p.Y * cos + p.X * sin);
+    }
+
+    public static double Angle(Point p) => Math.Atan2(p.Y, p.X);
+
+    public static double Length(Point p) => p.ToVector().Length;
+
+    // Test each turn locally so roundoff at Mercator coordinates cannot
+    // trigger another adjustment after rotating the squared way back.
+    static bool Aligned(Point[] points, bool closed)
+    {
+        const double tolerance = 1e-7;
+        for (int i = closed ? 0 : 1; i < points.Length - (closed ? 0 : 1); i++)
+        {
+            var a = points[i] - points[(i + points.Length - 1) % points.Length];
+            var b = points[(i + 1) % points.Length] - points[i];
+            var limit = tolerance * Math.Max(Length(a), Length(b));
+            var dot = a.X * b.X + a.Y * b.Y;
+            if (Math.Abs(dot) <= limit || (dot > 0 && Math.Abs(a.X * b.Y - a.Y * b.X) <= limit))
+                continue;
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Square a whole way, returning its original points if the fit is unsafe. Omit the duplicate closing node.</summary>
+    public static Point[] Square(Point[] points, bool closed)
+    {
+        var count = points.Length;
+        if (count < (closed ? 4 : 3) || Aligned(points, closed))
+            return points;
+
+        // Multiplying angles by four makes perpendicular directions equivalent.
+        var edges = closed ? count : count - 1;
+        Point sum = default;
+        for (int i = 0; i < edges; i++)
+        {
+            var edge = points[(i + 1) % count] - points[i];
+            sum += Rotate(new(Length(edge), 0), 4 * Angle(edge));
+        }
+        if (Length(sum) < 1e-10)
+            return points;
+        var angle = Angle(sum) / 4;
+        var origin = points[0];
+        var local = points.Select(p => Rotate(p - origin, -angle)).ToArray();
+
+        // Every edge must fit the same axes. Leaving a diagonal unconstrained
+        // would change the fitted angle again on the next invocation.
+        var horizontal = new bool[edges];
+        for (int i = 0; i < edges; i++)
+        {
+            var d = local[(i + 1) % count] - local[i];
+            var x = Math.Abs(d.X);
+            var y = Math.Abs(d.Y);
+            if (Math.Min(x, y) > Math.Tan(Math.PI / 12) * Math.Max(x, y) || Length(d) < 1e-7)
+                return points;
+            horizontal[i] = x > y;
+        }
+        if (horizontal.All(h => h == horizontal[0]))
+            return points;
+
+        // Give each uninterrupted run one coordinate, including runs
+        // crossing the ring's starting vertex.
+        double[] Align(bool x)
+        {
+            var values = local.Select(p => x ? p.X : p.Y).ToArray();
+            bool Match(int i) => i < edges && horizontal[i] != x;
+            var start = 0;
+            while (Match(start))
+                start++;
+            for (int i = start + 1; i <= start + count; )
+            {
+                int first = i;
+                double total = 0;
+                do
+                {
+                    total += values[i % count];
+                    i++;
+                } while (Match((i - 1) % count));
+                for (int j = first; j < i; j++)
+                    values[j % count] = total / (i - first);
+            }
+            return values;
+        }
+        var xs = Align(true);
+        var ys = Align(false);
+        var fit = xs.Select((x, i) => new Point(x, ys[i])).ToArray();
+        var boxes = new Rect[edges];
+        double before = 0;
+        double after = 0;
+        for (int i = 0; i < edges; i++)
+        {
+            int next = (i + 1) % count;
+            var budget = Length(local[next] - local[i]) * 0.25;
+            if (Length(fit[i] - local[i]) > budget || Length(fit[next] - local[next]) > budget)
+                return points;
+
+            // Consecutive parallel edges may continue straight, never double back.
+            if (closed || i > 0)
+            {
+                var incoming = fit[i] - fit[(i + count - 1) % count];
+                var outgoing = fit[next] - fit[i];
+                if (incoming.X * outgoing.X + incoming.Y * outgoing.Y < 0)
+                    return points;
+            }
+            before += local[i].X * local[next].Y - local[i].Y * local[next].X;
+            after += fit[i].X * fit[next].Y - fit[i].Y * fit[next].X;
+            boxes[i] = new Rect(fit[i], fit[next]).Normalize().Inflate(1e-7);
+        }
+        if (closed && (Math.Abs(before) < 1e-14 || Math.Abs(after - before) > Math.Abs(before) * 0.1))
+            return points;
+
+        // In this frame every segment is axis-aligned. Overlapping bounds
+        // therefore detect crossings, touches and coincident segments.
+        var order = Enumerable.Range(0, edges).OrderBy(i => boxes[i].Left).ToArray();
+        for (int i = 0; i < edges; i++)
+        for (int j = i + 1; j < edges; j++)
+        {
+            var a = order[i];
+            var b = order[j];
+            if (boxes[b].Left > boxes[a].Right)
+                break;
+            var gap = Math.Abs(a - b);
+            if (gap != 1 && !(closed && gap == edges - 1) && boxes[a].Intersects(boxes[b]))
+                return points;
+        }
+        var result = fit.Select(p => origin + Rotate(p, angle)).ToArray();
+        // Match the editor's movement threshold before checking the final coordinates.
+        for (int i = 0; i < count; i++)
+            if (Length(result[i] - points[i]) <= 1e-8)
+                result[i] = points[i];
+        return Aligned(result, closed) ? result : points;
+    }
+
+    public static Point[] Straighten(Point[] points)
+    {
+        var a = points[0];
+        var d = points[^1] - a;
+        var length = Length(d);
+        if (points.Length < 3 || length < 1e-9)
+            throw new InvalidOperationException("Select an open line or at least three distinct points.");
+        var unit = d / length;
+        var result = points.ToArray();
+        double previous = 0;
+        for (int i = 1; i < points.Length - 1; i++)
+        {
+            var p = points[i] - a;
+            var distance = p.X * unit.X + p.Y * unit.Y;
+            if (distance <= previous || distance >= length)
+                throw new InvalidOperationException("Straightening would fold or collapse this line.");
+            result[i] = a + unit * distance;
+            previous = distance;
+        }
+        return result;
+    }
+
+    public static Point[] Reflect(Point[] points, bool longer)
+    {
+        var center = Shape.Extent(points).Center;
+        var local = points.Select(p => p - center).ToArray();
+        var axis = 0.5 * Math.Atan2(local.Sum(p => 2 * p.X * p.Y), local.Sum(p => p.X * p.X - p.Y * p.Y));
+        if (!longer)
+            axis += Math.PI / 2;
+        var aligned = local.Select(p => Rotate(p, -axis)).ToArray();
+        var y = Shape.Extent(aligned).Center.Y;
+        return aligned.Select(p => center + Rotate(new(p.X, 2 * y - p.Y), axis)).ToArray();
+    }
+}

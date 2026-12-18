@@ -60,11 +60,38 @@ AtlasForge calls `Configure` once for each editor window. Use the [PluginBuilder
 | `Command(id, run, shortcut)` | Name an action and optionally give it a shortcut. The `run` function receives the editor. |
 | `Command(shortcut, run)` | Use the shortcut’s ID as the command name. Useful for replacing a built-in action. |
 | `RemoveCommand(id)` | Remove an action and its shortcut. Remove its button separately. |
+| `FeatureMenu(command, label, available, order, group)` | Show a registered command on right-click. Only the command ID and label are required. |
+| `RemoveFeatureMenu(command)` | Hide the entry for a command ID. Its keyboard binding stays active. |
 | `On(when, run)` | Call a function each time an editor event occurs. |
 | `Gesture(action, gesture)` | Describe a mouse action for the Keybinds page. Use `Input` to implement it. |
 | `Input(run)` | Receive editor key presses and map pointer events. Set `args.Handled = true` only when you handle the event. |
 
 IDs are case-sensitive. The example uses `center.button` for the control and `center.go` for its action. You can give several buttons the same action. Use `editor.HasCommand(id)` to check for an action and `editor.Run(id)` to call it. A true result means the command was found. It may still be running.
+
+### Feature menu
+
+The Editing plugin selects the clicked node or way before calling `editor.OpenFeatureMenu()`. Right-clicking a member of a group preserves the group. Menu entries use the current command and its active map shortcuts, including any alternates. Missing commands are skipped. Entries with the same command ID replace earlier ones. Lower orders appear first, with 100 as the default. Supply a shared group name for a submenu.
+
+For example, add this to `Configure` to offer an action only for a single node.
+
+```csharp
+var center = new Shortcut(plugin.Id + ".center", "Map", "Center node",
+    ShortcutScope.Editing, [new Chord(Avalonia.Input.Key.F8)]);
+plugin.Command(center, editor =>
+{
+    if (editor.Selected is { Type: AtlasForge.Core.Kind.Node } key
+        && editor.Doc.Find(key) is { } node)
+    {
+        editor.Camera.Center = node.Position;
+        editor.View();
+    }
+});
+plugin.FeatureMenu(center.Id, "Center node",
+    e => e.Selection.Count == 1 && e.Selected?.Type == AtlasForge.Core.Kind.Node,
+    order: 70, group: "Select");
+```
+
+Availability callbacks run on every menu opening. Keep them quick and free of side effects. Check preconditions inside the command too, since keyboard activation bypasses the menu. The built-in editing commands use the field names in [Keybinds.cs](src/Desktop/UI/Keybinds.cs) as IDs. Use `editing.insert` for the pointer-based Insert vertex command.
 
 ### Where controls appear
 
@@ -121,7 +148,8 @@ Use the [Editor](src/Desktop/UI/Editor.cs) passed to your callback. It is an Ava
 | Member | Meaning |
 | --- | --- |
 | `Doc` | Current map data and edit history. Read it again after a document change. |
-| `Selected` | Selected feature key, or null. Call `Select(key)` to select one or `Select(null)` to clear it. |
+| `Selected` | Last selected feature key, or null. Call `Select(key)` to select one or `Select(null)` to clear it. |
+| `Selection` | All highlighted keys in selection order. Call `SelectMany(keys)` to replace them. The last key drives the inspector. |
 | `Mode` | Current tool. `SetMode` changes tools and clears the selection and unfinished drawing. |
 | `Draft` | Nodes in the unfinished drawing, in click order. Some may be new. |
 | `Hover` | Shape under the pointer or snap target, if any. |
@@ -147,6 +175,8 @@ Use the [Editor](src/Desktop/UI/Editor.cs) passed to your callback. It is an Ava
 | `SettingsContent` | Shared settings panel. Call `OpenSettings()` to show it. |
 
 Use `editor.Commit(items, focus, delete)` to make one undoable edit. Pass the new or changed features in `items`. Set `focus` to the key to select afterward, or null to clear selection. The optional `delete` argument removes one unreferenced feature.
+
+For multiple removals, call `editor.Doc.CommitBatch(updates, deletions)` with each affected feature once. Include the updated parents of any deleted node or way. AtlasForge rejects dangling references before modifying the document. Follow the batch with `editor.RefreshDocument()` and `editor.SelectMany(keys)` to refresh the map and selection.
 
 `editor.Replace(doc, name, download)` replaces the entire document without asking to save. Check `Unsaved` first. Use a short display name and set `download` to false for local files.
 

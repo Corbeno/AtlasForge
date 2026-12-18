@@ -261,7 +261,7 @@ public partial class Editor : Window
         overlay = new Overlay(
             Map,
             Tiles,
-            () => new(Doc, Selected, Hover, Drag, DragAt, Mouse, Draft, Mode == Tool.Area),
+            () => new(Doc, Selection, Hover, Drag, DragAt, Mouse, Draft, Mode == Tool.Area),
             Mint,
             Palette.Text,
             Deep

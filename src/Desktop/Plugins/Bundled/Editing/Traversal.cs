@@ -1,0 +1,143 @@
+using Avalonia;
+using B = AtlasForge.Keybinds;
+
+namespace AtlasForge;
+
+internal sealed partial class EditingPlugin
+{
+    Feature[] Parents(Key key) =>
+        editor.Doc.Users(key).Where(k => k.Type == Kind.Way).Select(k => editor.Doc.Items[k]).ToArray();
+
+    void NavigateSelection(Shortcut action, FeatureEdit edit)
+    {
+        var cam = editor.Camera;
+        if (action == B.ZoomSelection)
+        {
+            var bounds = Shape.Extent(edit.Nodes().Select(n => n.Position));
+            cam.Center = bounds.Center;
+            var scale = Math.Min(
+                cam.Size.Width / Math.Max(1, bounds.Width),
+                cam.Size.Height / Math.Max(1, bounds.Height)
+            );
+            cam.Zoom = Math.Clamp(
+                MapDefaults.ReferenceZoom + Math.Log2(scale * 0.75),
+                Camera.EditingZoom,
+                MapDefaults.MaxZoom
+            );
+            editor.View();
+            return;
+        }
+        if (editor.Selected is not { } key)
+            return;
+        if (key.Type == Kind.Way)
+        {
+            if (action == B.Child || action == B.FirstVertex || action == B.LastVertex)
+            {
+                parent = key;
+                var f = editor.Doc.Items[key];
+                editor.Select(Key.N(action == B.LastVertex ? f.Nodes[f.Closed ? ^2 : ^1] : f.Nodes[0]));
+            }
+            return;
+        }
+        var ways = Parents(key);
+        if (ways.Length == 0)
+            return;
+        var index = Math.Max(0, Array.FindIndex(ways, w => w.Key == parent));
+        if (action == B.CycleParent)
+            index = (index + 1) % ways.Length;
+        var way = ways[index];
+        parent = way.Key;
+        if (action == B.Parent)
+        {
+            editor.Select(parent);
+            return;
+        }
+        if (action == B.CycleParent)
+        {
+            editor.Hover = editor.Doc.Index.Shapes.GetValueOrDefault(way.Key);
+            editor.Surface.InvalidateVisual();
+            return;
+        }
+        var count = way.Nodes.Length - (way.Closed ? 1 : 0);
+        int i = Array.IndexOf(way.Nodes, key.Id);
+        i =
+            action == B.FirstVertex ? 0
+            : action == B.LastVertex ? count - 1
+            : i + (action == B.PreviousVertex ? -1 : 1);
+        i = way.Closed ? (i + count) % count : Math.Clamp(i, 0, count - 1);
+        var next = Key.N(way.Nodes[i]);
+        if (editor.Doc.Find(next) is not { } node)
+            return;
+        editor.Select(next);
+        if (!cam.View.Contains(node.Position))
+        {
+            cam.Center = node.Position;
+            editor.View();
+        }
+    }
+
+    void ContinueLine(bool preview = false)
+    {
+        var keys = editor.Selection;
+        var nodes = keys.Where(k => k.Type == Kind.Node).ToArray();
+        var ways = keys.Where(k => k.Type == Kind.Way).Select(k => editor.Doc.Items[k]).ToArray();
+        if (ways.Length == 0 && nodes.Length == 1)
+            ways = Parents(nodes[0]);
+        ways = ways.Where(w =>
+                !w.Closed
+                && w.Nodes.Length >= 2
+                && (nodes.Length == 0 || nodes[0].Id == w.Nodes[0] || nodes[0].Id == w.Nodes[^1])
+            )
+            .ToArray();
+        if (ways.Length != 1 || nodes.Length > 1)
+            throw new InvalidOperationException("Select one line and optionally the endpoint to extend.");
+        var way = ways[0];
+        var start = nodes.Length == 1 && nodes[0].Id == way.Nodes[0];
+        var endpoint = editor.Doc.Find(Key.N(start ? way.Nodes[0] : way.Nodes[^1]))
+            ?? throw new InvalidOperationException("Missing endpoint.");
+        if (preview)
+            return;
+        editor.SetMode(Tool.Way);
+        extension = way;
+        prepend = start;
+        editor.Draft.Add(endpoint);
+        RefreshHint();
+    }
+
+    void Follow()
+    {
+        var draft = editor.Draft;
+        if (draft.Count == 0)
+            return;
+        var last = draft[^1].Key;
+        var previous =
+            draft.Count >= 2 ? draft[^2].Key.Id
+            : extension == null ? (long?)null
+            : extension.Nodes[prepend ? 1 : ^2];
+        var candidates = new List<long>();
+        foreach (var way in Parents(last).Where(w => w.Key != extension?.Key))
+        {
+            var count = way.Nodes.Length - (way.Closed ? 1 : 0);
+            for (int i = 0; i < count; i++)
+            {
+                if (way.Nodes[i] != last.Id || (!way.Closed && (i == 0 || i == count - 1)))
+                    continue;
+                var left = way.Nodes[(i + count - 1) % count];
+                var right = way.Nodes[(i + 1) % count];
+                if (previous == left)
+                    candidates.Add(right);
+                if (previous == right)
+                    candidates.Add(left);
+            }
+        }
+        if (candidates.Count != 1 || editor.Doc.Find(Key.N(candidates[0])) is not { } next)
+            throw new InvalidOperationException("Snap to two consecutive vertices on a single way first.");
+        if (next.Key == draft[0].Key)
+            Finish(true);
+        else
+        {
+            draft.Add(next);
+            RefreshHint();
+        }
+    }
+}

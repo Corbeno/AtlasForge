@@ -79,6 +79,42 @@ public class PluginTests : IDisposable
         Assert.Equal(id == "imagery", registry.Has(UiSlot.Attribution));
     }
 
+    sealed class MenuPlugin : IAtlasPlugin
+    {
+        public bool Available;
+        public readonly Shortcut Binding = new(
+            "custom.run",
+            "Custom",
+            "Run",
+            ShortcutScope.Editing,
+            [new(Avalonia.Input.Key.F8)]
+        );
+
+        public void Configure(PluginBuilder p)
+        {
+            p.Command(Binding, _ => { });
+            p.FeatureMenu(Binding.Id, "Run command", _ => Available);
+            p.FeatureMenu("custom.missing", "Missing");
+            p.Command("custom.other", _ => { });
+            p.FeatureMenu("custom.other", "Other", order: 200);
+        }
+    }
+
+    [Fact]
+    public void FeatureMenuFiltersCommandsAndReadsLiveBindings()
+    {
+        var registry = new PluginRegistry();
+        var plugin = new MenuPlugin();
+        registry.Activate(new PluginEntry("menu", "Menu", () => plugin), temp.FullName);
+        Assert.Empty(Assert.Single(registry.FeatureMenu(null!)).Keys);
+        plugin.Available = true;
+        Assert.Equal("F8", registry.FeatureMenu(null!).First().Keys);
+        plugin.Binding.Set([new(Avalonia.Input.Key.F9)]);
+        var items = registry.FeatureMenu(null!).ToArray();
+        Assert.Equal(2, items.Length);
+        Assert.Equal("F9", items[0].Keys);
+    }
+
     sealed class CustomGraphics : IAtlasPlugin
     {
         public void Configure(PluginBuilder p)

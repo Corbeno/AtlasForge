@@ -149,6 +149,30 @@ public sealed class PluginBuilder
 
     internal readonly Dictionary<string, Contribution?> Controls = new();
     internal readonly Dictionary<string, EditorCommand?> Commands = new();
+    internal readonly Dictionary<string, FeatureAction?> FeatureActions = new();
+
+    /// <summary>Show a command in the map's feature menu. The menu reads its current shortcut on opening.</summary>
+    /// <param name="command">Registered command ID. Reuse an ID to replace its menu entry.</param>
+    /// <param name="label">Text shown beside the shortcut.</param>
+    /// <param name="available">Return true for supported selections. Do not change the document here.</param>
+    /// <param name="order">Lower numbers appear first.</param>
+    /// <param name="group">Optional submenu title. Leave empty for the main menu.</param>
+    public void FeatureMenu(
+        string command,
+        string label,
+        Func<Editor, bool>? available = null,
+        int order = 100,
+        string group = ""
+    )
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(command);
+        ArgumentException.ThrowIfNullOrWhiteSpace(label);
+        FeatureActions[command] = new(label, available, order, group);
+    }
+
+    /// <summary>Hide a command from the feature menu without removing its shortcut.</summary>
+    public void RemoveFeatureMenu(string command) => FeatureActions[command] = null;
+
     internal readonly List<(EditorEvent Event, Action<Editor> Run)> Events = new();
     internal readonly List<(string Action, string Gesture)> Gestures = new();
 
@@ -212,6 +236,8 @@ public sealed class PluginBuilder
     /// <param name="run">Check the event type before using it. Set Handled to true to stop further plugin input handlers.</param>
     public void Input(Action<Editor, RoutedEventArgs> run) => Inputs.Add(run);
 }
+
+internal record FeatureAction(string Label, Func<Editor, bool>? Available, int Order, string Group);
 
 internal record Contribution(
     UiSlot Slot,

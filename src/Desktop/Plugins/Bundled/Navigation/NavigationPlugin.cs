@@ -22,6 +22,16 @@ internal sealed class NavigationPlugin : IAtlasPlugin
         p.Command(B.World, _ => WorldMap());
         p.Command(B.ZoomIn, _ => Zoom(1));
         p.Command(B.ZoomOut, _ => Zoom(-1));
+        p.Command(B.PanLeft, _ => Pan(-1, 0, false));
+        p.Command(B.PanLeftMore, _ => Pan(-1, 0, true));
+        p.Command(B.PanRight, _ => Pan(1, 0, false));
+        p.Command(B.PanRightMore, _ => Pan(1, 0, true));
+        p.Command(B.PanUp, _ => Pan(0, -1, false));
+        p.Command(B.PanUpMore, _ => Pan(0, -1, true));
+        p.Command(B.PanDown, _ => Pan(0, 1, false));
+        p.Command(B.PanDownMore, _ => Pan(0, 1, true));
+        p.Command(B.ZoomInMore, _ => Zoom(2));
+        p.Command(B.ZoomOutMore, _ => Zoom(-2));
         p.Add("navigation", UiSlot.Map, _ => Navigation());
         p.On(EditorEvent.PointerCaptureLost, _ => panning = false);
         p.On(EditorEvent.ToolChanged, _ => panning = false);
@@ -31,6 +41,15 @@ internal sealed class NavigationPlugin : IAtlasPlugin
         p.Gesture("Zoom in overview", "Double-click");
         p.Gesture("Edit at pointer in overview", $"{B.JumpToEdit} + double-click");
         p.Input((_, args) => Navigate(args));
+    }
+
+    void Pan(int x, int y, bool more)
+    {
+        var cam = editor.Camera;
+        var distance = more ? 0.5 : 0.1;
+        cam.Center += new Point(x * cam.Size.Width, y * cam.Size.Height) * (distance / cam.Scale);
+        editor.Hover = null;
+        editor.View();
     }
 
     /// <summary>Builds the zoom and world buttons beside the map.</summary>

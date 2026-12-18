@@ -100,28 +100,51 @@ Following [iD's map loader](https://github.com/openstreetmap/iD/blob/develop/mod
 
 | Action | Shortcut or gesture |
 | --- | --- |
-| Pan | Drag the map. Right or middle drag works in every tool |
+| Pan | Right or middle drag in every tool, or use the arrow keys. Alt+arrows pans farther. Left drag also pans in the world overview |
+| Zoom at center | = or −, or keypad + or −. Hold Alt for two levels |
 | Zoom around the pointer | Wheel |
 | World overview | G or globe |
 | Zoom in on the overview | Double-click |
 | Edit a location from the overview | Shift + double-click |
-| Select or move a node | S, then click or drag. Alt-click picks a way through a node |
+| Select or move a node | 0, then click or drag. Alt-click picks a way through a node |
+| Select multiple features | In Select mode, left-drag from empty space or an unselected edge. Shift-drag adds enclosed features. Shift-click toggles a feature |
+| Move a selected way or group | Drag a selected edge or the interior of a selected area. Dragging a node moves just that vertex. Shared vertices stay connected |
+| Feature actions | Right-click a node or edge, or press the Menu key or Shift+F10 |
+| Zoom to selection | Z |
+| Step through vertices | [ and ] or Home and End. Shift+[ and Shift+] or Page Up and Page Down jump to the ends |
+| Select parent way or child node | Ctrl+Up or Ctrl+Down. Backslash or Pause cycles through parent ways |
 | Show vertex handles | Select a way or zoom to 17.75+ with Nodes enabled |
-| Add a point | N, then click |
-| Draw a way or area | W or A, then click successive vertices |
+| Add a point | 1 or N, then click. Space also selects or places at the pointer |
+| Draw a way or area | 2 or W for a way, 3 for an area. Click successive vertices |
+| Continue a line | A on an endpoint or line. Select both to resolve an ambiguous endpoint |
+| Follow an existing way | F after snapping two consecutive draft vertices to it |
 | Finish | Enter, double-click, or click the first vertex to close a ring |
-| Bypass snapping | Hold Shift while adding a vertex |
+| Bypass snapping | Hold Alt or Shift while adding a vertex |
 | Insert a vertex | Double-click an edge in Select mode |
 | Remove the last draft vertex | Backspace |
 | Cancel drawing or deselect | Escape |
-| Delete an unreferenced object | Delete |
+| Split ways | X on one or more vertices. Include a way in the selection to limit the split |
+| Combine | C on connected lines, points, a point and a way, or separate or nested areas |
+| Disconnect | D on a shared vertex or connected way |
+| Extract tagged point | E, or Shift+E to leave relation membership in place |
+| Reverse direction | V |
+| Square corners, straighten, circularize | Q, S, O |
+| Move or rotate | M or R, then move the pointer. Click or press Enter to apply, Escape to cancel |
+| Reflect across the long or short axis | T or Y |
+| Nudge or scale selection | Shift+arrows or Shift+plus/minus. Add Alt for a larger step |
+| Copy selection and paste at the pointer | Ctrl+C and Ctrl+V in the same editor window |
+| Delete selection | Delete or Ctrl+Backspace. Deleting a way removes its vertices, including tagged nodes, unless a remaining way or relation uses them |
 | Edit tags | Edits apply automatically. Enter applies a field edit immediately and inserts a new line in Tags |
 | Find or change a feature preset | P while a feature is selected |
 | Search and apply a preset | Ctrl+F to focus preset search, Ctrl+Enter to apply |
 | Undo or redo | Ctrl+Z or Ctrl+Y (also Ctrl+Shift+Z) |
 | Open, save a copy, export edits | Ctrl+O, Ctrl+S, Ctrl+Shift+S |
 
-Click a node or way edge to open the inspector over the map. Click empty space or the interior of an area to deselect. Drag the inspector divider to widen long tag fields. A shared node moves for every way that uses it. New objects use negative IDs. Areas are closed ways, initially tagged `area=yes`. Add appropriate descriptive tags before using the data elsewhere.
+Right-click a highlighted feature to act on the whole selection. The menu shows available actions and current shortcuts. Right-click another feature to switch to it. The inspector edits the last selected feature. Click empty space or the interior of an area to deselect. Drag the inspector divider to widen long tag fields. A shared node moves for every way that uses it. New objects use negative IDs. Areas are closed ways, initially tagged `area=yes`. Add appropriate descriptive tags before using the data elsewhere.
+
+These defaults follow [iD’s geometry shortcuts](https://github.com/openstreetmap/iD/blob/develop/data/shortcuts.json). To square a building, select its outline and press **Q**. Squaring fits perpendicular axes to the whole way. It leaves individual nodes, already squared outlines and shapes that would fold or overlap unchanged. Check shared walls after reshaping. Undo restores the entire operation.
+
+Splitting an area divides its boundary into open ways and moves the tags to a multipolygon relation. Combining separate or nested areas also creates a multipolygon, with nested rings treated as holes. The map displays the member ways. Inspect the relation in another editor before uploading. Conflicting tags, crossing boundaries and unsupported relation changes can prevent operations.
 
 ## Data and limits
 

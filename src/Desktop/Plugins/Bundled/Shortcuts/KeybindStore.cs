@@ -19,7 +19,7 @@ internal static class KeybindStore
         foreach (var action in Keybinds.All)
         {
             var keys = overrides.TryGetValue(action.Id, out var saved) ? saved : action.Defaults;
-            if (keys == null || keys.Count != action.Defaults.Count)
+            if (keys == null || keys.Count < 1 || keys.Count > action.Defaults.Count)
                 return $"Invalid shortcuts for {action.Name}.";
             foreach (var key in keys)
             {

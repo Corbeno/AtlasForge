@@ -1,0 +1,331 @@
+using AtlasForge.Core;
+using Avalonia;
+
+namespace AtlasForge.Tests;
+
+public class GeometryEditTests
+{
+    static readonly Key Line = new(Kind.Way, 10);
+    static readonly Key Other = new(Kind.Way, 11);
+
+    static Document Map()
+    {
+        var doc = new Document();
+        doc.Merge([
+            new(Key.N(1), 1, new(10, 10), [], Feature.Empty),
+            new(Key.N(2), 1, new(20, 11), [], Feature.Empty),
+            new(Key.N(3), 1, new(30, 10), [], Feature.Empty),
+            new(Key.N(4), 1, new(20, 30), [], Feature.Empty),
+            new(Line, 3, default, [1, 2, 3], new() { { "highway", "path" } }),
+            new(Other, 4, default, [2, 4], Feature.Empty),
+        ]);
+        return doc;
+    }
+
+    [Fact]
+    public void RotatedRingSquaresAcrossStartAndKeepsCollinearVertices()
+    {
+        Point[] points = [new(5, 0.2), new(10, 0), new(10.1, 6), new(0, 6.2), new(0, 0)];
+        var rotated = points.Select(p => new Point(8000000, 8000000) + Geometry.Rotate(p, 0.83)).ToArray();
+        var result = Geometry.Square(rotated, true);
+        var edge = result[1] - result[0];
+        var next = result[2] - result[1];
+        var first = result[0] - result[4];
+        Assert.InRange(Math.Abs(edge.X * next.X + edge.Y * next.Y), 0, 1e-6);
+        Assert.InRange(Math.Abs(edge.X * first.Y - edge.Y * first.X), 0, 1e-6);
+        Assert.All(result.Zip(rotated), pair => Assert.True(Geometry.Length(pair.First - pair.Second) < 0.3));
+        Assert.Equal(result, Geometry.Square(result, true));
+    }
+
+    static Document Outline(params Point[] points)
+    {
+        var doc = new Document();
+        doc.Merge(points.Select((p, i) => new Feature(Key.N(i + 1), 1, p, [], Feature.Empty)));
+        doc.Merge([
+            new(
+                Line,
+                1,
+                default,
+                [.. points.Select((_, i) => (long)i + 1), 1],
+                new() { { "building", "yes" } }
+            ),
+        ]);
+        return doc;
+    }
+
+    static void Square(Document doc, Key key)
+    {
+        var edit = new FeatureEdit(doc, [key]);
+        edit.Reshape(Keybinds.Square);
+        edit.Apply();
+    }
+
+    [Fact]
+    public void RepeatedSquareKeepsOneUndoStepAndTheExactSamePositions()
+    {
+        var doc = Outline(new(100, 100), new(152, 102), new(150, 134), new(99, 132));
+        var original = doc.Index.Shapes[Line].Points;
+        Square(doc, Line);
+        var squared = doc.Index.Shapes[Line].Points;
+        Assert.NotEqual(original, squared);
+        var state = doc.State;
+        for (int i = 0; i < 10; i++)
+            Square(doc, Line);
+        Assert.Equal(squared, doc.Index.Shapes[Line].Points);
+        Assert.Equal(state, doc.State);
+        Assert.Single(doc.Undo);
+        doc.History(false);
+        Assert.Equal(original, doc.Index.Shapes[Line].Points);
+    }
+
+    [Fact]
+    public void DeleteWayRemovesTaggedVerticesButKeepsSharedAndRelationNodes()
+    {
+        var doc = Map();
+        var tagged = doc.Items[Key.N(1)] with { Tags = new() { { "name", "End" } } };
+        doc.Commit([tagged]);
+        doc.Merge([new(new(Kind.Relation, 12), 1, default, [], Feature.Empty, [new(Key.N(3), "stop")])]);
+        var edit = new FeatureEdit(doc, [Line]);
+        edit.Delete();
+        edit.Apply();
+        Assert.Null(doc.Find(Line));
+        Assert.Null(doc.Find(tagged.Key));
+        Assert.False(doc.Index.Shapes.ContainsKey(tagged.Key));
+        Assert.NotNull(doc.Find(Key.N(2)));
+        Assert.NotNull(doc.Find(Key.N(3)));
+        doc.History(false);
+        Assert.Equal("End", doc.Items[tagged.Key].Get("name"));
+        Assert.True(doc.Index.Shapes.ContainsKey(Line));
+        doc.History(true);
+        Assert.Equal(2, doc.Removed.Count);
+    }
+
+    [Fact]
+    public void DeletingAllWaysAlsoRemovesTheirCommonVertex()
+    {
+        var doc = Map();
+        var edit = new FeatureEdit(doc, [Line, Other]);
+        edit.Delete();
+        edit.Apply();
+        Assert.Empty(doc.Items);
+        Assert.Empty(doc.Index.Shapes);
+        doc.History(false);
+        Assert.Equal(6, doc.Items.Count);
+    }
+
+    [Fact]
+    public void SquareIgnoresAnIndividualCorner()
+    {
+        var doc = Outline(new(100, 100), new(152, 102), new(150, 134), new(99, 132));
+        Square(doc, Key.N(2));
+        Assert.Equal(new Point(152, 102), doc.Items[Key.N(2)].Position);
+        Assert.Empty(doc.Undo);
+    }
+
+    [Fact]
+    public void NarrowTipMustNotFoldOntoTheAdjacentWall()
+    {
+        // Vertices from the reported outline, including the thin upward projection.
+        Point[] ring = [new(183, 327), new(283, 335), new(319, 130), new(288, 467), new(171, 456)];
+        for (int start = 0; start < ring.Length; start++)
+        {
+            var doc = Outline([.. ring[start..], .. ring[..start]]);
+            Square(doc, Line);
+            Assert.Empty(doc.Undo);
+            Assert.False(doc.Dirty);
+        }
+    }
+
+    [Fact]
+    public void DiagonalAndCrossingEdgesAreLeftAlone()
+    {
+        Point[] chamfer = [new(0, 0), new(90, 2), new(100, 12), new(100, 60), new(0, 60)];
+        Assert.Equal(chamfer, Geometry.Square(chamfer, true));
+        Point[] crossing = [new(0, 0), new(100, 2), new(100, 50), new(50, 50), new(50, -20)];
+        Assert.Equal(crossing, Geometry.Square(crossing, false));
+    }
+
+    [Fact]
+    public void ConcaveOutlineKeepsItsInsideCorner()
+    {
+        Point[] outline = [new(0, 0), new(80, 2), new(81, 30), new(30, 31), new(31, 80), new(0, 80)];
+        var result = Geometry.Square(outline, true);
+        Assert.NotEqual(outline, result);
+        Assert.Equal(result, Geometry.Square(result, true));
+        Assert.All(result.Zip(outline), pair => Assert.True(Geometry.Length(pair.First - pair.Second) < 3));
+    }
+
+    [Fact]
+    public void SplitRingProducesOpenEdgesAndPreservesAreaTagsOnRelation()
+    {
+        var doc = Map();
+        doc.Commit([
+            doc.Items[Line] with
+            {
+                Nodes = [1, 2, 3, 4, 1],
+                Tags = new() { { "building", "yes" } },
+            },
+        ]);
+        var edit = new FeatureEdit(doc, [Line, Key.N(2), Key.N(4)]);
+        edit.Split();
+        edit.Apply();
+        var relation = Assert.Single(doc.Items.Values, f => f.Key.Type == Kind.Relation);
+        Assert.Equal("multipolygon", relation.Get("type"));
+        Assert.Equal("yes", relation.Get("building"));
+        Assert.Equal(2, relation.Members!.Length);
+        Assert.All(relation.Members, m =>
+        {
+            Assert.Equal("outer", m.Role);
+            Assert.False(doc.Items[m.Ref].Closed);
+            Assert.Equal(3, doc.Items[m.Ref].Nodes.Length);
+        });
+        doc.History(false);
+        Assert.True(doc.Items[Line].Area);
+        Assert.Empty(doc.Users(Line));
+    }
+
+    [Fact]
+    public void CombineNestedAreasKeepsTheInnerBoundary()
+    {
+        var doc = Map();
+        doc.Commit([
+            doc.Items[Line] with
+            {
+                Nodes = [1, 3, 4, 1],
+                Tags = new() { { "building", "yes" } },
+            },
+            doc.Items[Other] with
+            {
+                Nodes = [5, 6, 7, 5],
+            },
+            new(Key.N(5), 1, new(19, 13), [], Feature.Empty),
+            new(Key.N(6), 1, new(21, 13), [], Feature.Empty),
+            new(Key.N(7), 1, new(20, 15), [], Feature.Empty),
+        ]);
+        var edit = new FeatureEdit(doc, [Other, Line]);
+        edit.Combine();
+        edit.Apply();
+        var relation = doc.Items[Assert.Single(doc.Users(Line))];
+        Assert.Contains(new Member(Other, "inner"), relation.Members!);
+        Assert.Contains(new Member(Line, "outer"), relation.Members!);
+        Assert.Equal("yes", relation.Get("building"));
+    }
+
+    [Fact]
+    public void CircularizeDensifiesAndRestoresTheOriginalRing()
+    {
+        var doc = Map();
+        doc.Commit([doc.Items[Line] with { Nodes = [1, 3, 4, 1] }]);
+        var edit = new FeatureEdit(doc, [Line]);
+        edit.Reshape(Keybinds.Circularize);
+        edit.Apply();
+        var way = doc.Items[Line];
+        Assert.True(way.Closed);
+        Assert.True(way.Nodes.Length >= 21);
+        Assert.Contains(4L, way.Nodes);
+        doc.History(false);
+        Assert.Equal(6, doc.Items.Count);
+    }
+
+    [Fact]
+    public void SplitAndRecombineKeepTagsAndHistory()
+    {
+        var doc = Map();
+        var split = new FeatureEdit(doc, [Key.N(2)]);
+        split.Split();
+        split.Apply();
+        Assert.Equal(2, split.Focus.Count);
+        Assert.Equal("path", doc.Items[split.Focus[1]].Get("highway"));
+        Assert.Equal(3, doc.Users(Key.N(2)).Count());
+        var join = new FeatureEdit(doc, split.Focus);
+        join.Combine();
+        join.Apply();
+        Assert.Equal(new long[] { 1, 2, 3 }, doc.Items[Line].Nodes);
+        Assert.Empty(doc.Removed);
+        doc.History(false);
+        Assert.Equal(3, doc.Users(Key.N(2)).Count());
+        doc.History(false);
+        Assert.False(doc.Dirty);
+        Assert.Equal(0, doc.Changes);
+        doc.History(true);
+        doc.History(true);
+        Assert.Equal(2, doc.Users(Key.N(2)).Count());
+    }
+
+    [Fact]
+    public void DisconnectedVertexGetsIndependentPositionAndUndoRestoresSharing()
+    {
+        var doc = Map();
+        var edit = new FeatureEdit(doc, [Key.N(2), Other]);
+        edit.Disconnect();
+        edit.Apply();
+        Assert.True(doc.Items[Other].Nodes[0] < 0);
+        Assert.False(doc.Index.Shapes[Key.N(2)].Shared);
+        doc.History(false);
+        Assert.True(doc.Index.Shapes[Key.N(2)].Shared);
+    }
+
+    [Fact]
+    public void CannotRemoveReferencesWithoutUpdatingEveryParent()
+    {
+        var doc = Map();
+        Assert.Throws<InvalidOperationException>(() =>
+            doc.CommitBatch([doc.Items[Line] with { Nodes = [1, 3] }], [doc.Items[Key.N(2)]])
+        );
+        Assert.Empty(doc.Undo);
+        var edit = new FeatureEdit(doc, [Other, Key.N(2)]);
+        edit.Delete();
+        edit.Apply();
+        Assert.Equal(new long[] { 1, 3 }, doc.Items[Line].Nodes);
+        Assert.Equal(3, doc.Removed.Count);
+        Assert.Contains(Key.N(4), doc.Removed.Keys);
+        doc.History(false);
+        Assert.Equal(2, doc.Users(Key.N(2)).Count());
+    }
+
+    [Fact]
+    public void PasteDuplicatesSharedNodesOnlyOnce()
+    {
+        var doc = Map();
+        var edit = new FeatureEdit(doc, []);
+        edit.Paste(doc.Items.Values.ToArray(), [Line, Other], new(500, 500));
+        edit.Apply();
+        var shared = doc.Items[edit.Focus[0]].Nodes[1];
+        Assert.True(shared < 0);
+        Assert.Equal(shared, doc.Items[edit.Focus[1]].Nodes[0]);
+        Assert.Equal(6, doc.Changes);
+        doc.History(false);
+        Assert.Equal(6, doc.Items.Count);
+    }
+
+    [Fact]
+    public void StraightenUpdatesSharedWayAndUndoRestoresCoordinates()
+    {
+        var doc = Map();
+        var edit = new FeatureEdit(doc, [Line]);
+        edit.Reshape(Keybinds.Straighten);
+        edit.Apply();
+        Assert.Equal(new Point(20, 10), doc.Index.Shapes[Other].Points[0]);
+        doc.History(false);
+        Assert.Equal(new Point(20, 11), doc.Index.Shapes[Other].Points[0]);
+    }
+
+    [Fact]
+    public void ConflictingTagsBlockMergeBeforeCommit()
+    {
+        var doc = Map();
+        doc.Commit([
+            doc.Items[Key.N(1)] with
+            {
+                Tags = new() { { "name", "A" } },
+            },
+            doc.Items[Key.N(3)] with
+            {
+                Tags = new() { { "name", "B" } },
+            },
+        ]);
+        Assert.Throws<InvalidOperationException>(() => new FeatureEdit(doc, [Key.N(1), Key.N(3)]).Combine());
+        Assert.Single(doc.Undo);
+        Assert.Equal(6, doc.Items.Count);
+    }
+}
