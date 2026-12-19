@@ -4,18 +4,20 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
-using B = AtlasForge.Keybinds;
 
 namespace AtlasForge;
 
 /// <summary>Connects the satellite layer, credit and alignment gesture to the map.</summary>
-internal sealed class ImageryPlugin : IAtlasPlugin
+public sealed class ImageryPlugin : IAtlasPlugin
 {
+    const KeyModifiers Align = KeyModifiers.Control;
+
     Editor editor = null!;
 
+    /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
-        BundledPlugins.RegisterShader(p, "imagery");
+        p.EmbeddedShader(GetType().Assembly, "imagery");
         p.RenderPass("imagery", 100, () => new ImageryPass(), "imagery");
         p.On(EditorEvent.Starting, Start);
         p.Add("imagery", UiSlot.ViewMenu, _ => ImageryControls(), 20);
@@ -30,7 +32,7 @@ internal sealed class ImageryPlugin : IAtlasPlugin
         });
         p.On(EditorEvent.PointerCaptureLost, _ => dragOffset = null);
         p.On(EditorEvent.Closed, _ => imagery.Dispose());
-        p.Gesture("Align imagery", $"{B.Align} + left drag");
+        p.Gesture("Align imagery", $"{Align} + left drag");
         p.Input(AlignImagery);
     }
 
@@ -50,7 +52,7 @@ internal sealed class ImageryPlugin : IAtlasPlugin
             args is PointerPressedEventArgs e
             && imagery.Active
             && e.GetCurrentPoint(host.Surface).Properties.IsLeftButtonPressed
-            && e.KeyModifiers.HasFlag(B.Align)
+            && e.KeyModifiers.HasFlag(Align)
         )
         {
             e.Handled = true;

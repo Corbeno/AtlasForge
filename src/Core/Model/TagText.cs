@@ -1,19 +1,22 @@
 using System.Text;
 using Tags = System.Collections.Generic.Dictionary<string, string>;
 
-namespace AtlasForge;
+namespace AtlasForge.Core;
 
 // One key=value per line. Escape embedded line breaks and key delimiters for lossless copy/paste.
-internal static class TagText
+/// <summary>Convert between OSM tags and a multiline editor draft.</summary>
+public static class TagText
 {
-    public static string Format(Tags tags) =>
+    /// <summary>Write one escaped key-value pair per line.</summary>
+    public static string Format(IReadOnlyDictionary<string, string> tags) =>
         string.Join(
             Environment.NewLine,
             tags.OrderBy(p => p.Key, StringComparer.Ordinal)
                 .Select(p => Escape(p.Key).Replace("=", "\\=") + "=" + Escape(p.Value))
         );
 
-    internal static string Escape(string value) =>
+    /// <summary>Escape backslashes and line breaks.</summary>
+    public static string Escape(string value) =>
         value.Replace("\\", "\\\\").Replace("\r", "\\r").Replace("\n", "\\n");
 
     static string Read(string line, ref int index, bool key)
@@ -43,6 +46,10 @@ internal static class TagText
         return result.ToString();
     }
 
+    /// <summary>Parse a draft and return the first validation error, if any.</summary>
+    /// <param name="text">One key=value pair per line. Blank lines are ignored.</param>
+    /// <param name="tags">Parsed pairs. Only use this dictionary when the method returns null.</param>
+    /// <returns>Null on success or a message identifying the first invalid line.</returns>
     public static string? Parse(string text, out Tags tags)
     {
         tags = new();

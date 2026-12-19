@@ -1,6 +1,20 @@
 <Solution>
     <Project Path="AtlasForge.csproj" />
+    <Folder Name="/Plugins/">
+        <Project Path="src/Desktop/Plugins/Bundled/Files/Files.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Changes/Changes.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Live/Live.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Navigation/Navigation.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Editing/Editing.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Tags/Tags.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Presets/Presets.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/VectorMap/VectorMap.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Display/Display.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Imagery/Imagery.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Shortcuts/Shortcuts.csproj" />
+    </Folder>
     <Folder Name="/Libraries/">
+        <Project Path="src/Desktop/AtlasForge.PluginApi.csproj" />
         <Project Path="src/Core/AtlasForge.Core.csproj" />
         <Project Path="src/Rendering/AtlasForge.Rendering.csproj" />
     </Folder>

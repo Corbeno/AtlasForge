@@ -9,7 +9,8 @@ using static AtlasForge.Ui;
 
 namespace AtlasForge;
 
-internal sealed class ChangesPlugin : IAtlasPlugin
+/// <summary>Displays unsaved edits and their geometry.</summary>
+public sealed class ChangesPlugin : IAtlasPlugin
 {
     TextBlock? label;
     readonly TextBlock heading = T("", 16, Text, true);
@@ -22,8 +23,12 @@ internal sealed class ChangesPlugin : IAtlasPlugin
     ChangeGeometry? geometry;
     Editor editor = null!;
 
+    string pluginId = null!;
+
+    /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
+        pluginId = p.Id;
         p.On(EditorEvent.Starting, e =>
         {
             editor = e;
@@ -258,7 +263,7 @@ internal sealed class ChangesPlugin : IAtlasPlugin
         }
         try
         {
-            change.Revert(editor.Doc);
+            change.Revert(editor.Doc, pluginId);
         }
         catch (InvalidOperationException error)
         {

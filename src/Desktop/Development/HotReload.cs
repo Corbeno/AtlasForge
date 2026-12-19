@@ -44,7 +44,7 @@ partial class Editor
             || Changed(typeof(Shape))
         )
         {
-            Doc.Index.Dirty.UnionWith(Doc.Index.Buckets.Keys);
+            Doc.Index.InvalidateAll();
             Map.Rebuild(Doc.Index);
         }
         if (Changed(typeof(Editor)) || Changed(typeof(Ui)))

@@ -6,17 +6,19 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
-using B = AtlasForge.Keybinds;
 using Palette = AtlasForge.Theme;
 
 namespace AtlasForge;
 
 /// <summary>Registers drawing tools, editing commands and pointer gestures.</summary>
-internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlasPlugin
+public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
 {
+    readonly EditingKeys bindings = new();
+    const KeyModifiers PickWay = KeyModifiers.Alt;
+    const KeyModifiers BypassSnap = KeyModifiers.Alt;
+
     Editor editor = null!;
-    internal MapPreferences Preferences => preferences;
-    bool snap => preferences.Current.Snap;
+    bool snap => editor.Preferences.Get("Snap", true);
     bool extendSelection;
     internal readonly Button[] modes = new Button[Enum.GetValues<Tool>().Length];
     Button? undo;
@@ -25,29 +27,34 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
     Border? hintBox;
     readonly TextBlock hint = T("", UiMetrics.SmallFont, Palette.Text, true);
 
+    string pluginId = null!;
+
+    /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
+        pluginId = p.Id;
+        p.Service<ISnappingService>(this);
         p.On(EditorEvent.Starting, e => editor = e);
         foreach (var tool in Enum.GetValues<Tool>())
-            p.Command(B.ForTool(tool), e => e.SetMode(tool));
-        p.Command(B.Undo, _ => History(false));
-        p.Command(B.Redo, _ => History(true));
+            p.Command(bindings.ForTool(tool), e => e.SetMode(tool));
+        p.Command(bindings.Undo, _ => History(false));
+        p.Command(bindings.Redo, _ => History(true));
         Operations(p);
-        p.Command(B.Finish, _ =>
+        p.Command(bindings.Finish, _ =>
         {
             if (transform != null)
                 AcceptTransform();
             else
                 Finish();
         });
-        p.Command(B.Cancel, e =>
+        p.Command(bindings.Cancel, e =>
         {
             if (transform != null)
                 StopPreview();
             else
                 e.SetMode(Tool.Select);
         });
-        p.Command(B.RemoveLast, e =>
+        p.Command(bindings.RemoveLast, e =>
         {
             if (e.Draft.Count > 0)
             {
@@ -65,8 +72,8 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
             UiSlot.HeaderLeft,
             e =>
             {
-                undo = e.CommandButton("", "undo", B.Undo, flat: true);
-                redo = e.CommandButton("", "redo", B.Redo, flat: true);
+                undo = e.CommandButton("", "undo", bindings.Undo, flat: true);
+                redo = e.CommandButton("", "redo", bindings.Redo, flat: true);
                 UpdateHistory(e);
                 return Row(4, Rule(true), undo, redo);
             },
@@ -75,7 +82,7 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
         p.Add("drawing", UiSlot.Tools, _ => DrawingTools(), 10);
         p.Add("hint", UiSlot.Map, _ => DrawingHint());
         p.Add("delete", UiSlot.InspectorActions, e =>
-            e.CommandButton("Delete", "trash", B.Delete, flat: true)
+            e.CommandButton("Delete", "trash", bindings.Delete, flat: true)
         );
         p.Settings("editing", "Editing", _ => EditingSettings(), 10);
         p.On(EditorEvent.DocumentChanged, UpdateHistory);
@@ -86,12 +93,12 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
             UpdateTool(e.Mode);
         });
         p.On(EditorEvent.OverviewChanged, _ => StopPreview());
-        p.On(EditorEvent.Ready, _ => B.RemoveLast.PropertyChanged += ShortcutChanged);
-        p.On(EditorEvent.Closed, _ => B.RemoveLast.PropertyChanged -= ShortcutChanged);
+        p.On(EditorEvent.Ready, _ => bindings.RemoveLast.PropertyChanged += ShortcutChanged);
+        p.On(EditorEvent.Closed, _ => bindings.RemoveLast.PropertyChanged -= ShortcutChanged);
         p.Gesture("Insert a vertex", "Double-click edge");
-        p.Gesture("Pick way through node", $"{B.PickWay} + click");
+        p.Gesture("Pick way through node", $"{PickWay} + click");
         p.Gesture("Finish drawing", "Double-click");
-        p.Gesture("Bypass snapping", $"{B.BypassSnap} + click");
+        p.Gesture("Bypass snapping", $"{BypassSnap} + click");
         p.Input((_, args) => EditPointer(args));
     }
 
@@ -101,9 +108,9 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
     void UpdateHistory(Editor host)
     {
         if (undo != null)
-            undo.IsEnabled = host.Doc.Undo.Count > 0;
+            undo.IsEnabled = host.Doc.UndoCount > 0;
         if (redo != null)
-            redo.IsEnabled = host.Doc.Redo.Count > 0;
+            redo.IsEnabled = host.Doc.RedoCount > 0;
     }
 
     /// <summary>Removes the last draft node if drawing. Otherwise steps through document history.</summary>
@@ -134,7 +141,7 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
         {
             var node = editor.Doc.Node(editor.Camera.World(editor.Mouse));
             editor.SetMode(Tool.Select);
-            editor.Commit([node], node.Key);
+            editor.Commit([node], node.Key, origin: pluginId);
             return;
         }
         if (clicks >= 2 && editor.Draft.Count > 0)
@@ -166,7 +173,7 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
     /// <summary>Routes a map gesture to selection, node dragging or drawing in editing mode.</summary>
     void EditPointer(RoutedEventArgs args)
     {
-        if (editor.Camera.Overview)
+        if (editor.Camera.Overview || editor.ActiveTool != null)
             return;
         if (args is PointerReleasedEventArgs release)
         {
@@ -182,7 +189,7 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
                     var target = editor.Doc.Index.Pick(
                         editor.Camera.World(editor.PressPosition),
                         UiMetrics.PickRadius / editor.Camera.Scale,
-                        waysOnly: release.KeyModifiers.HasFlag(B.PickWay)
+                        waysOnly: release.KeyModifiers.HasFlag(PickWay)
                     );
                     if (target != null)
                     {
@@ -241,7 +248,7 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
         var shape = editor.Doc.Index.Pick(
             editor.Camera.World(editor.Mouse),
             UiMetrics.PickRadius / editor.Camera.Scale,
-            waysOnly: e.KeyModifiers.HasFlag(B.PickWay)
+            waysOnly: e.KeyModifiers.HasFlag(PickWay)
         );
         extendSelection = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         if (!extendSelection && shape?.Data.Key.Type == Kind.Node)
@@ -261,7 +268,7 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
             {
                 draggingSelection = true;
                 anchor = World;
-                transform = B.Move;
+                transform = bindings.Move;
             }
             else
                 boxing = true;
@@ -278,7 +285,7 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
             editor.Doc.Index.Shapes.TryGetValue(key, out var shape)
             && shape.Data.Area
             && shape.Box.Contains(point)
-            && FeatureEdit.Inside(point, shape.Points)
+            && FeatureEdit.Inside(point, shape.Points.AsSpan())
         );
     }
 
@@ -286,8 +293,8 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
     /// <param name="p">Pointer position on the overlay.</param>
     /// <param name="mods">Held keys that may temporarily disable snapping.</param>
     /// <returns>The target node shape, or null when snapping is off or no node is close enough.</returns>
-    Shape? SnapAt(Point p, KeyModifiers mods) =>
-        !snap || (mods & (B.BypassSnap | KeyModifiers.Shift)) != 0
+    public Shape? SnapAt(Point p, KeyModifiers mods) =>
+        !snap || (mods & (BypassSnap | KeyModifiers.Shift)) != 0
             ? null
             : editor.Doc.Index.Pick(
                 editor.Camera.World(p),
@@ -311,7 +318,7 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
                 ? editor.Doc.Index.Pick(
                     editor.Camera.World(editor.Mouse),
                     UiMetrics.PickRadius / editor.Camera.Scale,
-                    waysOnly: e.KeyModifiers.HasFlag(B.PickWay)
+                    waysOnly: e.KeyModifiers.HasFlag(PickWay)
                 )
             : editor.Mode == Tool.Point ? null
             : SnapAt(editor.Mouse, e.KeyModifiers);
@@ -344,7 +351,7 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
                     .Doc.Index.Pick(
                         editor.Camera.World(editor.PressPosition),
                         UiMetrics.PickRadius / editor.Camera.Scale,
-                        waysOnly: e.KeyModifiers.HasFlag(B.PickWay)
+                        waysOnly: e.KeyModifiers.HasFlag(PickWay)
                     )
                     ?.Data.Key;
                 if (!extendSelection)
@@ -362,7 +369,7 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
         {
             editor.Drag = null;
             if (editor.HasDragged)
-                editor.Commit([n with { Position = editor.DragAt }], n.Key);
+                editor.Commit([n with { Position = editor.DragAt }], n.Key, origin: pluginId);
         }
     }
 
@@ -393,7 +400,7 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
         var node = editor.Doc.Node(where);
         var ids = s.Data.Nodes.ToList();
         ids.Insert(at, node.Key.Id);
-        editor.Commit([node, s.Data with { Nodes = ids.ToArray() }], node.Key);
+        editor.Commit([node, s.Data with { Nodes = [.. ids] }], node.Key, origin: pluginId);
     }
 
     /// <summary>Completes the current draft using the active tool’s normal closing behavior.</summary>
@@ -429,7 +436,7 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
             .Append(way)
             .ToArray();
         editor.SetMode(Tool.Select);
-        editor.Commit(additions, way.Key);
+        editor.Commit(additions, way.Key, origin: pluginId);
     }
 
     void UpdateTool(Tool mode)
@@ -438,7 +445,7 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
         {
             if (modes[i] == null)
                 continue;
-            bool active = i == (int)mode;
+            bool active = editor.ActiveTool == null && i == (int)mode;
             modes[i].Background = active ? ActiveTool : Brushes.Transparent;
             var r = (StackPanel)modes[i].Content!;
             ((TextBlock)r.Children[1]).Foreground = active ? Mint : Palette.Text;
@@ -463,7 +470,7 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
         hint.Text =
             editor.Mode == Tool.Point ? "Click to add a node"
             : editor.Draft.Count == 0 ? "Click to start drawing"
-            : $"{editor.Draft.Count} nodes   ·   {B.RemoveLast.Keys} removes last";
+            : $"{editor.Draft.Count} nodes   ·   {bindings.RemoveLast.Keys} removes last";
         editor.Surface.InvalidateVisual();
     }
 
@@ -477,7 +484,7 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
             modes[i] = editor.CommandButton(
                 tool.ToString(),
                 tool.ToString().ToLowerInvariant(),
-                B.ForTool(tool),
+                bindings.ForTool(tool),
                 flat: true
             );
             tools.Children.Add(modes[i]);
@@ -489,9 +496,9 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
     /// <summary>Groups drawing instructions with the Finish and Cancel commands.</summary>
     Control DrawingHint()
     {
-        finish = editor.CommandButton("Finish", "check", B.Finish, true);
+        finish = editor.CommandButton("Finish", "check", bindings.Finish, true);
         hintBox = Card(
-            Row(9, hint, finish, editor.CommandButton("", "close", B.Cancel, flat: true)),
+            Row(9, hint, finish, editor.CommandButton("", "close", bindings.Cancel, flat: true)),
             Palette.Panel,
             6
         );
@@ -508,10 +515,8 @@ internal sealed partial class EditingPlugin(MapPreferences preferences) : IAtlas
         var editing = Col(
             12,
             Section("Drawing"),
-            Toggle("Snap to existing nodes", snap, v =>
-                preferences.Save(editor, preferences.Current with { Snap = v })
-            ),
-            Note($"Hold {Keybinds.BypassSnap} while drawing to temporarily bypass snapping.")
+            Toggle("Snap to existing nodes", snap, v => editor.SetPreference("Snap", v)),
+            Note($"Hold {BypassSnap} while drawing to temporarily bypass snapping.")
         );
 
         return editing;

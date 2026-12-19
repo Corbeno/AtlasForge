@@ -6,9 +6,11 @@ namespace AtlasForge.Rendering;
 public interface IRenderPass
 {
     /// <summary>Draw into the current map target. Only use the frame during this call.</summary>
+    /// <param name="frame">Host-owned state for this call. Read current program handles here and restore any extra GL state you change.</param>
     void Draw(RenderFrame frame);
 
     /// <summary>Delete your textures, buffers and other objects while the context is current.</summary>
+    /// <param name="gl">Current OpenGL API. Delete your own resources and leave the host API and shader programs intact.</param>
     void Release(GL gl) { }
 
     /// <summary>The context disappeared. Drop any external references without calling OpenGL.</summary>

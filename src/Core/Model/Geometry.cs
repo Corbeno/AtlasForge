@@ -2,16 +2,20 @@ using Avalonia;
 
 namespace AtlasForge.Core;
 
+/// <summary>Helpers for transforming projected map points. Commit changed node positions separately.</summary>
 public static class Geometry
 {
+    /// <summary>Rotate around the origin by an angle in radians.</summary>
     public static Point Rotate(Point p, double radians)
     {
         var (sin, cos) = Math.SinCos(radians);
         return new(p.X * cos - p.Y * sin, p.Y * cos + p.X * sin);
     }
 
+    /// <summary>Return the angle in radians from the positive X axis to this vector.</summary>
     public static double Angle(Point p) => Math.Atan2(p.Y, p.X);
 
+    /// <summary>Return the distance from the origin in the same units as the input.</summary>
     public static double Length(Point p) => p.ToVector().Length;
 
     // Test each turn locally so roundoff at Mercator coordinates cannot
@@ -141,6 +145,7 @@ public static class Geometry
         return Aligned(result, closed) ? result : points;
     }
 
+    /// <summary>Align at least three ordered points between fixed endpoints. Throws if the line would fold or collapse.</summary>
     public static Point[] Straighten(Point[] points)
     {
         var a = points[0];
@@ -163,6 +168,7 @@ public static class Geometry
         return result;
     }
 
+    /// <summary>Mirror points around an axis through the shape. Use true for its long axis or false for the perpendicular axis.</summary>
     public static Point[] Reflect(Point[] points, bool longer)
     {
         var center = Shape.Extent(points).Center;

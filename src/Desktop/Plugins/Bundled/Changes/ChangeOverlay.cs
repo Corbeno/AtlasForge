@@ -142,7 +142,7 @@ internal sealed class ChangeGeometry(Document doc)
             yield return [feature.Position];
             yield break;
         }
-        if (feature.Members != null)
+        if (feature.Key.Type == Kind.Relation)
         {
             foreach (var member in feature.Members)
                 if (member.Ref.Type != Kind.Relation && Resolve(member.Ref, before) is { } child)
@@ -253,9 +253,13 @@ internal sealed class ChangeOverlay(Editor editor) : Control
                 g.ArcTo(left, size, 0, false, SweepDirection.Clockwise);
                 g.EndFigure(true);
             }
-            if (editor.FindPlugin<VectorMapPlugin>() != null && camera.Zoom >= Camera.EditingZoom)
+            if (editor.HasRenderPass("line") && camera.Zoom >= Camera.EditingZoom)
             {
-                bool vertices = StrokePass.IsVisibleAtZoom(StrokeLayer.Vertex, camera.Zoom, editor.Map.Nodes);
+                bool vertices = RenderMetrics.IsVisibleAtZoom(
+                    StrokeLayer.Vertex,
+                    camera.Zoom,
+                    editor.Map.Nodes
+                );
                 foreach (var node in editor.Doc.Index.Enclosed(view))
                     if (node.Key.Type == Kind.Node && (vertices || node.Tags.Count > 0))
                         Protect(node.Position, node.Tags.Count > 0 ? 6.5 : 5);

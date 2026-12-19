@@ -6,8 +6,10 @@ using Avalonia;
 
 namespace AtlasForge.Core;
 
+/// <summary>Read and write OpenStreetMap XML. Run large file operations away from the UI thread.</summary>
 public static class Osm
 {
+    /// <summary>Read uncompressed OSM XML into features. Merge the result into a document.</summary>
     public static List<Feature> Read(Stream stream)
     {
         using var r = XmlReader.Create(
@@ -85,11 +87,12 @@ public static class Osm
                             break;
                     }
                 }
-            data.Add(new(k, version, p, refs.ToArray(), tags ?? Feature.Empty, members?.ToArray(), action));
+            data.Add(new(k, version, p, refs.ToArray(), tags, members?.ToArray(), action));
         }
         return data;
     }
 
+    /// <summary>Read an XML file. A .gz suffix selects gzip decompression.</summary>
     public static List<Feature> Open(string path)
     {
         using var s = File.OpenRead(path);
@@ -99,6 +102,10 @@ public static class Osm
         return Read(zip);
     }
 
+    /// <summary>Write XML to a stream.</summary>
+    /// <param name="stream">Writable destination.</param>
+    /// <param name="items">Features from Document.Snapshot using the same diff flag.</param>
+    /// <param name="diff">True for osmChange XML, false for a full OSM file.</param>
     public static void Write(Stream stream, Feature[] items, bool diff)
     {
         using var w = XmlWriter.Create(
@@ -129,15 +136,14 @@ public static class Osm
                 Num("ref", id);
                 w.WriteEndElement();
             }
-            if (f.Members != null)
-                foreach (var m in f.Members)
-                {
-                    w.WriteStartElement("member");
-                    Attr("type", m.Ref.Type.ToString().ToLowerInvariant());
-                    Num("ref", m.Ref.Id);
-                    Attr("role", m.Role);
-                    w.WriteEndElement();
-                }
+            foreach (var m in f.Members)
+            {
+                w.WriteStartElement("member");
+                Attr("type", m.Ref.Type.ToString().ToLowerInvariant());
+                Num("ref", m.Ref.Id);
+                Attr("role", m.Role);
+                w.WriteEndElement();
+            }
             foreach (var (k, v) in f.Tags)
             {
                 w.WriteStartElement("tag");
@@ -169,6 +175,10 @@ public static class Osm
         w.WriteEndElement();
     }
 
+    /// <summary>Write an XML file through a temporary file, replacing the destination on success.</summary>
+    /// <param name="path">Destination file path.</param>
+    /// <param name="items">Capture Document.Snapshot on the UI thread before writing.</param>
+    /// <param name="diff">True for a change export. Only a successful full save should update the saved baseline.</param>
     public static void Save(string path, Feature[] items, bool diff)
     {
         var tmp = path + "." + Guid.NewGuid() + ".tmp";

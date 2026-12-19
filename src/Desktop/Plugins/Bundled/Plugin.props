@@ -1,0 +1,17 @@
+<Project>
+    <PropertyGroup>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <AssemblyName>AtlasForge.Bundled.$(MSBuildProjectName)</AssemblyName>
+    </PropertyGroup>
+    <ItemGroup>
+        <ProjectReference Include="../../../AtlasForge.PluginApi.csproj" />
+        <Compile Include="../../../Imports.cs" Link="Imports.cs" />
+        <EmbeddedResource
+            Include="Shaders/*.*"
+            LogicalName="AtlasForge.Shaders.%(Filename)%(Extension)"
+            Watch="false"
+        />
+        <InternalsVisibleTo Include="AtlasForge.Tests" />
+        <InternalsVisibleTo Include="AtlasForge" />
+    </ItemGroup>
+</Project>

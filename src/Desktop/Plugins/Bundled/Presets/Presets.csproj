@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="../Plugin.props" />
+    <ItemGroup>
+        <EmbeddedResource
+            Include="../../../../../assets/*.zip"
+            LogicalName="AtlasForge.%(Filename)%(Extension)"
+        />
+    </ItemGroup>
+</Project>

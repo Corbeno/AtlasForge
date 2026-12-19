@@ -7,7 +7,7 @@ namespace AtlasForge;
 /// <summary>Implement this interface on one public class with a public, parameterless constructor.</summary>
 public interface IAtlasPlugin
 {
-    /// <summary>Runs once per editor window. Register what your plugin adds here.</summary>
+    /// <summary>Register commands, services and controls here. Configure runs once per window and also for command-line plugins. Use Starting for code that needs the editor.</summary>
     /// <param name="plugin">Use this builder during Configure. Your callbacks receive the editor later.</param>
     void Configure(PluginBuilder plugin);
 }
@@ -64,7 +64,7 @@ public enum EditorEvent
     /// <summary>Editor.Doc now points to a new document. The old selection may still be present.</summary>
     DocumentReplaced,
 
-    /// <summary>An edit, undo, redo or download updated the current document. Read Editor.Doc for the result.</summary>
+    /// <summary>The editor refreshed map data. Read Editor.Doc for the current state or use OnDocumentChanged for the exact edits.</summary>
     DocumentChanged,
 
     /// <summary>A full save updated the baseline for unsaved changes.</summary>
@@ -73,10 +73,10 @@ public enum EditorEvent
     /// <summary>The editor refreshed its selection. Editor.Selected is null when nothing is selected.</summary>
     SelectionChanged,
 
-    /// <summary>The editor set the current tool and cleared the drawing. Read Editor.Mode for the tool.</summary>
+    /// <summary>The tool changed and the draft was cleared. Check Editor.ActiveTool first, then Editor.Mode for built-in tools.</summary>
     ToolChanged,
 
-    /// <summary>The editor window closed. Stop timers, cancel background work and release resources here.</summary>
+    /// <summary>Stop timers and unsubscribe from events. Runs on close and during cleanup if startup failed.</summary>
     Closed,
 
     /// <summary>Release any state held for a map drag when the pointer loses capture.</summary>
@@ -92,17 +92,97 @@ public enum EditorEvent
 /// <summary>Implement this on a plugin that holds edits outside the document, such as an open form.</summary>
 public interface IEditBuffer
 {
-    /// <summary>True when closing the window would lose work.</summary>
+    /// <summary>True while your plugin holds input that the document does not yet contain. Leave the input alone during this check.</summary>
     bool HasPendingEdits { get; }
 
     /// <summary>Apply pending edits. Return false to stop the action if the user needs to correct a field.</summary>
     bool ApplyEdits();
 }
 
+/// <summary>Progress of a plugin in this editor window.</summary>
+public enum PluginState
+{
+    /// <summary>Installed but not configured, including disabled plugins.</summary>
+    Discovered,
+
+    /// <summary>Registrations were published.</summary>
+    Configured,
+
+    /// <summary>Starting or asynchronous setup is running.</summary>
+    Initializing,
+
+    /// <summary>Startup succeeded. This can precede the window's Ready event.</summary>
+    Ready,
+
+    /// <summary>Cleanup is in progress.</summary>
+    Stopping,
+
+    /// <summary>Cleanup finished.</summary>
+    Stopped,
+
+    /// <summary>Planning, configuration or initialization failed.</summary>
+    Failed,
+}
+
+/// <summary>Optional window lifecycle. Initialize after Starting and release resources in reverse dependency order.</summary>
+public interface IPluginLifecycle
+{
+    /// <summary>Complete startup before the host builds controls.</summary>
+    /// <param name="editor">Current window. Wait for Ready before using the full layout.</param>
+    /// <param name="token">Observe cancellation while preparing resources.</param>
+    /// <remarks>The host waits for this task before initializing required consumers. Throw to stop startup for this plugin and those consumers.</remarks>
+    Task InitializeAsync(Editor editor, CancellationToken token);
+
+    /// <summary>Release resources before providers stop. Also called after partial initialization.</summary>
+    /// <param name="token">Requests cancellation after ten seconds. Return promptly even if initialization failed.</param>
+    /// <remarks>Closed runs first. Release resources you own before your providers shut down.</remarks>
+    Task ShutdownAsync(CancellationToken token);
+}
+
+/// <summary>Intercept a command. Await next once to continue or return without calling it to suppress execution.</summary>
+/// <param name="editor">Window that issued the command.</param>
+/// <param name="next">Await this once to run the next wrapper or command. Calling the same command by ID here starts the chain again.</param>
+/// <param name="token">Check before applying changes after a wait.</param>
+public delegate Task CommandMiddleware(Editor editor, Func<Task> next, CancellationToken token);
+
 /// <summary>Registers controls, commands and callbacks for this plugin. Give each new item a unique ID.</summary>
 public sealed class PluginBuilder
 {
     readonly Action<Exception> failed;
+
+    /// <summary>Read an embedded shader stage by file name.</summary>
+    internal static string Stage(System.Reflection.Assembly assembly, string file)
+    {
+        using var stream = assembly.GetManifestResourceStream("AtlasForge.Shaders." + file)
+            ?? throw new InvalidDataException($"Missing shader {file}");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>Load a vertex and fragment shader from the calling plugin.</summary>
+    /// <param name="assembly">Assembly containing the shaders, usually GetType().Assembly.</param>
+    /// <param name="id">Shared name for the resources AtlasForge.Shaders.id.vert and AtlasForge.Shaders.id.frag.</param>
+    /// <param name="path">Leave this out. Debug builds use the calling file to locate the adjacent Shaders folder.</param>
+    public void EmbeddedShader(
+        System.Reflection.Assembly assembly,
+        string id,
+        [System.Runtime.CompilerServices.CallerFilePath] string path = ""
+    )
+    {
+        string? directory = null;
+#if DEBUG
+        directory = Path.Combine(Path.GetDirectoryName(path)!, "Shaders");
+#endif
+        Shader(id, Stage(assembly, id + ".vert"), Stage(assembly, id + ".frag"), directory);
+    }
+
+    internal readonly Dictionary<Type, object> Services = new();
+
+    /// <summary>Publish a window-scoped instance under a shared public contract.</summary>
+    /// <typeparam name="T">Contract that consumers request. Specify the interface explicitly when publishing an implementation.</typeparam>
+    /// <param name="service">Instance for this window. Registering the same type twice in one plugin keeps the last value.</param>
+    public void Service<T>(T service)
+        where T : class => Services[typeof(T)] = service ?? throw new ArgumentNullException(nameof(service));
 
     internal PluginBuilder(string id, string dataDirectory, Action<Exception> failed)
     {
@@ -116,6 +196,13 @@ public sealed class PluginBuilder
 
     /// <summary>Folder for this plugin’s files. Call Directory.CreateDirectory(DataDirectory) before writing.</summary>
     public string DataDirectory { get; }
+    internal Func<string, Stream?>? AssetReader { get; init; }
+
+    /// <summary>Open a read-only stream under the package assets directory, or null if missing. Dispose after reading.</summary>
+    /// <param name="path">Path relative to assets/, for example styles/roads.json. Use forward slashes.</param>
+    /// <returns>A new stream to dispose after reading, or null for an absent asset or standalone DLL.</returns>
+    public Stream? OpenAsset(string path) => AssetReader?.Invoke("assets/" + path);
+
     internal readonly Dictionary<string, ShaderSource> Shaders = new();
     internal readonly Dictionary<string, RenderStep?> Passes = new();
 
@@ -148,10 +235,50 @@ public sealed class PluginBuilder
     }
 
     /// <summary>Remove an earlier drawing step by ID. Other passes may still use its shaders.</summary>
+    /// <param name="id">Exact pass ID, for example fill. This has no effect on later registrations.</param>
     public void RemoveRenderPass(string id) => Passes[id] = null;
+
+    internal readonly Dictionary<string, IEditorTool> Tools = new();
+    internal readonly List<Action<Editor, DocumentChange>> Changes = new();
+
+    /// <summary>Register a primary map tool for this window. Use Editor.ActivateTool to select it.</summary>
+    /// <param name="id">Unique ID for Editor.ActivateTool, such as plugin.Id + ".inspect".</param>
+    /// <param name="tool">Instance to receive input while selected. Register a button or command separately to activate it.</param>
+    public void Tool(string id, IEditorTool tool)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        Tools[id] = tool ?? throw new ArgumentNullException(nameof(tool));
+    }
+
+    /// <summary>Observe each committed batch, including history and downloads, before the UI refresh.</summary>
+    /// <param name="run">Read the batch from the second argument. Queue further edits until this callback returns.</param>
+    /// <remarks>The editor follows document replacements for you. Use EditorEvent.DocumentReplaced to detect the switch itself.</remarks>
+    public void OnDocumentChanged(Action<Editor, DocumentChange> run) => Changes.Add(run);
+
+    /// <summary>Start on the UI thread. The token is cancelled on replacement, close or caller cancellation.</summary>
+    /// <param name="id">Case-sensitive name for Editor.RunAsync. Reusing a name replaces the command.</param>
+    /// <param name="run">Return the task for the whole action. Check the token before applying results after a wait.</param>
+    /// <param name="shortcut">Optional key binding. A replacement must supply a binding to keep the shortcut.</param>
+    public void CommandAsync(
+        string id,
+        Func<Editor, CancellationToken, Task> run,
+        Shortcut? shortcut = null
+    ) => Commands[id] = new(run, shortcut);
+
+    /// <summary>Register an asynchronous command under its shortcut ID.</summary>
+    /// <param name="shortcut">The key binding shown in Settings. Its ID becomes the command ID.</param>
+    /// <param name="run">Return the task for the action. The token is cancelled on document replacement, window close or caller cancellation.</param>
+    public void CommandAsync(Shortcut shortcut, Func<Editor, CancellationToken, Task> run) =>
+        CommandAsync(shortcut.Id, run, shortcut);
 
     internal readonly Dictionary<string, Contribution?> Controls = new();
     internal readonly Dictionary<string, EditorCommand?> Commands = new();
+    internal readonly List<Shortcut> LocalShortcuts = new();
+
+    /// <summary>Adds a shortcut to Settings for a control that handles its own key events. Use Command instead for automatic dispatch.</summary>
+    /// <param name="shortcut">Keep this instance and call Matches in your key handler. Give it a unique, stable ID.</param>
+    public void RegisterShortcut(Shortcut shortcut) => LocalShortcuts.Add(shortcut);
+
     internal readonly Dictionary<string, FeatureAction?> FeatureActions = new();
 
     /// <summary>Show a command in the map's feature menu. The menu reads its current shortcut on opening.</summary>
@@ -174,15 +301,31 @@ public sealed class PluginBuilder
     }
 
     /// <summary>Hide a command from the feature menu without removing its shortcut.</summary>
+    /// <param name="command">ID passed to FeatureMenu. Buttons and shortcuts can still run the command.</param>
     public void RemoveFeatureMenu(string command) => FeatureActions[command] = null;
 
     internal readonly List<(EditorEvent Event, Action<Editor> Run)> Events = new();
     internal readonly List<(string Action, string Gesture)> Gestures = new();
 
     /// <summary>Describe a mouse gesture for plugins that display input help.</summary>
+    /// <param name="action">Short description shown in shortcut help.</param>
+    /// <param name="gesture">Pointer instructions such as Right drag. Register the actual behavior with Input.</param>
     public void Gesture(string action, string gesture) => Gestures.Add((action, gesture));
 
-    internal readonly List<Action<Editor, RoutedEventArgs>> Inputs = new();
+    internal readonly List<(int Priority, Action<Editor, RoutedEventArgs> Run)> Inputs = new();
+    internal readonly List<(string Id, CommandMiddleware Run)> Wrappers = [];
+    internal readonly Dictionary<string, Func<string[], CancellationToken, Task<int>>> Cli = new();
+
+    /// <summary>Wrap the final command binding. The first wrapper runs first and finishes last.</summary>
+    /// <param name="id">ID of the command to intercept, such as Save. Registration alone does not create a command.</param>
+    /// <param name="run">Await the supplied continuation once to proceed, or return without calling it to stop the action.</param>
+    public void WrapCommand(string id, CommandMiddleware run) => Wrappers.Add((id, run));
+
+    /// <summary>Register a headless command invoked with --plugin followed by the plugin ID and command name.</summary>
+    /// <param name="name">Name after the plugin ID, for example count in --plugin example.map count.</param>
+    /// <param name="run">Receives the remaining arguments and a cancellation token. Return zero for success. No editor or window lifecycle is available.</param>
+    public void CliCommand(string name, Func<string[], CancellationToken, Task<int>> run) =>
+        Cli.Add(name, run);
 
     /// <summary>Adds a control. Reuse a control or page ID to replace it.</summary>
     /// <param name="id">A case-sensitive name such as center.button.</param>
@@ -219,25 +362,33 @@ public sealed class PluginBuilder
     /// <param name="run">Action to run on the UI thread with the current editor.</param>
     /// <param name="shortcut">Optional key binding. Leave it out to run the command only by ID.</param>
     public void Command(string id, Action<Editor> run, Shortcut? shortcut = null) =>
-        Commands[id] = new(run, shortcut);
+        Commands[id] = new(
+            (editor, _) =>
+            {
+                run(editor);
+                return Task.CompletedTask;
+            },
+            shortcut
+        );
 
     /// <summary>Registers an action under the shortcut’s ID.</summary>
-    /// <param name="shortcut">Pass a built-in shortcut such as Keybinds.World to keep the user’s key choices.</param>
+    /// <param name="shortcut">The key binding shown in Settings. Its ID becomes the command ID.</param>
     /// <param name="run">Action to run when the key matches or the editor runs this ID.</param>
     public void Command(Shortcut shortcut, Action<Editor> run) => Command(shortcut.Id, run, shortcut);
 
     /// <summary>Removes a command and its shortcut. Remove its button separately if needed.</summary>
-    /// <param name="id">Exact command ID, for example Keybinds.World.Id.</param>
+    /// <param name="id">Exact command ID, for example World.</param>
     public void RemoveCommand(string id) => Commands[id] = null;
 
-    /// <summary>Runs a callback whenever the chosen event occurs. Plugins run in registration order.</summary>
+    /// <summary>Runs a callback whenever the chosen event occurs. Callbacks run in plugin order except Closed, which runs in reverse.</summary>
     /// <param name="when">The event to listen for.</param>
     /// <param name="run">Receives the editor on the UI thread. Keep frequent callbacks short.</param>
     public void On(EditorEvent when, Action<Editor> run) => Events.Add((when, run));
 
-    /// <summary>Handles map pointer events and editor key presses. The last plugin registered runs first.</summary>
+    /// <summary>Handles map pointer events and editor key presses. Higher priorities run first. Later plugins win ties.</summary>
     /// <param name="run">Check the event type before using it. Set Handled to true to stop further plugin input handlers.</param>
-    public void Input(Action<Editor, RoutedEventArgs> run) => Inputs.Add(run);
+    /// <param name="priority">Higher priorities run first. Ties use reverse plugin order.</param>
+    public void Input(Action<Editor, RoutedEventArgs> run, int priority = 0) => Inputs.Add((priority, run));
 }
 
 internal record FeatureAction(string Label, Func<Editor, bool>? Available, int Order, string Group);
@@ -251,4 +402,4 @@ internal record Contribution(
     string PageId = ""
 );
 
-internal record EditorCommand(Action<Editor> Run, Shortcut? Shortcut);
+internal record EditorCommand(Func<Editor, CancellationToken, Task> Run, Shortcut? Shortcut);

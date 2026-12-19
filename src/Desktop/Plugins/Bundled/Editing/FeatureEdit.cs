@@ -2,17 +2,23 @@ using Avalonia;
 
 namespace AtlasForge;
 
+internal enum ReshapeMode
+{
+    Square,
+    Straighten,
+    Circularize,
+}
+
 // Stage the whole operation before changing the document or its spatial index.
 internal sealed partial class FeatureEdit(Document doc, IReadOnlyList<Key> selection, bool preview = false)
 {
     // Menu availability must not consume IDs or change document history.
     long temporary = long.MinValue;
 
-    Feature NewNode(Point point) =>
-        preview ? new(Key.N(temporary++), 0, point, [], Feature.Empty) : doc.Node(point);
+    Feature NewNode(Point point) => preview ? new(Key.N(temporary++), 0, point, [], null) : doc.Node(point);
 
     Feature NewWay(long[] ids) =>
-        preview ? new(new(Kind.Way, temporary++), 0, default, ids, Feature.Empty) : doc.Way(ids, false);
+        preview ? new(new(Kind.Way, temporary++), 0, default, ids, null) : doc.Way(ids, false);
 
     public bool HasChanges => updates.Count != 0 || removed.Count != 0;
     readonly Dictionary<Key, Feature> updates = new();
@@ -38,11 +44,11 @@ internal sealed partial class FeatureEdit(Document doc, IReadOnlyList<Key> selec
 
     void Put(Feature f) => updates[f.Key] = f;
 
-    public void Apply()
+    public void Apply(string? origin = null)
     {
         if (preview)
             throw new InvalidOperationException("A menu preview cannot be committed.");
-        doc.CommitBatch(updates.Values, removed.Values);
+        doc.CommitBatch(updates.Values, removed.Values, origin);
     }
 
     public Feature[] Nodes() =>
@@ -69,21 +75,21 @@ internal sealed partial class FeatureEdit(Document doc, IReadOnlyList<Key> selec
         }
     }
 
-    public void Reshape(Shortcut command)
+    public void Reshape(ReshapeMode command)
     {
         var features = Selected();
-        if (command == Keybinds.Square && features.Any(f => f.Key.Type != Kind.Way))
+        if (command == ReshapeMode.Square && features.Any(f => f.Key.Type != Kind.Way))
             return;
         if (features.All(f => f.Key.Type == Kind.Node))
         {
-            if (features.Length == 1 && command == Keybinds.Straighten)
+            if (features.Length == 1 && command == ReshapeMode.Straighten)
             {
                 var n = features[0];
                 var ways = Ways(n.Key);
                 if (ways.Length != 1)
                     throw new InvalidOperationException("Select a vertex on one way.");
                 var w = ways[0];
-                var i = Array.IndexOf(w.Nodes, n.Key.Id);
+                var i = w.Nodes.IndexOf(n.Key.Id);
                 if (!w.Closed && (i == 0 || i == w.Nodes.Length - 1))
                     throw new InvalidOperationException("Select an interior vertex.");
                 var a = Node(i == 0 ? w.Nodes[^2] : w.Nodes[i - 1]).Position;
@@ -96,7 +102,7 @@ internal sealed partial class FeatureEdit(Document doc, IReadOnlyList<Key> selec
                 Position(features, [p]);
                 return;
             }
-            if (command == Keybinds.Straighten)
+            if (command == ReshapeMode.Straighten)
             {
                 Transform(Geometry.Straighten);
                 return;
@@ -113,11 +119,11 @@ internal sealed partial class FeatureEdit(Document doc, IReadOnlyList<Key> selec
             if (nodes.Any(n => updates.ContainsKey(n.Key)))
                 throw new InvalidOperationException("Reshape adjacent ways separately.");
             var points = nodes.Select(n => n.Position).ToArray();
-            if (command == Keybinds.Square)
+            if (command == ReshapeMode.Square)
                 Position(nodes, Geometry.Square(points, w.Closed));
-            else if (command == Keybinds.Straighten && !w.Closed)
+            else if (command == ReshapeMode.Straighten && !w.Closed)
                 Position(nodes, Geometry.Straighten(points));
-            else if (command == Keybinds.Circularize && w.Closed)
+            else if (command == ReshapeMode.Circularize && w.Closed)
                 Circle(w, nodes, points);
             else
                 throw new InvalidOperationException("Straighten an open line or circularize a closed way.");
@@ -152,7 +158,7 @@ internal sealed partial class FeatureEdit(Document doc, IReadOnlyList<Key> selec
         }
         ids.Add(ids[0]);
         if (divisions > 1)
-            Put(way with { Nodes = ids.ToArray() });
+            Put(way with { Nodes = [.. ids] });
     }
 
     public void Paste(Feature[] source, Key[] roots, Point target)
@@ -171,8 +177,8 @@ internal sealed partial class FeatureEdit(Document doc, IReadOnlyList<Key> selec
                     Key = map[f.Key],
                     Version = 0,
                     Position = position,
-                    Tags = new(f.Tags),
-                    Nodes = f.Nodes.Select(id => map[Key.N(id)].Id).ToArray(),
+                    Tags = new Dictionary<string, string>(f.Tags),
+                    Nodes = [.. f.Nodes.Select(id => map[Key.N(id)].Id)],
                 }
             );
         }

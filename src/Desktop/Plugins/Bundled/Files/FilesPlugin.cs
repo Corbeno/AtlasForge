@@ -1,35 +1,37 @@
 using Avalonia.Platform.Storage;
 using static AtlasForge.Ui;
-using B = AtlasForge.Keybinds;
 
 namespace AtlasForge;
 
 /// <summary>Registers local file commands and opens a file supplied at startup.</summary>
-internal sealed class FilesPlugin : IAtlasPlugin
+public sealed class FilesPlugin : IAtlasPlugin
 {
+    readonly FilesKeys bindings = new();
+
     Editor editor = null!;
 
+    /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
         p.On(EditorEvent.Starting, e => editor = e);
-        p.Command(B.Open, _ => Open());
-        p.Command(B.Save, e => StartSave(false));
-        p.Command(B.Export, e => StartSave(true));
+        p.CommandAsync(bindings.Open, (_, token) => Open(token));
+        p.CommandAsync(bindings.Save, (e, token) => e.RunBusy(() => Save(false, token)));
+        p.CommandAsync(bindings.Export, (e, token) => e.RunBusy(() => Save(true, token)));
         p.Add(
             "files",
             UiSlot.HeaderLeft,
             e =>
                 Row(
                     4,
-                    e.CommandButton("Open", "open", B.Open, flat: true),
-                    e.CommandButton("Save", "save", B.Save, flat: true),
-                    e.CommandButton("Export", "export", B.Export, flat: true)
+                    e.CommandButton("Open", "open", bindings.Open, flat: true),
+                    e.CommandButton("Save", "save", bindings.Save, flat: true),
+                    e.CommandButton("Export", "export", bindings.Export, flat: true)
                 ),
             20
         );
         p.On(EditorEvent.Ready, e =>
         {
-            if (Program.Args.FirstOrDefault() is string arg && File.Exists(arg))
+            if (PluginHost.Args.FirstOrDefault() is string arg && File.Exists(arg))
             {
                 e.Downloads.Reset(false);
                 e.IsLocal = true;
@@ -37,17 +39,15 @@ internal sealed class FilesPlugin : IAtlasPlugin
         });
         p.On(EditorEvent.Opened, e =>
         {
-            if (Program.Args.FirstOrDefault() is string arg && File.Exists(arg))
+            if (PluginHost.Args.FirstOrDefault() is string arg && File.Exists(arg))
             {
-                Open(arg);
+                _ = Open(e.DocumentLifetime, arg);
             }
         });
     }
 
-    async void StartSave(bool diff) => await editor.RunBusy(() => Save(diff));
-
     /// <summary>Opens the startup file or asks the user to choose a local map.</summary>
-    async void Open(string? path = null)
+    async Task Open(CancellationToken token, string? path = null)
     {
         if (editor.IsBusy)
             return;
@@ -71,7 +71,8 @@ internal sealed class FilesPlugin : IAtlasPlugin
                 if (path == null || !await editor.MayDiscard())
                     return;
             }
-            await editor.RunBusy(() => Load(path));
+            if (!token.IsCancellationRequested)
+                await editor.RunBusy(() => Load(path, token));
         }
         catch (Exception e)
         {
@@ -81,7 +82,8 @@ internal sealed class FilesPlugin : IAtlasPlugin
 
     /// <summary>Reads a local map in the background and replaces the document only after a successful read.</summary>
     /// <param name="path">Local path to the OSM file.</param>
-    async Task Load(string path)
+    /// <param name="token">Stop if the current document is replaced.</param>
+    async Task Load(string path, CancellationToken token)
     {
         editor.IsEnabled = false;
         try
@@ -92,6 +94,8 @@ internal sealed class FilesPlugin : IAtlasPlugin
                 d.Merge(Osm.Open(path));
                 return d;
             });
+            if (token.IsCancellationRequested)
+                return;
             FrameDocument(editor.Camera, doc);
             editor.Replace(doc, Path.GetFileName(path), false);
         }
@@ -123,7 +127,8 @@ internal sealed class FilesPlugin : IAtlasPlugin
 
     /// <summary>Applies pending tags and writes a snapshot of the document.</summary>
     /// <param name="diff">True exports only changes. False saves the full map and marks the snapshot as saved.</param>
-    async Task Save(bool diff)
+    /// <param name="token">Stop if the current document is replaced.</param>
+    async Task Save(bool diff, CancellationToken token)
     {
         if (!editor.ApplyPendingEdits())
             return;
@@ -150,7 +155,7 @@ internal sealed class FilesPlugin : IAtlasPlugin
                     FileTypeChoices = [new(diff ? "OSM changes" : "OSM XML") { Patterns = ["*." + ext] }],
                 }
             );
-            if (file?.TryGetLocalPath() is not string path)
+            if (token.IsCancellationRequested || file?.TryGetLocalPath() is not string path)
                 return;
             var changes = diff ? [] : editor.Doc.UnsavedChanges.ToArray();
             var snapshot = editor.Doc.Snapshot(diff);

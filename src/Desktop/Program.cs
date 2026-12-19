@@ -20,25 +20,48 @@ static class Program
         Trace.WriteLine(msg);
     }
 
+    static int PluginCommand(string[] args)
+    {
+        if (args.Length < 3)
+            throw new ArgumentException("Usage: --plugin ID COMMAND [arguments]");
+        var root = Path.GetDirectoryName(MapView.FilePath)!;
+        var store = new PluginStore(root);
+        var registry = new PluginRegistry();
+        registry.Start(store.Entries, root, args.Contains("--safe-mode"), args[1]);
+        using var cancel = new CancellationTokenSource();
+        void Cancel(object? sender, ConsoleCancelEventArgs e)
+        {
+            e.Cancel = true;
+            cancel.Cancel();
+        }
+        Console.CancelKeyPress += Cancel;
+        try
+        {
+            return registry.RunCli(args[1], args[2], args[3..], cancel.Token).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            Console.CancelKeyPress -= Cancel;
+        }
+    }
+
     [STAThread]
     public static int Main(string[] args)
     {
         Args = args;
+        PluginHost.Initialize(args, Log);
+        if (!args.Contains("--imports") && args.Any(a => a is "--smoke" or "--test" or "--test-updater"))
+            System.Runtime.Loader.AssemblyLoadContext.Default.Resolving += BundledPlugins.ResolveDiagnostic;
         try
         {
+            if (args.FirstOrDefault() == "--plugin")
+                return PluginCommand(args);
             if (args.Contains("--test-updater"))
             {
                 Checks.VerifyUpdater().GetAwaiter().GetResult();
                 return 0;
             }
-            if (args.FirstOrDefault() is "--bundle-presets" or "--bundle-brands")
-                return PresetStore
-                    .Refresh(
-                        args[0] == "--bundle-brands" ? PresetStore.Brands : PresetStore.Schema,
-                        args.ElementAtOrDefault(1) ?? "latest"
-                    )
-                    .GetAwaiter()
-                    .GetResult();
+
             if (args.Contains("--test"))
             {
                 Checks.Run();
@@ -103,19 +126,67 @@ static partial class Checks
         Verify();
         var watch = Stopwatch.StartNew();
         var doc = new Document();
-        var data = Program.Args.Length == 1 ? Editor.Synthetic(32).ToList() : Osm.Open(Program.Args[^1]);
+        var data = Program.Args.Length == 1 ? SmokeEditor.Synthetic(32).ToList() : Osm.Open(Program.Args[^1]);
         Program.Log($"Read {data.Count} objects in {watch.ElapsedMilliseconds} ms");
         watch.Restart();
         doc.Merge(data);
         Program.Log($"Indexed {doc.Index.Shapes.Count} shapes in {watch.ElapsedMilliseconds} ms");
         watch.Restart();
         var meshes = doc
-            .Index.Buckets.AsParallel()
-            .Select(k => Mesh.Build(k.Key, k.Value.Values.ToArray()))
+            .Index.Cells.AsParallel()
+            .Select(cell => Mesh.Build(cell, doc.Index.CellShapes(cell)))
             .ToArray();
         Program.Log(
             $"Built {meshes.Length} batches, {meshes.Sum(m => m.Lines.Length)} instances, {meshes.Sum(m => m.Fills.Length) / 3} triangles in {watch.ElapsedMilliseconds} ms"
         );
+    }
+
+    static Window ImportedSmoke()
+    {
+        var scratch = Directory.CreateTempSubdirectory("AtlasForge-imports-");
+        Environment.SetEnvironmentVariable("ATLASFORGE_DATA", scratch.FullName);
+        var root = Path.GetDirectoryName(MapView.FilePath)!;
+        var installer = new PluginStore(root, includeBundled: false);
+        foreach (var name in BundledPlugins.Names)
+        {
+            using var dll = File.OpenRead(BundledPlugins.PathFor(name));
+            var entry = installer.Install(dll);
+            installer.Entries.Add(entry);
+            if (entry.Enabled || installer.Toggle(entry, true) != null)
+                throw new Exception("Expected a disabled import and successful approval.");
+        }
+        var store = new PluginStore(root, includeBundled: false);
+        var editor = new SmokeEditor(store);
+        void Check()
+        {
+            if (
+                store.Entries.Count != 11
+                || store.Entries.Any(e =>
+                    e.Bundled
+                    || e.State != PluginState.Ready
+                    || e.Error != null
+                    || System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(e.Assembly!)
+                        is not PluginContext
+                )
+            )
+                throw new Exception(
+                    "Imported plugin failure: "
+                        + string.Join(", ", store.Entries.Select(e => e.Id + " " + e.Error))
+                );
+        }
+        Check();
+        // Resolve strongly typed diagnostic probes against the imported instances only.
+        System.Runtime.Loader.AssemblyLoadContext.Default.Resolving += (_, name) =>
+            store.Entries.FirstOrDefault(e => e.AssemblyName == name.Name)?.Assembly;
+        editor.Closing += (_, _) => Check();
+        editor.Closed += (_, _) =>
+        {
+            if (store.Entries.Any(e => e.State != PluginState.Stopped || e.Error != null))
+                throw new Exception("Imported shutdown failed.");
+            scratch.Delete(true);
+            Program.Log("All 11 plugins ran and stopped as imports.");
+        };
+        return editor.RunSmoke();
     }
 
     public static Window Smoke()
@@ -125,9 +196,11 @@ static partial class Checks
         {
             var store = new PluginStore(Path.GetTempPath(), defaultsOnly: true);
             store.Entries.Add(new("shader-test", "Shader test", () => new ShaderTestPlugin()));
-            return new Editor(store).RunSmoke();
+            return new SmokeEditor(store).RunSmoke();
         }
 #endif
-        return new Editor().RunSmoke();
+        if (Program.Args.Contains("--imports"))
+            return ImportedSmoke();
+        return new SmokeEditor().RunSmoke();
     }
 }

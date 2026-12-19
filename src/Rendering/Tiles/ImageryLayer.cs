@@ -5,10 +5,15 @@ using Avalonia.Threading;
 
 namespace AtlasForge.Rendering;
 
+/// <summary>A geographic shift applied to imagery without moving map data.</summary>
+/// <param name="East">Meters east, negative for west.</param>
+/// <param name="North">Meters north, negative for south.</param>
 public readonly record struct ImageryOffset(double East, double North)
 {
+    /// <summary>Convert the offset to a displacement in world units at the given world position.</summary>
     public Point Project(Point center) => new Point(East, -North) / Mercator.Meters(center);
 
+    /// <summary>Return the new alignment after dragging by delta logical pixels at the camera's scale.</summary>
     public ImageryOffset Drag(Point delta, Camera camera)
     {
         var m = Mercator.Meters(camera.Center) / camera.Scale;
@@ -17,8 +22,12 @@ public readonly record struct ImageryOffset(double East, double North)
 }
 
 // Visible tiles only. Keep imagery in a bounded session cache, separate from the OSM disk cache.
+/// <summary>Loads and caches satellite tiles for the imagery pass.</summary>
+/// <param name="redraw">Request a frame when a tile changes.</param>
+/// <param name="status">Display loading, pause or error messages.</param>
 public sealed class ImageryLayer(Action redraw, Action<string> status) : IDisposable
 {
+    /// <summary>Attribution text for the built-in imagery source.</summary>
     public const string Credit =
         "Esri World Imagery · Esri, Vantor, Earthstar Geographics, GIS User Community";
     const int MaxZoom = 19;
@@ -33,11 +42,23 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
     DateTimeOffset retry;
     bool online;
     bool disposed;
+
+    /// <summary>True when the layer is enabled, including while downloads are paused.</summary>
     public bool Active { get; private set; }
+
+    /// <summary>Displacement in world units to apply when drawing the imagery.</summary>
     public Point Shift { get; private set; }
+
+    /// <summary>Tile keys covering the current view after alignment.</summary>
     public IReadOnlyList<Raster> Visible => visible;
+
+    /// <summary>Cached bitmaps owned by this layer. Do not dispose them or assume every visible tile is ready.</summary>
     public IReadOnlyDictionary<Raster, Bitmap> Images => images;
+
+    /// <summary>Visible tiles with imagery available, including lower resolution replacements.</summary>
     public int Ready => visible.Count(k => images.ContainsKey(Available(k)));
+
+    /// <summary>Number of visible tiles at the requested zoom.</summary>
     public int Total => visible.Count;
 
     internal static string Url(Raster key) =>
@@ -57,6 +78,11 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
         return key;
     }
 
+    /// <summary>Update tile coverage when the camera, alignment or download settings change.</summary>
+    /// <param name="camera">Supplies the current world rectangle and zoom.</param>
+    /// <param name="enabled">Whether to display the layer.</param>
+    /// <param name="network">Allow new requests when true. Cached tiles remain usable offline.</param>
+    /// <param name="offset">Geographic shift to apply to the images.</param>
     public void Update(Camera camera, bool enabled, bool network, ImageryOffset offset)
     {
         if (disposed || !enabled && !Active)
@@ -201,6 +227,7 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
         }
     }
 
+    /// <summary>Cancel outstanding requests and release cached bitmaps. The layer owner calls this on close.</summary>
     public void Dispose()
     {
         disposed = true;

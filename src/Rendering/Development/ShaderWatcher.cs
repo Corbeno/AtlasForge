@@ -119,14 +119,18 @@ internal sealed class ShaderWatcher : IDisposable
 public sealed partial class MapRenderer
 {
     ShaderWatcher? watcher;
+
+    /// <summary>Debug notification on the UI thread. Null means reload succeeded, otherwise the message explains the failure.</summary>
     public event Action<string?>? ShaderReloaded;
 
+    /// <summary>Optional Debug directory overriding all shader paths, including the profile header.</summary>
     public string? ShaderDirectory { get; set; }
     static readonly string? Profiles = typeof(MapRenderer)
         .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
         .FirstOrDefault(a => a.Key == "ShaderDirectory")
         ?.Value;
 
+    /// <summary>Map watched shader filenames to disk paths. Pass true for OpenGL ES or false for desktop GL.</summary>
     public Dictionary<string, string> ShaderFiles(bool es)
     {
         var files = new Dictionary<string, string>();

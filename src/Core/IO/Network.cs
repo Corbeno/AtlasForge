@@ -2,8 +2,10 @@ using System.Net;
 
 namespace AtlasForge.Core;
 
+/// <summary>HTTP settings shared by AtlasForge downloaders.</summary>
 public static class Network
 {
+    /// <summary>Create a client with the editor's user agent, decompression and request limits. Reuse and dispose the client you create.</summary>
     public static HttpClient Create()
     {
         var client = new HttpClient(

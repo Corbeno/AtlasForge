@@ -2,6 +2,9 @@ using Avalonia;
 
 namespace AtlasForge.Core;
 
+/// <summary>One object's change. Read the non-null side for its key.</summary>
+/// <param name="Before">Previous value, or null if newly added.</param>
+/// <param name="After">Result, or null if removed. Change notifications can also carry a delete record.</param>
 public record Edit(Feature? Before, Feature? After)
 {
     // Unsaved changes expose deletions as missing features. Keep the export records for history.
@@ -9,27 +12,97 @@ public record Edit(Feature? Before, Feature? After)
     internal Feature? DeletedAfter { get; init; }
 }
 
-public record Step(Edit[] Edits, long From, long To);
+internal record Step(Edit[] Edits, long From, long To, string? Origin);
 
+/// <summary>The loaded map and its undo history. Access the editor's document on the UI thread. Use Editor.Commit to refresh the window after an edit.</summary>
 public class Document
 {
-    public readonly Dictionary<Key, Feature> Items = new();
-    public readonly Dictionary<Key, Feature> Removed = new();
-    public readonly Dictionary<Key, HashSet<Key>> Parents = new();
-    public readonly SpatialIndex Index = new();
-    public readonly Stack<Step> Undo = new();
-    public readonly Stack<Step> Redo = new();
+    readonly Dictionary<Key, Feature> items = new();
+    readonly Dictionary<Key, Feature> removed = new();
+    readonly Dictionary<Key, HashSet<Key>> parents = new();
+
+    /// <summary>Map geometry for hit testing, box selection and drawing.</summary>
+    public SpatialIndex Index { get; } = new();
+
+    /// <summary>Live objects by key. This view changes when the document changes.</summary>
+    public IReadOnlyDictionary<Key, Feature> Items { get; }
+
+    /// <summary>Deletion records kept for file export. Find only returns live objects.</summary>
+    public IReadOnlyDictionary<Key, Feature> Removed { get; }
+
+    /// <summary>Create an empty map. Use Merge to populate it from a file or download.</summary>
+    public Document()
+    {
+        Items = items.AsReadOnly();
+        Removed = removed.AsReadOnly();
+    }
+
+    /// <summary>Number of steps available to undo.</summary>
+    public int UndoCount => undo.Count;
+
+    /// <summary>Number of steps available to redo.</summary>
+    public int RedoCount => redo.Count;
+
+    /// <summary>Increases on edits, history operations and merges, including after undo.</summary>
+    public long Revision { get; private set; }
+
+    /// <summary>Fires synchronously after a batch changes the map. Schedule follow-up edits after the callback returns.</summary>
+    public event Action<DocumentChange>? Changed;
+    bool notifying;
+
+    void CheckWritable()
+    {
+        if (notifying)
+            throw new InvalidOperationException("Schedule edits after change notification.");
+    }
+
+    readonly record struct Impact(HashSet<Key> Keys, Rect? Bounds);
+
+    void Publish(ChangeKind kind, IEnumerable<Edit> edits, Impact impact, string? origin = null)
+    {
+        Revision++;
+        if (Changed == null)
+            return;
+        var change = new DocumentChange(kind, Revision, [.. edits], origin)
+        {
+            AffectedKeys = [.. impact.Keys],
+            Bounds = impact.Bounds,
+        };
+        notifying = true;
+        try
+        {
+            Changed(change);
+        }
+        finally
+        {
+            notifying = false;
+        }
+    }
+
+    /// <summary>Start a group of changes to apply as a single undo step.</summary>
+    /// <param name="origin">Optional plugin ID reported on the change and later undo or redo.</param>
+    public EditTransaction BeginTransaction(string? origin = null) => new(this, origin);
+
+    readonly Stack<Step> undo = new();
+    readonly Stack<Step> redo = new();
     long next = -1;
-    long revision;
-    public long State;
+    long nextState;
+
+    /// <summary>Identifies the current position in edit history. Undo can restore an earlier value. Use Revision to detect stale work.</summary>
+    public long State { get; private set; }
     readonly Dictionary<Key, Edit> unsaved = new();
-    public int Changes;
+
+    /// <summary>Number of objects queued for change export, including deletions. A full save keeps this queue.</summary>
+    public int Changes { get; private set; }
+
+    /// <summary>True when live content differs from the last full save or initial load.</summary>
     public bool Dirty => unsaved.Count != 0;
 
     /// <summary>Net map edits since loading or saving. A missing side means creation or deletion.</summary>
     public IReadOnlyCollection<Edit> UnsavedChanges => unsaved.Values;
 
     /// <summary>Use the edits captured alongside a successful full snapshot as the new baseline.</summary>
+    /// <param name="snapshotChanges">Copy UnsavedChanges to an array when taking the full snapshot. Call only after writing that snapshot successfully.</param>
     public void MarkSaved(Edit[] snapshotChanges)
     {
         // Only these keys changed baseline. Edits made while writing the file still count.
@@ -40,7 +113,7 @@ public class Document
         }
     }
 
-    Feature? Stored(Key key) => Find(key) ?? Removed.GetValueOrDefault(key);
+    Feature? Stored(Key key) => Find(key) ?? removed.GetValueOrDefault(key);
 
     static Feature? Live(Feature? feature) => feature?.Action == "delete" ? null : feature;
 
@@ -66,22 +139,47 @@ public class Document
             && b != null
             && a.Version == b.Version
             && a.Position == b.Position
-            && a.Nodes.AsSpan().SequenceEqual(b.Nodes)
-            && a.Members.AsSpan().SequenceEqual(b.Members)
+            && a.Nodes.AsSpan().SequenceEqual(b.Nodes.AsSpan())
+            && a.Members.AsSpan().SequenceEqual(b.Members.AsSpan())
             && a.Tags.Count == b.Tags.Count
             && a.Tags.All(pair => b.Tags.GetValueOrDefault(pair.Key) == pair.Value)
         );
 
+    /// <summary>Reserve a negative ID for a new local object in this document.</summary>
     public long Allocate() => next--;
 
-    public Feature? Find(Key key) => Items.GetValueOrDefault(key);
+    /// <summary>Classify the feature as point, vertex, line, area or relation using its tags and loaded parents.</summary>
+    public string Geometry(Feature f) =>
+        f.Key.Type switch
+        {
+            Kind.Node => Users(f.Key).Any(k => k.Type == Kind.Way) ? "vertex" : "point",
+            Kind.Way => f.Area ? "area" : "line",
+            _ => "relation",
+        };
 
-    public IEnumerable<Key> Users(Key k) => Parents.TryGetValue(k, out var set) ? set : Array.Empty<Key>();
+    /// <summary>Look up a live feature. Returns null for deleted or unloaded objects.</summary>
+    public Feature? Find(Key key) => items.GetValueOrDefault(key);
 
-    public Feature Node(Point pt) => new(Key.N(Allocate()), 0, Mercator.Clamp(pt), [], Feature.Empty);
+    /// <summary>Enumerate loaded parent ways and relations that refer to this key. Copy the keys before editing.</summary>
+    /// <param name="k">Key of a child, for example Key.N(nodeId). Results only include parents in the current document.</param>
+    public IEnumerable<Key> Users(Key k)
+    {
+        if (parents.TryGetValue(k, out var set))
+            foreach (var key in set)
+                yield return key;
+    }
 
+    internal bool IsShared(Key k) => parents.TryGetValue(k, out var set) && set.Count > 1;
+
+    /// <summary>Prepare a new node at a projected map position. Commit it to add it to the document.</summary>
+    /// <param name="pt">A world position such as editor.Camera.World(editor.Mouse). Coordinates are clamped to the map.</param>
+    public Feature Node(Point pt) => new(Key.N(Allocate()), 0, Mercator.Clamp(pt), [], null);
+
+    /// <summary>Prepare a new way without inserting it.</summary>
+    /// <param name="ids">Node IDs in drawing order. Repeat the first ID at the end for a closed way.</param>
+    /// <param name="area">Set the area=yes tag. This does not close the outline for you.</param>
     public Feature Way(long[] ids, bool area) =>
-        new(new(Kind.Way, Allocate()), 0, default, ids, area ? new() { { "area", "yes" } } : Feature.Empty);
+        new(new(Kind.Way, Allocate()), 0, default, ids, area ? new() { { "area", "yes" } } : null);
 
     readonly HashSet<Key> sharedChanges = new();
 
@@ -90,34 +188,36 @@ public class Document
         void Register(Key k)
         {
             bool wasShared =
-                k.Type == Kind.Node && Parents.TryGetValue(k, out var before) && before.Count > 1;
+                k.Type == Kind.Node && parents.TryGetValue(k, out var before) && before.Count > 1;
             if (attach)
             {
-                if (!Parents.TryGetValue(k, out var set))
-                    Parents[k] = set = new();
+                if (!parents.TryGetValue(k, out var set))
+                    parents[k] = set = new();
                 set.Add(item.Key);
             }
-            else if (Parents.TryGetValue(k, out var set) && set.Remove(item.Key) && set.Count == 0)
-                Parents.Remove(k);
+            else if (parents.TryGetValue(k, out var set) && set.Remove(item.Key) && set.Count == 0)
+                parents.Remove(k);
             if (
                 k.Type == Kind.Node
-                && wasShared != (Parents.TryGetValue(k, out var after) && after.Count > 1)
+                && wasShared != (parents.TryGetValue(k, out var after) && after.Count > 1)
             )
                 sharedChanges.Add(k);
         }
         foreach (var id in item.Nodes)
             Register(Key.N(id));
-        if (item.Members != null)
-            foreach (var m in item.Members)
-                Register(m.Ref);
+        foreach (var m in item.Members)
+            Register(m.Ref);
     }
 
-    public void Merge(IEnumerable<Feature> items)
+    /// <summary>Add previously unseen objects without creating an undo step. Existing and locally deleted keys are skipped.</summary>
+    /// <param name="incoming">Objects from a file or download. Use an edit transaction for changes that need undo.</param>
+    public void Merge(IEnumerable<Feature> incoming)
     {
+        CheckWritable();
         var added = new List<Key>();
-        foreach (var f in items)
+        foreach (var f in incoming)
         {
-            if (Items.ContainsKey(f.Key) || Removed.ContainsKey(f.Key))
+            if (items.ContainsKey(f.Key) || removed.ContainsKey(f.Key))
                 continue;
             if (f.Key.Id <= next)
                 next = f.Key.Id - 1;
@@ -125,40 +225,104 @@ public class Document
                 Changes++;
             if (f.Action == "delete")
             {
-                Removed.Add(f.Key, f);
+                removed.Add(f.Key, f);
+                added.Add(f.Key);
                 continue;
             }
-            Items.Add(f.Key, f);
+            items.Add(f.Key, f);
             Link(f, true);
             added.Add(f.Key);
         }
-        Refresh(added);
+        var impact = Refresh(added);
+        if (added.Count > 0)
+            Publish(ChangeKind.Merge, added.Select(key => new Edit(null, Stored(key))), impact);
     }
 
-    void Refresh(IEnumerable<Key> keys)
+    Impact Refresh(IEnumerable<Key> keys)
     {
         var affected = new HashSet<Key>(keys);
         foreach (var k in affected.ToArray())
-            if (k.Type == Kind.Node && Parents.TryGetValue(k, out var ways))
+            if (k.Type == Kind.Node && parents.TryGetValue(k, out var ways))
                 affected.UnionWith(ways);
         affected.UnionWith(sharedChanges);
         sharedChanges.Clear();
+        Rect? bounds = null;
+        void Include(Key key)
+        {
+            if (Changed == null || !Index.Shapes.TryGetValue(key, out var shape))
+                return;
+            var box = shape.Box;
+            // Zero-width node and axis-aligned way bounds still contribute their endpoints.
+            bounds = bounds is { } prior
+                ? new Rect(
+                    new Point(Math.Min(prior.Left, box.Left), Math.Min(prior.Top, box.Top)),
+                    new Point(Math.Max(prior.Right, box.Right), Math.Max(prior.Bottom, box.Bottom))
+                )
+                : box;
+        }
         foreach (var k in affected)
-            if (k.Type != Kind.Relation)
-                Index.Update(k, this);
+        {
+            if (k.Type == Kind.Relation)
+                continue;
+            Include(k);
+            Index.Update(k, this);
+            Include(k);
+        }
+        return new Impact(affected, bounds);
     }
 
-    public void Commit(IEnumerable<Feature> updates, Feature? delete = null) =>
-        CommitBatch(updates, delete == null ? [] : [delete]);
+    /// <summary>Record one undo step. In a window prefer Editor.Commit so the map and selection also refresh.</summary>
+    /// <param name="updates">New or replacement features, once per key.</param>
+    /// <param name="delete">Optional current feature to remove. Update any parents in the same step.</param>
+    /// <param name="origin">Optional plugin ID for change listeners.</param>
+    public void Commit(IEnumerable<Feature> updates, Feature? delete = null, string? origin = null) =>
+        CommitBatch(updates, delete == null ? [] : [delete], origin);
 
     /// <summary>Apply changes together, checking references against the resulting document.</summary>
-    public void CommitBatch(IEnumerable<Feature> updates, IEnumerable<Feature> deletions)
+    /// <param name="updates">New or replacement objects, once per key.</param>
+    /// <param name="deletions">Current objects to remove. Keep their keys out of updates.</param>
+    /// <param name="origin">Optional plugin ID for the change and its undo history.</param>
+    /// <param name="expectedRevision">Reject the edit if the document changed since this revision.</param>
+    public void CommitBatch(
+        IEnumerable<Feature> updates,
+        IEnumerable<Feature> deletions,
+        string? origin = null,
+        long? expectedRevision = null
+    )
     {
+        CheckWritable();
+        var start = expectedRevision ?? Revision;
         var edits = updates
             .Select(f => new Edit(Find(f.Key), f with { Action = f.Key.Id < 0 ? "create" : "modify" }))
             .ToList();
         var removed = deletions.ToDictionary(f => f.Key);
         var changed = edits.ToDictionary(e => e.After!.Key, e => e.After!);
+        if (start != Revision)
+            throw new InvalidOperationException("The document changed. Recompute the edit.");
+        foreach (var f in changed.Values)
+        {
+            var prior = Find(f.Key);
+            if (
+                Removed.ContainsKey(f.Key)
+                || !Enum.IsDefined(f.Key.Type)
+                || f.Nodes.IsDefault
+                || f.Members.IsDefault
+                || f.Key.Type != Kind.Way && f.Nodes.Length != 0
+                || f.Key.Type != Kind.Relation && f.Members.Length != 0
+                || f.Key.Type == Kind.Node && !double.IsFinite(f.Position.X + f.Position.Y)
+                || f.Key.Type == Kind.Way && f.Nodes.Length < 2
+                || f.Tags.Any(t => string.IsNullOrWhiteSpace(t.Key) || t.Value == null)
+                || f.Members.Any(m => m == null || m.Role == null)
+            )
+                throw new InvalidOperationException($"Invalid feature {f.Key}.");
+            // Extracts can contain unresolved references. Preserve those already present.
+            bool Missing(Key key) => !changed.ContainsKey(key) && !items.ContainsKey(key);
+            if (
+                f.Nodes.Any(id => Missing(Key.N(id)) && prior?.Nodes.Contains(id) != true)
+                || f.Members.Any(m => Missing(m.Ref) && prior?.Members.Any(old => old.Ref == m.Ref) != true)
+            )
+                throw new InvalidOperationException($"Missing reference in {f.Key}.");
+        }
         foreach (var delete in removed.Values)
         {
             if (
@@ -173,26 +337,31 @@ public class Document
             removed.Count > 0
             && changed.Values.Any(f =>
                 f.Nodes.Any(id => removed.ContainsKey(Key.N(id)))
-                || f.Members?.Any(m => removed.ContainsKey(m.Ref)) == true
+                || f.Members.Any(m => removed.ContainsKey(m.Ref))
             )
         )
             throw new InvalidOperationException("This object is still referenced.");
-        Record(edits);
+        Record(edits, ChangeKind.Commit, origin);
     }
 
-    void Record(List<Edit> edits)
+    void Record(List<Edit> edits, ChangeKind kind, string? origin = null)
     {
         if (edits.Count == 0)
             return;
-        var step = new Step(edits.ToArray(), State, ++revision);
-        Apply(step, true);
-        Undo.Push(step);
-        Redo.Clear();
+        var step = new Step(edits.ToArray(), State, ++nextState, origin);
+        var impact = Apply(step, true);
+        undo.Push(step);
+        redo.Clear();
+        Publish(kind, step.Edits, impact, origin);
     }
 
     /// <summary>Restore unsaved objects to their saved state together in one undoable step.</summary>
-    public void Revert(IEnumerable<Key> keys)
+    /// <param name="keys">Unsaved objects to restore. Related objects may also need restoring.</param>
+    /// <param name="origin">Optional plugin ID for change listeners.</param>
+    /// <exception cref="InvalidOperationException">A reference prevents restoring this group safely.</exception>
+    public void Revert(IEnumerable<Key> keys, string? origin = null)
     {
+        CheckWritable();
         var restore = new Dictionary<Key, Feature?>();
         var pending = new Queue<Key>(keys);
         while (pending.TryDequeue(out var key))
@@ -206,7 +375,7 @@ public class Document
             foreach (var id in original.Nodes)
                 if (Find(Key.N(id)) == null)
                     pending.Enqueue(Key.N(id));
-            foreach (var member in original.Members ?? [])
+            foreach (var member in original.Members)
                 if (Find(member.Ref) == null)
                     pending.Enqueue(member.Ref);
         }
@@ -233,7 +402,7 @@ public class Document
                     continue;
                 var updated = way with
                 {
-                    Nodes = saved.Nodes.Where(id => restoredNodes.Contains(id) || !Deleted(id)).ToArray(),
+                    Nodes = [.. saved.Nodes.Where(id => restoredNodes.Contains(id) || !Deleted(id))],
                 };
                 restore[key] = SameContent(saved, updated) ? saved : updated;
             }
@@ -259,7 +428,7 @@ public class Document
                 throw new InvalidOperationException(
                     $"Revert {parent} as a group. Removing this vertex would leave an invalid way."
                 );
-            var updated = way with { Nodes = ids.ToArray() };
+            var updated = way with { Nodes = [.. ids] };
             // Removing an inserted vertex may also undo the way's only edit.
             var saved = unsaved.GetValueOrDefault(parent)?.Before;
             restore[parent] = SameContent(saved, updated) ? saved : updated;
@@ -269,50 +438,65 @@ public class Document
                 Live(feature) is { } item
                 && (
                     item.Nodes.Any(id => removed.Contains(Key.N(id)))
-                    || item.Members?.Any(m => removed.Contains(m.Ref)) == true
+                    || item.Members.Any(m => removed.Contains(m.Ref))
                 )
             )
                 throw new InvalidOperationException(
                     $"The saved version of {item.Key} still uses this object."
                 );
 
-        Record(restore.Select(pair => new Edit(Stored(pair.Key), pair.Value)).ToList());
+        Record(
+            restore.Select(pair => new Edit(Stored(pair.Key), pair.Value)).ToList(),
+            ChangeKind.Revert,
+            origin
+        );
     }
 
+    /// <summary>Undo one step when forward is false or redo one when true. Does nothing if the corresponding stack is empty.</summary>
+    /// <param name="forward">True to redo, false to undo. Refresh the window after a direct history change.</param>
     public void History(bool forward)
     {
-        if (!(forward ? Redo : Undo).TryPop(out var step))
+        CheckWritable();
+        if (!(forward ? redo : undo).TryPop(out var step))
             return;
-        Apply(step, forward);
-        (forward ? Undo : Redo).Push(step);
+        var impact = Apply(step, forward);
+        (forward ? undo : redo).Push(step);
+        Publish(
+            forward ? ChangeKind.Redo : ChangeKind.Undo,
+            forward ? step.Edits : step.Edits.Select(e => new Edit(e.After, e.Before)),
+            impact,
+            step.Origin
+        );
     }
 
-    void Apply(Step step, bool forward)
+    Impact Apply(Step step, bool forward)
     {
         var changed = new List<Key>();
         foreach (var e in step.Edits)
         {
             var k = (e.Before ?? e.After)!.Key;
+            if (k.Id <= next)
+                next = k.Id - 1;
             var f = forward ? e.After : e.Before;
             var baseline = unsaved.TryGetValue(k, out var prior)
                 ? prior.Before ?? prior.DeletedBefore
                 : Stored(k);
             Track(k, baseline, f);
-            if (Items.Remove(k, out var old))
+            if (items.Remove(k, out var old))
             {
                 Link(old, false);
                 if (old.Action != null)
                     Changes--;
             }
-            if (Removed.Remove(k))
+            if (removed.Remove(k))
                 Changes--;
             if (f != null)
             {
                 if (f.Action == "delete")
-                    Removed[k] = f;
+                    removed[k] = f;
                 else
                 {
-                    Items[k] = f;
+                    items[k] = f;
                     Link(f, true);
                 }
                 if (f.Action != null)
@@ -321,9 +505,11 @@ public class Document
             changed.Add(k);
         }
         State = forward ? step.To : step.From;
-        Refresh(changed);
+        return Refresh(changed);
     }
 
+    /// <summary>Copy immutable feature references for saving. Both modes include deletion records.</summary>
+    /// <param name="diff">True for just the export queue, false for the whole map.</param>
     public Feature[] Snapshot(bool diff) =>
-        Items.Values.Where(f => !diff || f.Action != null).Concat(Removed.Values).ToArray();
+        items.Values.Where(f => !diff || f.Action != null).Concat(removed.Values).ToArray();
 }

@@ -8,22 +8,32 @@ using Tags = System.Collections.Generic.Dictionary<string, string>;
 
 namespace AtlasForge;
 
-/// <summary>Lets the inspector use tagging data when a preset provider is enabled.</summary>
-internal interface IPresetSource
-{
-    PresetCatalog? Catalog { get; }
-    event Action<PresetCatalog>? Changed;
-}
-
 /// <summary>Loads tagging data and registers the preset picker and update controls.</summary>
-internal sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
+public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
 {
+    internal readonly PresetsKeys bindings = new();
+
     Editor editor = null!;
+
+    /// <inheritdoc/>
     public PresetCatalog? Catalog => catalog;
+
+    /// <inheritdoc/>
     public event Action<PresetCatalog>? Changed;
 
+    string pluginId = null!;
+
+    /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
+        pluginId = p.Id;
+        p.Service<IPresetSource>(this);
+        p.CliCommand("bundle-presets", (args, token) =>
+            PresetStore.Refresh(PresetStore.Schema, args.FirstOrDefault() ?? "latest", token)
+        );
+        p.CliCommand("bundle-brands", (args, token) =>
+            PresetStore.Refresh(PresetStore.Brands, args.FirstOrDefault() ?? "latest", token)
+        );
         p.On(EditorEvent.Starting, e =>
         {
             editor = e;
@@ -35,8 +45,14 @@ internal sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
             );
             schemaButton.IsEnabled = false;
         });
-        p.Command(Keybinds.Preset, _ => OpenPresets());
-        p.FeatureMenu(Keybinds.Preset.Id, "Edit preset", e => e.Selection.Count == 1 && Catalog != null, 10);
+        p.RegisterShortcut(bindings.Find);
+        p.RegisterShortcut(bindings.Accept);
+        p.RegisterShortcut(bindings.Previous);
+        p.RegisterShortcut(bindings.Next);
+        p.RegisterShortcut(bindings.Choose);
+        p.RegisterShortcut(bindings.ClosePicker);
+        p.CommandAsync(bindings.Preset, (_, token) => OpenPresets(token));
+        p.FeatureMenu(bindings.Preset.Id, "Edit preset", e => e.Selection.Count == 1 && Catalog != null, 10);
         p.Settings("presets", "Presets", _ => PresetSettings(), 20, "tag");
         p.On(EditorEvent.Opened, _ => LoadCatalog());
     }
@@ -98,7 +114,8 @@ internal sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
 
     /// <summary>Opens the picker for the selected feature and checks for changes before applying the result.</summary>
     /// <param name="initial">Optional preferred preset ID for the picker.</param>
-    async void OpenPresets(string? initial = null)
+    /// <param name="token">Stop when the original document closes.</param>
+    async Task OpenPresets(CancellationToken token, string? initial = null)
     {
         if (
             editor.IsBusy
@@ -110,11 +127,12 @@ internal sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
         )
             return;
         string g = PresetCatalog.Geometry(editor.Doc, f);
-        var picker = new PresetPicker(catalog, f, g, catalog.Match(g, f.Tags), initial)
+        var picker = new PresetPicker(bindings, catalog, f, g, catalog.Match(g, f.Tags), initial)
         {
             Height = Math.Clamp(editor.ClientSize.Height - 54, 480, 690),
         };
         var result = await picker.ShowDialog<Tags?>(editor);
+        token.ThrowIfCancellationRequested();
         if (result != null)
         {
             if (editor.Doc.Find(key) != f || PresetCatalog.Geometry(editor.Doc, f) != g)
@@ -123,7 +141,7 @@ internal sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
                 editor.RefreshInspector();
                 return;
             }
-            editor.Commit([f with { Tags = result }], key);
+            editor.Commit([f with { Tags = result }], key, origin: pluginId);
         }
         editor.Surface.Focus();
     }

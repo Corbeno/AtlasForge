@@ -44,7 +44,7 @@ internal sealed partial class FeatureEdit
             var inner = depth[i] % 2 == 1;
             members.Add(new(ways[i].Key, inner ? "inner" : "outer"));
             if (!inner)
-                Put(ways[i] with { Tags = new() });
+                Put(ways[i] with { Tags = new Dictionary<string, string>() });
         }
         Multipolygon(members, tags);
     }
@@ -58,7 +58,7 @@ internal sealed partial class FeatureEdit
             && Side(c, d, a) * Side(c, d, b) <= 0;
     }
 
-    internal static bool Inside(Point p, Point[] ring)
+    internal static bool Inside(Point p, ReadOnlySpan<Point> ring)
     {
         bool inside = false;
         for (int i = 1; i < ring.Length; i++)

@@ -8,15 +8,29 @@ using Silk.NET.OpenGLES;
 
 namespace AtlasForge.Rendering;
 
+/// <summary>The editor's OpenGL map surface. Register custom drawing with PluginBuilder.RenderPass.</summary>
 public sealed partial class MapRenderer : OpenGlControlBase
 {
+    /// <summary>Camera shared with Editor.Camera.</summary>
     public readonly Camera Camera = new();
+
+    /// <summary>Current meshes by map cell. Read them during drawing and let the renderer manage updates.</summary>
     public readonly Dictionary<Cell, Mesh> Scene = new();
+
+    /// <summary>Scene version for detecting mesh changes. This is independent of Document.Revision.</summary>
     public long Revision { get; private set; }
+
+    /// <summary>Host callback for rendering errors. Preserve the editor's handler.</summary>
     public Action<string>? Error;
+
+    /// <summary>Host callback after a scene update. Preserve the editor's handler.</summary>
     public Action? Updated;
     bool nodes = true;
+
+    /// <summary>Raised when the vertex display setting changes.</summary>
     public event Action? NodesChanged;
+
+    /// <summary>Allow untagged vertices at close zoom levels. Tagged points use a separate layer.</summary>
     public bool Nodes
     {
         get => nodes;
@@ -28,13 +42,29 @@ public sealed partial class MapRenderer : OpenGlControlBase
             NodesChanged?.Invoke();
         }
     }
+
+    /// <summary>Graphics device description, or null before initialization.</summary>
     public string? Device;
+
+    /// <summary>Visible chunks reported by drawing passes in the current frame.</summary>
     public int Visible;
+
+    /// <summary>Draw calls counted by the passes in the current frame.</summary>
     public int Draws;
+
+    /// <summary>CPU time spent processing the frame in milliseconds. This excludes waiting for the GPU to finish.</summary>
     public double CpuMs;
+
+    /// <summary>Stopwatch timestamp at the start of frame drawing.</summary>
     public long FrameStart;
+
+    /// <summary>Host diagnostic callback. Use PluginHost.Log from editor plugins.</summary>
     public Action<string>? Log;
+
+    /// <summary>Frame diagnostics receive physical width, height, GL error and a pixel reader. Only read pixels during the callback.</summary>
     public Action<int, int, uint, Func<byte[]>>? FrameTest;
+
+    /// <summary>Optional imagery source. The plugin supplying it owns its lifetime.</summary>
     public ImageryLayer? Imagery { get; set; }
 
     /// <summary>Set up passes before the map is shown. Use PluginBuilder for plugin registrations.</summary>
@@ -55,6 +85,7 @@ public sealed partial class MapRenderer : OpenGlControlBase
         public bool Failed;
     }
 
+    /// <summary>Create the drawing passes and programs for a new OpenGL context.</summary>
     protected override void OnOpenGlInit(GlInterface api)
     {
         try
@@ -159,8 +190,10 @@ public sealed partial class MapRenderer : OpenGlControlBase
         Dispatcher.UIThread.Post(() => Error?.Invoke("GPU error · " + e.Message));
     }
 
+    /// <summary>Release resources while the OpenGL context is still usable.</summary>
     protected override void OnOpenGlDeinit(GlInterface api) => Shutdown(false);
 
+    /// <summary>Forget resources after the context disappears.</summary>
     protected override void OnOpenGlLost() => Shutdown(true);
 
     void Shutdown(bool lost)
@@ -194,6 +227,7 @@ public sealed partial class MapRenderer : OpenGlControlBase
         gl?.Dispose();
     }
 
+    /// <summary>Draw the active passes into the map framebuffer.</summary>
     protected override void OnOpenGlRender(GlInterface api, int fb)
     {
 #if DEBUG

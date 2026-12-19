@@ -13,19 +13,25 @@ Use **View** for map display and imagery. Set snapping under **Settings → Edit
 
 Open **Settings → Keybinds** to customize shortcuts. Click a shortcut, press the new combination and click **Save**. You can change each alternate separately. If another action in the same context uses the combination, choose a different one or reassign the other action first. Use the reset arrow beside an action or **Reset all** to restore defaults.
 
-AtlasForge saves display and snapping preferences in `AtlasForge/preferences.json` and customized shortcuts in `AtlasForge/keybinds.json` under local application data (or under `ATLASFORGE_DATA` if set). Mouse gestures are listed for reference. Keyboard defaults are defined in [Keybinds.cs](src/Desktop/UI/Keybinds.cs).
+AtlasForge saves display and snapping preferences in `AtlasForge/preferences.json` and customized shortcuts in `AtlasForge/keybinds.json` under local application data (or under `ATLASFORGE_DATA` if set). Mouse gestures are listed for reference. Each plugin [registers its own keyboard defaults](PLUGINS.md#register-a-keyboard-shortcut). Disabled plugins keep their saved keys and are excluded from **Reset all**.
 
 AtlasForge remembers the center and zoom of the last place you viewed, including places in tile mode. It saves after navigation settles and when the window closes. Returning to the full world or opening a local file leaves your place intact. Start with `--world` to bypass restoration. To reset the location, close AtlasForge and delete `AtlasForge/view.json` under local application data (or under `ATLASFORGE_DATA` if set). This file stores only latitude, longitude and zoom. Save your edits separately.
 
 ## Plugins
 
+Keep the **Bundled** directory beside the executable when copying or distributing AtlasForge. It contains eleven independent plugin DLLs, including the vector renderer, preset archives and shaders. Only the recognized files in this directory are treated as bundled.
+
 Open **Settings → Plugins** to toggle bundled or imported features. Restart AtlasForge to apply the changes. The base window, map surface, document and plugin settings remain available with all eleven bundled plugins off. Geometry editing provides selection for the tag inspector and presets. Leave OSM files enabled to save edits.
 
-Choose **Choose DLL** to import a local plugin, or paste an HTTPS Git repository URL and click **Import Git repo**. Git must be on your PATH for repository imports. The default branch must have one compiled plugin DLL at its root. AtlasForge reads that file without checking out or building the project. There is no catalog or automatic update check.
+Each entry shows its ID, author, version, dependencies and failures. Enable a plugin to review the other plugins it requires. Approve each imported DLL or package in the group individually. Disabling a provider lets you disable its required dependents together. Optional features stay usable without their providers. Missing dependencies require manual installation. Click **Done** and choose **Restart now** or **Later**.
 
-**Only enable code you trust.** Imported plugins start disabled. Enabled plugins run in the desktop process with your account's permissions. Start with `--safe-mode` to skip imported plugins and turn off a faulty plugin. AtlasForge saves toggles in `plugins.json` and assemblies in `plugins/` alongside `preferences.json`. To remove a plugin, close the app and delete its DLL. A changed DLL needs approval again.
+Choose **Choose plugin** to import a local plugin, or paste an HTTPS Git repository URL and click **Import Git repo**. Git must be on your PATH for repository imports. The default branch must have one compiled plugin DLL or .afplugin archive at its root. AtlasForge reads that file without checking out or building the project. There is no catalog or automatic update check.
 
-See [Writing plugins](PLUGINS.md) for a working example, the API and the bundled registrations.
+**Only enable code you trust.** Imported plugins start disabled. Enabled plugins run in the desktop process with your account's permissions. Start with `--safe-mode` to skip imported plugins and turn off a faulty plugin. AtlasForge saves toggles in `plugins.json` and assemblies in `plugins/` alongside `preferences.json`. To remove a plugin, close the app and delete its DLL or package. Any changed archive or DLL needs approval again.
+
+The provider selector lets you choose which plugin supplies a capability such as snapping. Automatic uses the first compatible enabled provider. Enable a pinned provider separately. Changes take effect at restart. Packages can contain private libraries, native code and assets. Approval covers the entire archive.
+
+Start with the [SDK quick start](src/PluginSdk.md) to add an inspector control. See [Writing plugins](PLUGINS.md) for examples of custom tools, immutable features, undoable transactions, detailed change events, shared services and cancellable background analysis. Each bundled plugin can also be [built as an independent DLL](PLUGINS.md#build-a-bundled-plugin-separately). Older plugins need a [manifest](PLUGINS.md#declare-dependencies) and a rebuild against `AtlasForge.PluginApi.dll`.
 
 ## Satellite imagery
 
@@ -67,11 +73,11 @@ The updater verifies the SHA-512 digest published by npm and validates the catal
 
 ### Refreshing the copy shipped to everyone
 
-From the source directory, run these commands with the .NET 10 SDK. The first two commands update the source bundles from the official releases. To reproduce the originals, append `7.4.0` to the first command and `9.0.20261121` to the second. Rebuild after updating so the new file is embedded.
+From the source directory, run these commands with the .NET 10 SDK. Enable Presets in Settings first. The first two commands update the source bundles from the official releases. To reproduce the originals, append `7.4.0` to the first command and `9.0.20261121` to the second. Rebuild after updating so the new file is embedded.
 
 ```sh
-dotnet run -c Release -- --bundle-presets
-dotnet run -c Release -- --bundle-brands
+dotnet run -c Release -- --plugin presets bundle-presets
+dotnet run -c Release -- --plugin presets bundle-brands
 dotnet run -c Release -- --test
 dotnet run -c Release -- --smoke --presets --detail
 ```
@@ -181,14 +187,16 @@ The live test used the release build during development. The same four areas too
 
 ## Project structure
 
-Open **AtlasForge.slnx** for all four projects. The desktop executable keeps its project file at the root so the existing run, watch and bundle commands still work.
+Open **AtlasForge.slnx** for the application, libraries, plugins and tests. The desktop executable keeps its project file at the root so the existing run, watch and bundle commands still work.
 
 | Project | Responsibility | Project references |
 | --- | --- | --- |
 | `src/Core` | OSM features, editing history, file and network I/O, camera, view storage and spatial index | None |
 | `src/Rendering` | Geometry, OpenGL resources, draw passes, raster tiles, labels and editing overlays | Core |
-| `src/Desktop` | Window, interaction, files, presets, development hooks and smoke diagnostics | Core, Rendering |
-| `tests/AtlasForge.Tests` | Headless xUnit regression tests | All three |
+| `src/Desktop/AtlasForge.PluginApi.csproj` | Window, public API including `ISnappingService`, plugin loader, settings and development hooks | Core, Rendering |
+| `src/Desktop/Plugins/Bundled/*` | One feature and manifest per DLL | PluginApi and declared provider projects |
+| `AtlasForge.csproj` | Application startup, packaging and offscreen diagnostics | PluginApi and the plugin projects used by diagnostics |
+| `tests/AtlasForge.Tests` | Headless xUnit regression tests | Libraries and plugins |
 
 Core uses Avalonia coordinates and dispatching. Rendering exposes controls and accepts a snapshot of editing state through `OverlayState`. The desktop wires these together. Preset archives live under `assets/`. The renderer has no reference to the editor window.
 
@@ -210,7 +218,7 @@ Run `dotnet run --project AtlasForge.csproj --configuration Debug -- --smoke --s
 
 ### Adding rendering features
 
-Each GPU plugin owns its GLSL files. The build embeds bundled stages into the desktop app. The rendering library supplies the shared headers in `src/Rendering/Shaders/`. Each pair shares a name, with a vertex stage (`.vert`) and a fragment stage (`.frag`). The compiler selects the OpenGL 3.3 or GLES 3.0 preamble at runtime. Keep version directives in the two profile files.
+Each GPU plugin owns its GLSL files. The build embeds each shader pair in its owning plugin DLL. The rendering library supplies the shared headers in `src/Rendering/Shaders/`. Each pair shares a name, with a vertex stage (`.vert`) and a fragment stage (`.frag`). The compiler selects the OpenGL 3.3 or GLES 3.0 preamble at runtime. Keep version directives in the two profile files.
 
 See [Draw on the GPU](PLUGINS.md#draw-on-the-gpu) for a working plugin, pass ordering, shader overrides and cleanup.
 
@@ -235,7 +243,7 @@ Run `dotnet tool restore` once in the source root. Open this folder in VS Code a
 
 - `dotnet csharpier format .` applies formatting across the repository.
 - `dotnet csharpier check .` checks formatting without changing files.
-- `dotnet test AtlasForge.slnx` builds with the declaration rule and runs the tests.
+- `dotnet test AtlasForge.slnx` builds with the declaration rule, compiles the bundled plugins as independent DLLs and tests their import and activation alongside the unit tests.
 
 Use one field or local variable per declaration. The compiler reports Roslynator RCS1081 for grouped declarations such as `int x, y;`. Split these or apply the analyzer's quick fix in your editor. CSharpier puts separate statements on their own lines. The project-wide settings live in `.editorconfig` and `.csharpierrc.json`.
 
@@ -263,12 +271,15 @@ dotnet test AtlasForge.slnx -c Release --no-build
 dotnet run -c Release -- --smoke --startup
 dotnet run -c Release -- --test
 dotnet run -c Release -- --smoke
+dotnet run -c Release -- --smoke --presets --detail --imports
 dotnet run -c Release -- --smoke --stress
 dotnet run -c Release -- --smoke --stress --wide
 dotnet run -c Release -- --smoke --world --offline
 dotnet publish AtlasForge.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
 dotnet publish AtlasForge.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
 ```
+
+The `--smoke --presets --detail --imports` test creates a temporary profile, excludes bundled discovery, imports and approves all eleven plugin DLLs, exercises the editor and checks shutdown. The regular smoke run uses bundled discovery. See [SDK packaging](PLUGINS.md#build-without-a-source-checkout) for the local NuGet feed.
 
 The xUnit suite runs offline after restore without a desktop or GPU. The additional executable self-check covers projection, tile coverage, JSON, picking, shared-node styling, label stability, edits, overlap behavior, undo, deletion, XML and change export. The smoke test needs a desktop and GPU. It runs the editor offscreen and checks rendering, editing interactions and overview transitions. Diagnostics append to `results.txt` and overwrite `preview.png` in the working directory. Use a writable scratch folder. Passing an OSM XML path as the sole argument opens it with downloads paused.
 

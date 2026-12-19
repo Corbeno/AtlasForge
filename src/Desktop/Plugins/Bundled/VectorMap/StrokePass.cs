@@ -6,15 +6,6 @@ internal sealed class StrokePass() : VectorPass<Stroke>("line")
 {
     protected override Stroke[] Vertices(Mesh mesh) => mesh.Lines;
 
-    internal static bool IsVisibleAtZoom(StrokeLayer layer, double zoom, bool nodes) =>
-        layer switch
-        {
-            StrokeLayer.Vertex => nodes && zoom >= RenderMetrics.VertexZoom,
-            StrokeLayer.TaggedPoint => zoom >= Camera.EditingZoom,
-            StrokeLayer.Casing => zoom >= RenderMetrics.CasingZoom,
-            _ => true,
-        };
-
     protected override unsafe void DrawVisible(MapRenderer map, uint lineProgram)
     {
         int loc = Begin(lineProgram);
@@ -26,7 +17,7 @@ internal sealed class StrokePass() : VectorPass<Stroke>("line")
         float weight = (float)Math.Clamp(Math.Pow(Camera.Scale / 4, 0.4), 0.28, 1.1);
         for (int layer = 0; layer < Mesh.Layers; layer++)
         {
-            if (!IsVisibleAtZoom((StrokeLayer)layer, Camera.Zoom, map.Nodes))
+            if (!RenderMetrics.IsVisibleAtZoom((StrokeLayer)layer, Camera.Zoom, map.Nodes))
                 continue;
             foreach (var (c, g) in draw)
             {

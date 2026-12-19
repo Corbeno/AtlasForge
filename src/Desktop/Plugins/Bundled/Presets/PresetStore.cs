@@ -91,7 +91,7 @@ static class PresetStore
                 }
                 catch (Exception ex)
                 {
-                    Program.Log($"Ignoring {source.Bundle}. {ex.Message}");
+                    PluginHost.Log($"Ignoring {source.Bundle}. {ex.Message}");
                 }
                 original.Position = 0;
             }
@@ -211,12 +211,12 @@ static class PresetStore
         return catalog;
     }
 
-    public static async Task<int> Refresh(Source source, string version)
+    public static async Task<int> Refresh(Source source, string version, CancellationToken token = default)
     {
         if (!File.Exists("AtlasForge.csproj"))
             throw new InvalidOperationException("Run from the AtlasForge source folder.");
-        var release = await Check(source, version, default);
-        var c = await Install(release, Path.Combine("assets", source.Bundle), default);
+        var release = await Check(source, version, token);
+        var c = await Install(release, Path.Combine("assets", source.Bundle), token);
         Console.WriteLine(
             $"Bundled iD {c.Version} · {c.Presets.Count} presets · NSI {c.Brands.Version} · {c.Brands.All.Length} brands"
         );

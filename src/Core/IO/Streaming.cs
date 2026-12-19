@@ -6,8 +6,12 @@ using Avalonia.Threading;
 
 namespace AtlasForge.Core;
 
+/// <summary>Region used to download editable OSM data at the reference zoom.</summary>
+/// <param name="X">Column from the west edge.</param>
+/// <param name="Y">Row from the north edge.</param>
 public readonly record struct Tile(int X, int Y)
 {
+    /// <summary>Tile rectangle in world coordinates.</summary>
     public Rect Bounds =>
         new(
             X * MapDefaults.TilePixels,
@@ -16,11 +20,13 @@ public readonly record struct Tile(int X, int Y)
             MapDefaults.TilePixels
         );
 
+    /// <summary>Format a world rectangle as west, south, east and north in degrees for an OSM request.</summary>
     public static string Query(Rect r) =>
         FormattableString.Invariant(
             $"{Mercator.Lon(r.Left):F8},{Mercator.Lat(r.Bottom):F8},{Mercator.Lon(r.Right):F8},{Mercator.Lat(r.Top):F8}"
         );
 
+    /// <summary>Enumerate download tiles covering a world rectangle. Use a small region at editing zoom.</summary>
     public static IEnumerable<Tile> Across(Rect r)
     {
         var a = Mercator.Clamp(r.TopLeft);
@@ -31,10 +37,25 @@ public readonly record struct Tile(int X, int Y)
     }
 }
 
+/// <summary>Root of an OSM JSON response.</summary>
+/// <param name="Elements">Objects returned by the map server.</param>
 public record MapResponse(ApiElement[] Elements);
 
+/// <summary>One relation entry in an OSM JSON response.</summary>
+/// <param name="Type">Object type, such as way.</param>
+/// <param name="Ref">Numeric ID of the referenced object.</param>
+/// <param name="Role">How the object participates in the relation.</param>
 public record ApiMember(string Type, long Ref, string Role);
 
+/// <summary>OSM object as returned by the JSON API. Call Convert to project node coordinates.</summary>
+/// <param name="Type">node, way or relation.</param>
+/// <param name="Id">OSM object number.</param>
+/// <param name="Version">Server version.</param>
+/// <param name="Lat">Node latitude in degrees.</param>
+/// <param name="Lon">Node longitude in degrees.</param>
+/// <param name="Nodes">Ordered node IDs for ways.</param>
+/// <param name="Tags">Optional key-value pairs.</param>
+/// <param name="Members">Ordered references for relations.</param>
 public record ApiElement(
     string Type,
     long Id,
@@ -55,6 +76,7 @@ public record ApiElement(
             _ => throw new InvalidDataException("Unsupported element type"),
         };
 
+    /// <summary>Build an immutable feature. Throws InvalidDataException for an unknown object type.</summary>
     public Feature Convert()
     {
         var kind = KindFor(Type);
@@ -63,7 +85,7 @@ public record ApiElement(
             Version,
             kind == Kind.Node ? Mercator.Project(Lat, Lon) : default,
             Nodes ?? [],
-            Tags ?? Feature.Empty,
+            Tags,
             Members?.Select(m => new Member(new(KindFor(m.Type), m.Ref), m.Role)).ToArray()
         );
     }
@@ -73,6 +95,7 @@ public record ApiElement(
 [JsonSerializable(typeof(MapResponse))]
 partial class MapJson : JsonSerializerContext { }
 
+/// <summary>Requests editable map data for the current view. Use Editor.Downloads to share the editor's loader.</summary>
 public class Downloader
 {
     static readonly HttpClient Client = Network.Create();
@@ -80,6 +103,8 @@ public class Downloader
         DownloadLimits.ParallelRequests,
         DownloadLimits.ParallelRequests
     );
+
+    /// <summary>Tiles already downloaded in this session. Use Reset to start over.</summary>
     public readonly HashSet<Tile> Loaded = new();
     bool live = true;
 
@@ -89,6 +114,7 @@ public class Downloader
     /// <summary>The error that paused downloads, cleared on resume or reset.</summary>
     public string? Error { get; private set; }
 
+    /// <summary>Allow or pause downloads. Call ViewChanged to schedule work for the current camera.</summary>
     public bool Live
     {
         get => live;
@@ -114,6 +140,9 @@ public class Downloader
     };
     CancellationTokenSource lifetime = new();
 
+    /// <summary>Create a loader on the UI thread.</summary>
+    /// <param name="cam">Camera whose visible area determines which tiles to request.</param>
+    /// <param name="add">Receive a batch and its cancellation token. An editor can use MergeAsync.</param>
     public Downloader(Camera cam, Func<List<Feature>, CancellationToken, Task> add)
     {
         camera = cam;
@@ -125,6 +154,7 @@ public class Downloader
         };
     }
 
+    /// <summary>Cancel outstanding work and forget loaded tiles. Pass true to enable further downloads.</summary>
     public void Reset(bool live)
     {
         timer.Stop();
@@ -140,6 +170,7 @@ public class Downloader
     bool Enabled =>
         Live && camera.Zoom >= Camera.EditingZoom && camera.Size.Width > 0 && camera.Size.Height > 0;
 
+    /// <summary>Schedule requests for the new view or stop requesting tiles outside editing mode.</summary>
     public void ViewChanged()
     {
         // Throttle rather than waiting for motion to stop. Never enumerate the z16 grid at world scale.
@@ -257,6 +288,7 @@ public class Downloader
         return Parse(stream);
     }
 
+    /// <summary>Convert an OSM JSON response stream to projected features. Use Osm.Read for XML.</summary>
     public static List<Feature> Parse(Stream stream)
     {
         var elements = JsonSerializer.Deserialize(stream, MapJson.Default.MapResponse)?.Elements

@@ -6,25 +6,33 @@ using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace AtlasForge;
 
 internal sealed class PluginEntry(string id, string name, Func<IAtlasPlugin> create, string? digest = null)
 {
-    public string Id => id;
-    public string Name => name;
+    public PluginManifest Manifest { get; init; } = new(id, name, new Version(1, 0, 0), "", "", []);
+    public string? InstalledPath { get; init; }
+    public string AssemblyName { get; init; } = id;
+    public Assembly? Assembly;
+    public PluginPackage? Package;
+    public HashSet<string> Preferred { get; } = [];
+    public Dictionary<string, PluginEntry> Capabilities { get; } = new();
+    public readonly Dictionary<string, PluginEntry> Providers = new();
+    public string Id { get; } = id;
+    public string Name { get; } = name;
     public Func<IAtlasPlugin> Create => create;
     public bool Bundled => digest == null;
-    public string StateKey => digest ?? id;
+    public string StateKey => digest ?? Id;
     public bool Enabled = digest == null;
     public bool Active;
+    public PluginState State;
     public string? Error;
 
     public void Fail(Exception ex)
     {
         Error = ex.GetBaseException().Message;
-        Program.Log($"{Id}: {ex}");
+        PluginHost.Log($"{Id}: {ex}");
     }
 }
 
@@ -34,12 +42,27 @@ internal sealed class PluginStore
     string StatePath => Path.Combine(root, "plugins.json");
     string Folder => Path.Combine(root, "plugins");
     Dictionary<string, bool> state = new();
-    public List<PluginEntry> Entries { get; } = BundledPlugins.Create();
+    public List<PluginEntry> Entries { get; } = [];
     public string? Warning { get; private set; }
 
-    public PluginStore(string root, bool defaultsOnly = false)
+    public PluginStore(string root, bool defaultsOnly = false, bool includeBundled = true)
     {
         this.root = root;
+        if (includeBundled)
+            foreach (var name in BundledPlugins.Names)
+            {
+                try
+                {
+                    var entry = Read(BundledPlugins.PathFor(name), true);
+                    if (entry.AssemblyName != name)
+                        throw new InvalidDataException("Wrong bundled assembly name.");
+                    Entries.Add(entry);
+                }
+                catch (Exception ex)
+                {
+                    Warn(name + " · " + ex.Message);
+                }
+            }
         if (defaultsOnly)
             return;
         try
@@ -48,49 +71,170 @@ internal sealed class PluginStore
                 state = JsonSerializer.Deserialize<Dictionary<string, bool>>(File.ReadAllBytes(StatePath))
                     ?? new();
             if (Directory.Exists(Folder))
-                foreach (var path in Directory.EnumerateFiles(Folder, "*.dll").Order(StringComparer.Ordinal))
+                foreach (
+                    var path in Directory
+                        .EnumerateFiles(Folder)
+                        .Where(IsPluginFile)
+                        .Order(StringComparer.Ordinal)
+                )
                     try
                     {
                         Entries.Add(Read(path));
                     }
                     catch (Exception ex)
                     {
-                        Warning = Path.GetFileName(path) + " · " + ex.Message;
+                        Warn(Path.GetFileName(path) + " · " + ex.Message);
                     }
         }
         catch (Exception ex)
         {
-            Warning = ex.Message;
+            Warn(ex.Message);
         }
         foreach (var entry in Entries)
+        {
             entry.Enabled = state.GetValueOrDefault(entry.StateKey, entry.Bundled);
+            foreach (var capability in entry.Manifest.Capabilities.Keys)
+                if (state.GetValueOrDefault($"provider:{capability}:{entry.Id}"))
+                    entry.Preferred.Add(capability);
+        }
     }
 
-    public string? Toggle(PluginEntry entry, bool enabled)
+    public string ProviderSelection =>
+        string.Join("|", Entries.SelectMany(e => e.Preferred.Select(c => c + ":" + e.Id)).Order());
+
+    public string? SelectProvider(string capability, PluginEntry? selected)
     {
-        var next = new Dictionary<string, bool>(state) { [entry.StateKey] = enabled };
+        var next = new Dictionary<string, bool>(state);
+        foreach (
+            var key in next
+                .Keys.Where(k => k.StartsWith("provider:" + capability + ":", StringComparison.Ordinal))
+                .ToArray()
+        )
+            next.Remove(key);
+        if (selected != null)
+            next[$"provider:{capability}:{selected.Id}"] = true;
+        var error = PreferenceFile.Write(StatePath, JsonSerializer.SerializeToUtf8Bytes(next));
+        if (error != null)
+            return error;
+        state = next;
+        foreach (var entry in Entries)
+            entry.Preferred.Remove(capability);
+        selected?.Preferred.Add(capability);
+        return null;
+    }
+
+    void Warn(string text)
+    {
+        PluginHost.Log(text);
+        Warning = Warning == null ? text : Warning + "\n" + text;
+    }
+
+    public IReadOnlyList<PluginEntry> ChangesFor(PluginEntry target, bool enable)
+    {
+        var result = new List<PluginEntry>();
+        var visiting = new HashSet<PluginEntry>();
+        var visited = new HashSet<PluginEntry>();
+        void Visit(PluginEntry entry)
+        {
+            if (!visiting.Add(entry))
+            {
+                if (enable)
+                    throw new InvalidOperationException($"Required dependency cycle at {entry.Name}.");
+                return;
+            }
+            if (!visited.Add(entry))
+            {
+                visiting.Remove(entry);
+                return;
+            }
+            if (enable)
+            {
+                if (!entry.Manifest.Compatible)
+                    throw new InvalidOperationException(
+                        $"{entry.Name} requires SDK {entry.Manifest.Api}. Installed SDK {PluginHost.ApiVersion}."
+                    );
+                foreach (var dep in entry.Manifest.Dependencies.Where(d => !d.Optional))
+                {
+                    var provider = PluginPlan.Resolve(Entries, dep, true);
+                    if (provider == null || !dep.Capability && !dep.Matches(provider.Manifest.Version))
+                        throw new InvalidOperationException(
+                            $"{entry.Name} requires {dep.Id} {dep.Range}. "
+                                + (
+                                    provider == null
+                                        ? "Install it first."
+                                        : $"Installed version is {provider.Manifest.Version}."
+                                )
+                        );
+                    Visit(provider);
+                }
+            }
+            else
+            {
+                foreach (
+                    var consumer in Entries.Where(e =>
+                        e.Enabled
+                        && e.Manifest.Dependencies.Any(d =>
+                            !d.Optional
+                            && PluginPlan.Resolve(Entries, d) == entry
+                            && (
+                                !d.Capability
+                                || entry.Preferred.Contains(d.Id)
+                                || PluginPlan.Resolve(Entries.Where(other => other != entry), d) == null
+                            )
+                        )
+                    )
+                )
+                    Visit(consumer);
+            }
+            visiting.Remove(entry);
+            if (entry.Enabled != enable)
+                result.Add(entry);
+        }
+        Visit(target);
+        return result;
+    }
+
+    public string? Toggle(PluginEntry entry, bool enabled) => SetEnabled([entry], enabled);
+
+    public string? SetEnabled(IEnumerable<PluginEntry> entries, bool enabled)
+    {
+        var changes = entries.ToArray();
+        var next = new Dictionary<string, bool>(state);
+        foreach (var entry in changes)
+            next[entry.StateKey] = enabled;
         var error = PreferenceFile.Write(StatePath, JsonSerializer.SerializeToUtf8Bytes(next));
         if (error == null)
         {
-            entry.Enabled = enabled;
+            foreach (var entry in changes)
+                entry.Enabled = enabled;
             state = next;
         }
         return error;
     }
 
+    static bool IsPluginFile(string path) =>
+        path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith(".afplugin", StringComparison.OrdinalIgnoreCase);
+
     const int Limit = 32 * 1024 * 1024;
 
-    PluginEntry Read(string path)
+    PluginEntry Read(string path, bool bundled = false)
     {
-        if (new FileInfo(path).Length > Limit)
-            throw new InvalidDataException("Plugin exceeds 32 MiB.");
+        if (new FileInfo(path).Length > PluginPackage.Limit)
+            throw new InvalidDataException("File exceeds 256 MiB.");
         // Inspect metadata only. No assembly load or module initializer before opt-in.
         using var stream = File.OpenRead(path);
-        using var pe = new PEReader(stream);
+        var packaged = !bundled && stream.ReadByte() == 'P' && stream.ReadByte() == 'K';
+        stream.Position = 0;
+        if (!packaged && stream.Length > Limit)
+            throw new InvalidDataException("Plugin DLL exceeds 32 MiB.");
+        using var main = packaged ? new MemoryStream(new PluginPackage(stream, true).Main) : null;
+        using var pe = new PEReader((Stream?)main ?? stream, PEStreamOptions.LeaveOpen);
         if (!pe.HasMetadata)
             throw new InvalidDataException("Expected a .NET plugin DLL.");
         var metadata = pe.GetMetadataReader();
         var name = metadata.GetString(metadata.GetAssemblyDefinition().Name);
+        var manifest = PluginManifest.Read(metadata);
         bool ImplementsPlugin(TypeDefinition type)
         {
             foreach (var implementation in type.GetInterfaceImplementations())
@@ -117,25 +261,59 @@ internal sealed class PluginStore
             .ToArray();
         if (candidates.Length != 1)
             throw new InvalidDataException("Expected one public class implementing AtlasForge.IAtlasPlugin.");
-        if (!Regex.IsMatch(name, @"\A[A-Za-z][A-Za-z0-9_.-]{0,99}\z") || name.EndsWith('.'))
-            throw new InvalidDataException("Invalid assembly name.");
-        var id = "user." + name;
-        if (Entries.Any(e => e.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException("Already installed: " + name);
-        var digest = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+        if (
+            Entries.Any(e =>
+                e.Id.Equals(manifest.Id, StringComparison.OrdinalIgnoreCase)
+                || e.AssemblyName.Equals(name, StringComparison.OrdinalIgnoreCase)
+            )
+        )
+            throw new InvalidDataException("Duplicate plugin ID or assembly name: " + manifest.Id);
+        if (string.IsNullOrWhiteSpace(name))
+            throw new InvalidDataException("Missing assembly name.");
+        var candidate = candidates[0];
+        var ns = metadata.GetString(candidate.Namespace);
+        var typeName = (ns.Length == 0 ? "" : ns + ".") + metadata.GetString(candidate.Name);
+        stream.Position = 0;
+        var digest = bundled ? null : Convert.ToHexString(SHA256.HashData(stream));
+        var installed =
+            Path.GetExtension(path) == ".tmp"
+                ? Path.Combine(Folder, "user." + manifest.Id + (packaged ? ".afplugin" : ".dll"))
+                : path;
+        PluginEntry entry = null!;
         IAtlasPlugin Load()
         {
-            var bytes = File.ReadAllBytes(Path.Combine(Folder, id + ".dll"));
-            if (Convert.ToHexString(SHA256.HashData(bytes)) != digest)
-                throw new InvalidDataException("Plugin changed. Restart to review.");
-            var assembly = new AssemblyLoadContext(id).LoadFromStream(new MemoryStream(bytes));
-            var type = assembly
-                .GetExportedTypes()
-                .SingleOrDefault(t => t.IsClass && !t.IsAbstract && typeof(IAtlasPlugin).IsAssignableFrom(t))
-                ?? throw new InvalidDataException("Expected one public IAtlasPlugin class.");
+            if (entry.Assembly == null)
+            {
+                if (bundled)
+                {
+                    entry.Assembly = AssemblyLoadContext.Default.Assemblies.FirstOrDefault(a =>
+                        a.GetName().Name == name
+                    ) ?? AssemblyLoadContext.Default.LoadFromAssemblyPath(installed);
+                }
+                else
+                {
+                    var bytes = File.ReadAllBytes(installed);
+                    if (Convert.ToHexString(SHA256.HashData(bytes)) != digest)
+                        throw new InvalidDataException("Plugin changed. Restart to review.");
+                    if (packaged)
+                    {
+                        entry.Package = new PluginPackage(new MemoryStream(bytes), false);
+                        bytes = entry.Package.Main;
+                    }
+                    var context = new PluginContext(entry, Entries);
+                    entry.Assembly = context.LoadFromStream(new MemoryStream(bytes));
+                }
+            }
+            var type = entry.Assembly.GetType(typeName, true)!;
             return (IAtlasPlugin)Activator.CreateInstance(type)!;
         }
-        return new(id, name, Load, digest);
+        entry = new(manifest.Id, manifest.Name, Load, digest)
+        {
+            Manifest = manifest,
+            AssemblyName = name,
+            InstalledPath = installed,
+        };
+        return entry;
     }
 
     public PluginEntry Install(Stream source)
@@ -150,13 +328,13 @@ internal sealed class PluginStore
                 int count;
                 while ((count = source.Read(buffer)) > 0)
                 {
-                    if (target.Length + count > Limit)
-                        throw new InvalidDataException("Plugin exceeds 32 MiB.");
+                    if (target.Length + count > PluginPackage.Limit)
+                        throw new InvalidDataException("Plugin exceeds 256 MiB.");
                     target.Write(buffer, 0, count);
                 }
             }
             var entry = Read(temp);
-            File.Move(temp, Path.Combine(Folder, entry.Id + ".dll"));
+            File.Move(temp, entry.InstalledPath!);
             return entry;
         }
         finally
@@ -185,7 +363,7 @@ internal sealed class PluginStore
         var uri = Repository(link);
         var temp = Directory.CreateTempSubdirectory("atlas-plugin-");
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-        async Task Git(params string[] args)
+        async Task<string> Git(params string[] args)
         {
             var info = new ProcessStartInfo("git")
             {
@@ -193,12 +371,14 @@ internal sealed class PluginStore
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardError = true,
+                RedirectStandardOutput = true,
             };
             info.Environment["GIT_TERMINAL_PROMPT"] = "0";
             info.Environment["GIT_ALLOW_PROTOCOL"] = "https";
             foreach (var arg in args)
                 info.ArgumentList.Add(arg);
             using var process = Process.Start(info) ?? throw new IOException("Could not start Git.");
+            var output = process.StandardOutput.ReadToEndAsync();
             var errors = process.StandardError.ReadToEndAsync();
             try
             {
@@ -211,19 +391,36 @@ internal sealed class PluginStore
             }
             if (process.ExitCode != 0)
                 throw new IOException((await errors).Trim());
+            return await output;
         }
         try
         {
             await Git("clone", "--bare", "--depth=1", "--", uri.AbsoluteUri, "repo");
-            await Git("-C", "repo", "archive", "--format=zip", "--output=../plugin.zip", "HEAD", "*.dll");
-            using var zip = ZipFile.OpenRead(Path.Combine(temp.FullName, "plugin.zip"));
-            var entries = zip
-                .Entries.Where(e =>
-                    e.FullName == e.Name && e.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
-                )
+            var files = (await Git("-C", "repo", "ls-tree", "--name-only", "-z", "HEAD"))
+                .Split('\0')
+                .Where(IsPluginFile)
                 .ToArray();
+            if (files.Length != 1)
+                throw new InvalidDataException(
+                    "Expected one plugin DLL or .afplugin at the repository root."
+                );
+            await Git(
+                "-C",
+                "repo",
+                "--literal-pathspecs",
+                "archive",
+                "--format=zip",
+                "--output=../plugin.zip",
+                "HEAD",
+                "--",
+                files[0]
+            );
+            using var zip = ZipFile.OpenRead(Path.Combine(temp.FullName, "plugin.zip"));
+            var entries = zip.Entries.Where(e => e.FullName == e.Name && IsPluginFile(e.Name)).ToArray();
             if (entries.Length != 1)
-                throw new InvalidDataException("Expected one plugin DLL at the repository root.");
+                throw new InvalidDataException(
+                    "Expected one plugin DLL or .afplugin at the repository root."
+                );
             using var stream = entries[0].Open();
             return Install(stream);
         }

@@ -9,22 +9,25 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
-using B = AtlasForge.Keybinds;
 using Palette = AtlasForge.Theme;
 using Tags = System.Collections.Generic.Dictionary<string, string>;
 
 namespace AtlasForge;
 
 // A form row is backed by a real OSM key. Multi-key fields expand into independent rows.
-record FormField(PresetField Field, string Key, string Label, bool Extra, bool Boolean)
+/// <summary>An editable OSM key and its preset field metadata.</summary>
+public record FormField(PresetField Field, string Key, string Label, bool Extra, bool Boolean)
 {
+    /// <inheritdoc/>
     public override string ToString() => Label + "   ·   " + Key;
 
+    /// <summary>Values offered by the picker.</summary>
     public IEnumerable<string> Options =>
         Boolean || Field.Type is "check" or "defaultCheck"
             ? new[] { "yes", "no" }
             : Field.Options.Where(s => s != "undefined");
 
+    /// <summary>Expand the preset into editable rows.</summary>
     public static IEnumerable<FormField> For(PresetCatalog catalog, TagPreset p, string geometry, Tags values)
     {
         var seen = new HashSet<string>();
@@ -85,9 +88,17 @@ record FormField(PresetField Field, string Key, string Label, bool Extra, bool B
     }
 }
 
-internal static class FieldControls
+/// <summary>Avalonia controls for selecting preset field values.</summary>
+public static class FieldControls
 {
-    internal static void Choose<T>(Control source, T[] items, Func<T, string> title, Action<T> pick)
+    /// <summary>Show a list of choices anchored to a control.</summary>
+    public static void Choose<T>(
+        Shortcut? choose,
+        Control source,
+        T[] items,
+        Func<T, string> title,
+        Action<T> pick
+    )
         where T : class
     {
         var popup = new Flyout();
@@ -124,7 +135,10 @@ internal static class FieldControls
             InputElement.KeyDownEvent,
             (_, e) =>
             {
-                if (B.Choose.Matches(e) && options.Items.Cast<T>().FirstOrDefault() is { } item)
+                if (
+                    (choose?.Matches(e) ?? e.Key == Avalonia.Input.Key.Enter)
+                    && options.Items.Cast<T>().FirstOrDefault() is { } item
+                )
                 {
                     e.Handled = true;
                     Select(item);
@@ -144,7 +158,8 @@ internal static class FieldControls
         popup.ShowAt(source);
     }
 
-    internal static Control WithOptions(FormField row, TextBox input)
+    /// <summary>Add a choice button to the field input.</summary>
+    public static Control WithOptions(Shortcut? choose, FormField row, TextBox input)
     {
         var f = row.Field;
         var options = row.Options.ToArray();
@@ -156,6 +171,7 @@ internal static class FieldControls
                 "",
                 () =>
                     Choose(
+                        choose,
                         menu,
                         options,
                         key => key,

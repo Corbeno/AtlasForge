@@ -9,7 +9,6 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
-using B = AtlasForge.Keybinds;
 using Palette = AtlasForge.Theme;
 using Tags = System.Collections.Generic.Dictionary<string, string>;
 
@@ -48,7 +47,10 @@ sealed class PresetPicker : Window
     Tags draft = new();
     bool searching;
 
+    readonly PresetsKeys bindings;
+
     public PresetPicker(
+        PresetsKeys bindings,
         PresetCatalog catalog,
         Feature feature,
         string geometry,
@@ -56,6 +58,7 @@ sealed class PresetPicker : Window
         string? initial = null
     )
     {
+        this.bindings = bindings;
         this.catalog = catalog;
         this.feature = feature;
         this.geometry = geometry;
@@ -130,7 +133,7 @@ sealed class PresetPicker : Window
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         var body = Columns("0.86*,1,1.14*", left, new Border { Background = Edge }, scroll);
-        apply = Btn("Apply preset", Accept, "check", B.Accept, true);
+        apply = Btn("Apply preset", Accept, "check", bindings.Accept, true);
         var bottom = Columns("*,Auto", summary, Row(9, Btn("Cancel", () => Close()), apply));
         bottom.Margin = new(18, 12);
         var root = new Grid { RowDefinitions = new("Auto,1,*,1,Auto"), Background = Palette.Panel };
@@ -159,17 +162,17 @@ sealed class PresetPicker : Window
             KeyDownEvent,
             (_, e) =>
             {
-                if ((B.Previous.Matches(e) || B.Next.Matches(e)) && list.ItemCount > 0)
+                if ((bindings.Previous.Matches(e) || bindings.Next.Matches(e)) && list.ItemCount > 0)
                 {
                     list.SelectedIndex = Math.Clamp(
-                        list.SelectedIndex + (B.Previous.Matches(e) ? -1 : 1),
+                        list.SelectedIndex + (bindings.Previous.Matches(e) ? -1 : 1),
                         0,
                         list.ItemCount - 1
                     );
                     list.ScrollIntoView(list.SelectedIndex);
                     e.Handled = true;
                 }
-                if (B.Choose.Matches(e))
+                if (bindings.Choose.Matches(e))
                 {
                     if (inputs.Values.FirstOrDefault() is { } input)
                         input.Focus();
@@ -184,11 +187,11 @@ sealed class PresetPicker : Window
             KeyDownEvent,
             (_, e) =>
             {
-                if (B.ClosePicker.Matches(e))
+                if (bindings.ClosePicker.Matches(e))
                     Close();
-                else if (B.Accept.Matches(e))
+                else if (bindings.Accept.Matches(e))
                     Accept();
-                else if (B.Find.Matches(e))
+                else if (bindings.Find.Matches(e))
                 {
                     query.Focus();
                     query.SelectAll();
@@ -302,6 +305,7 @@ sealed class PresetPicker : Window
             .ThenBy(x => x.Label)
             .ToArray();
         FieldControls.Choose(
+            bindings.Choose,
             button,
             fields,
             x => x.ToString() + (x.Field.Region == "" ? "" : " · " + x.Field.Region),
@@ -340,7 +344,7 @@ sealed class PresetPicker : Window
             if (target == draft)
                 UpdateDiff();
         };
-        var value = FieldControls.WithOptions(row, input);
+        var value = FieldControls.WithOptions(bindings.Choose, row, input);
         var label = T(row.Label, 12.5, Palette.Text, true);
         ToolTip.SetTip(label, row.Key + "   ·   " + f.Id);
         var legend = Columns("*,Auto", label, T(row.Key, UiMetrics.CaptionFont, Muted));

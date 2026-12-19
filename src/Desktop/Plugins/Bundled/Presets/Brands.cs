@@ -3,11 +3,19 @@ using Tags = System.Collections.Generic.Dictionary<string, string>;
 
 namespace AtlasForge;
 
-sealed partial class TagPreset
+/// <summary>A selectable feature classification or brand suggestion.</summary>
+public sealed partial class TagPreset
 {
+    /// <summary>Base classification of this brand.</summary>
     public readonly TagPreset? Parent;
+
+    /// <summary>Classification associated with a brand.</summary>
     public readonly string? BrandType;
+
+    /// <summary>Whether this brand is derived from a template.</summary>
     public readonly bool FromTemplate;
+
+    /// <summary>Keys retained when switching types.</summary>
     public readonly string[] Preserve = [];
     readonly string[] include = [];
     readonly string[] exclude = [];
@@ -27,6 +35,7 @@ sealed partial class TagPreset
                 .ToArray()
             : [];
 
+    /// <summary>A selectable feature classification or brand suggestion.</summary>
     public TagPreset(TagPreset parent, string key, string value, JsonElement item)
     {
         Parent = parent;
@@ -87,6 +96,7 @@ sealed partial class TagPreset
         terms = "";
     }
 
+    /// <summary>Check whether to preserve a key.</summary>
     public bool Protected(string key) =>
         Preserve.Any(pattern =>
             pattern.EndsWith('$')
@@ -94,6 +104,7 @@ sealed partial class TagPreset
                 : key.StartsWith(pattern.TrimStart('^'), StringComparison.Ordinal)
         );
 
+    /// <summary>Rank this brand for a country code.</summary>
     public int RegionRank(string? country)
     {
         if (string.IsNullOrEmpty(country))
@@ -105,6 +116,7 @@ sealed partial class TagPreset
         return include.Contains("001") ? 0 : -1;
     }
 
+    /// <summary>Rank a brand against the normalized query.</summary>
     public int BrandRank(string q, string joined, string[] parts)
     {
         if (nameKey == q || compact == joined)
@@ -129,14 +141,21 @@ sealed partial class TagPreset
     }
 }
 
-sealed class BrandIndex
+/// <summary>Lookup table for regional brand presets.</summary>
+public sealed class BrandIndex
 {
+    /// <summary>Category ID for brand suggestions.</summary>
     public const string Group = "nsi:brands";
+
+    /// <summary>Version of the loaded data.</summary>
     public readonly Version Version;
+
+    /// <summary>All loaded brand suggestions.</summary>
     public readonly TagPreset[] All;
     readonly Dictionary<string, List<TagPreset>> identities = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, TagPreset[]> byGeometry = new();
 
+    /// <summary>Lookup table for regional brand presets.</summary>
     public BrandIndex(PresetCatalog catalog, Version version, JsonElement data)
     {
         Version = version;
@@ -179,10 +198,12 @@ sealed class BrandIndex
             byGeometry[g] = All.Where(p => p.Geometry.Contains(g)).ToArray();
     }
 
+    /// <summary>Return entries for a geometry.</summary>
     public TagPreset[] For(string geometry) => byGeometry[geometry];
 
     // Never infer a chain from a business name alone. Class and identity must both agree.
-    public TagPreset? Match(string geometry, Tags tags)
+    /// <summary>Find the closest preset for a geometry and tag set.</summary>
+    public TagPreset? Match(string geometry, IReadOnlyDictionary<string, string> tags)
     {
         var identity = tags.GetValueOrDefault("brand:wikidata") ?? tags.GetValueOrDefault("brand");
         if (identity == null || !identities.TryGetValue(identity, out var candidates))

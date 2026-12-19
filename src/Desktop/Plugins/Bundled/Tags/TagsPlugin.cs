@@ -5,36 +5,36 @@ using static AtlasForge.Ui;
 namespace AtlasForge;
 
 /// <summary>Adds tag editing to the inspector and a shortcut to discard pending changes.</summary>
-internal sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
+public sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
 {
-    Editor editor = null!;
-    IPresetSource? presets;
+    readonly TagsKeys bindings = new();
 
+    Editor editor = null!;
+    IFieldSource? presets;
+
+    string pluginId = null!;
+
+    /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
+        pluginId = p.Id;
         p.On(EditorEvent.Starting, e =>
         {
             editor = e;
-            presets = e.FindPlugin<IPresetSource>();
-            if (presets != null)
-                presets.Changed += UpdateCatalog;
+            if (e.HasDependency(pluginId, "presets"))
+                presets = new PresetFields(e, () => tagForm?.RefreshFields());
         });
-        p.On(EditorEvent.Closed, _ =>
-        {
-            if (presets != null)
-                presets.Changed -= UpdateCatalog;
-        });
+        p.On(EditorEvent.Closed, _ => presets?.Dispose());
         p.On(EditorEvent.DocumentReplaced, _ => tagForm = null);
         p.On(EditorEvent.InspectorClearing, _ => tagForm = null);
-        p.Command(Keybinds.Discard, e =>
+        p.RegisterShortcut(bindings.TagEnter);
+        p.Command(bindings.Discard, e =>
         {
             e.RefreshInspector();
             e.Surface.Focus();
         });
         p.Add("tags", UiSlot.Inspector, _ => TagInspector(), 10);
     }
-
-    void UpdateCatalog(PresetCatalog value) => tagForm?.SetCatalog(value);
 
     /// <summary>Tag editor for the selected feature. Null when no form is open.</summary>
     internal TagForm? tagForm;
@@ -59,7 +59,10 @@ internal sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
             return false;
         }
         // Keep the active input, caret and scroll position intact while applying a typing pause.
-        editor.Doc.Commit([feature with { Tags = new(form.Draft) }]);
+        editor.Doc.Commit(
+            [feature with { Tags = new Dictionary<string, string>(form.Draft) }],
+            origin: pluginId
+        );
         var saved = editor.Doc.Find(key)!;
         form.AcceptChanges(saved, FeatureInfo(saved));
         editor.RefreshDocument();
@@ -73,10 +76,12 @@ internal sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
         var feature = editor.Doc.Find(key)!;
         var group = Col(14);
         tagForm = new TagForm(
+            bindings.TagEnter,
+            editor.GetShortcut("Preset"),
             editor.Doc,
             feature,
-            presets?.Catalog,
-            editor.HasCommand("Preset") ? () => editor.Run("Preset") : null,
+            presets,
+            presets != null && editor.HasCommand("Preset") ? () => editor.Run("Preset") : null,
             form =>
             {
                 if (form == tagForm)

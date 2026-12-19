@@ -25,7 +25,7 @@ internal sealed partial class FeatureEdit
             Independent(f);
             if (f.Key.Type == Kind.Node)
                 foreach (var w in Ways(f.Key).Where(w => !keys.Contains(w.Key)))
-                    Put(w with { Nodes = Valid(w, w.Nodes.Where(id => id != f.Key.Id)) });
+                    Put(w with { Nodes = [.. Valid(w, w.Nodes.Where(id => id != f.Key.Id))] });
             removed[f.Key] = f;
         }
         foreach (var id in Selected().SelectMany(f => f.Nodes).Distinct())
@@ -55,7 +55,7 @@ internal sealed partial class FeatureEdit
             if (way.Closed)
             {
                 var ring = ids[..^1];
-                var start = Array.FindIndex(ring, cuts.Contains);
+                var start = ring.IndexOf(ring.First(cuts.Contains));
                 ids = [.. ring[start..], .. ring[..start], ring[start]];
             }
             var breaks = Enumerable.Range(1, ids.Length - 2).Where(i => cuts.Contains(ids[i])).ToList();
@@ -69,11 +69,19 @@ internal sealed partial class FeatureEdit
             {
                 var part = Valid(way, ids[from..(end + 1)], true);
                 var piece =
-                    from == 0 ? way with { Nodes = part } : NewWay(part) with { Tags = new(way.Tags) };
+                    from == 0
+                        ? way with
+                        {
+                            Nodes = [.. part],
+                        }
+                        : NewWay(part) with
+                        {
+                            Tags = new Dictionary<string, string>(way.Tags),
+                        };
                 if (way.Area)
                 {
                     members.Add(new(piece.Key, "outer"));
-                    piece = piece with { Tags = new() };
+                    piece = piece with { Tags = new Dictionary<string, string>() };
                 }
                 Put(piece);
                 focus.Add(piece.Key);
@@ -114,7 +122,12 @@ internal sealed partial class FeatureEdit
         {
             var ids = nodes.Select(n => n.Key.Id).ToHashSet();
             foreach (var w in Targets(nodes, []))
-                Put(w with { Nodes = Valid(w, w.Nodes.Select(id => ids.Contains(id) ? keep.Key.Id : id)) });
+                Put(
+                    w with
+                    {
+                        Nodes = [.. Valid(w, w.Nodes.Select(id => ids.Contains(id) ? keep.Key.Id : id))],
+                    }
+                );
             Put(keep with { Tags = MergeTags(nodes) });
         }
         else if (nodes.Length > 0)
@@ -150,7 +163,7 @@ internal sealed partial class FeatureEdit
                     joined.InsertRange(0, next.Nodes[..^1]);
                 ordered.Add(next);
             }
-            Put(keep with { Nodes = Valid(keep, joined), Tags = MergeTags(ordered) });
+            Put(keep with { Nodes = [.. Valid(keep, joined)], Tags = MergeTags(ordered) });
         }
         foreach (var f in features.Where(f => f.Key != keep.Key))
             removed[f.Key] = f;
@@ -176,12 +189,7 @@ internal sealed partial class FeatureEdit
                 Independent(way);
                 var copy = NewNode(node.Position);
                 Put(copy);
-                Put(
-                    way with
-                    {
-                        Nodes = way.Nodes.Select(id => id == node.Key.Id ? copy.Key.Id : id).ToArray(),
-                    }
-                );
+                Put(way with { Nodes = [.. way.Nodes.Select(id => id == node.Key.Id ? copy.Key.Id : id)] });
             }
         }
         if (updates.Count == 0)
@@ -206,7 +214,12 @@ internal sealed partial class FeatureEdit
                 throw new InvalidOperationException("There are no tags to extract.");
             var copy = NewNode(point) with { Tags = tags };
             Put(copy);
-            Put(f with { Tags = f.Area ? new() { { "area", "yes" } } : new() });
+            Put(
+                f with
+                {
+                    Tags = f.Area ? new Dictionary<string, string>() { { "area", "yes" } } : Feature.Empty,
+                }
+            );
             if (relations)
                 foreach (var key in doc.Users(f.Key).Where(k => k.Type == Kind.Relation))
                 {
@@ -218,9 +231,12 @@ internal sealed partial class FeatureEdit
                     Put(
                         relation with
                         {
-                            Members = relation
-                                .Members!.Select(m => m.Ref == f.Key ? m with { Ref = copy.Key } : m)
-                                .ToArray(),
+                            Members =
+                            [
+                                .. relation.Members.Select(m =>
+                                    m.Ref == f.Key ? m with { Ref = copy.Key } : m
+                                ),
+                            ],
                         }
                     );
                 }
@@ -261,7 +277,7 @@ internal sealed partial class FeatureEdit
                 _ => value,
             };
         }
-        return f with { Nodes = f.Nodes.Reverse().ToArray(), Tags = tags };
+        return f with { Nodes = [.. f.Nodes.Reverse()], Tags = tags };
     }
 
     public void Reverse()

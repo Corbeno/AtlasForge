@@ -4,14 +4,15 @@ using static AtlasForge.Ui;
 namespace AtlasForge;
 
 /// <summary>Adds label and node visibility controls to View.</summary>
-internal sealed class DisplayPlugin(MapPreferences preferences) : IAtlasPlugin
+public sealed class DisplayPlugin : IAtlasPlugin
 {
+    /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
         p.On(EditorEvent.Starting, e =>
         {
-            e.Surface.Names = preferences.Current.Labels;
-            e.Map.Nodes = preferences.Current.Nodes;
+            e.Surface.Names = e.Preferences.Get("Labels", true);
+            e.Map.Nodes = e.Preferences.Get("Nodes", true);
         });
         p.Add("display", UiSlot.ViewMenu, DisplayControls, 10);
     }
@@ -22,13 +23,13 @@ internal sealed class DisplayPlugin(MapPreferences preferences) : IAtlasPlugin
         var labels = Toggle("Labels", editor.Surface.Names, v =>
         {
             editor.Surface.Names = v;
-            preferences.Save(editor, preferences.Current with { Labels = v });
+            editor.SetPreference("Labels", v);
             editor.Surface.InvalidateVisual();
         });
         var nodes = Toggle("Nodes", editor.Map.Nodes, v =>
         {
             editor.Map.Nodes = v;
-            preferences.Save(editor, preferences.Current with { Nodes = v });
+            editor.SetPreference("Nodes", v);
             editor.Map.RequestNextFrameRendering();
         });
         ToolTip.SetTip(

@@ -7,7 +7,7 @@ namespace AtlasForge;
 partial class Editor
 {
     /// <summary>Current map tool. Call SetMode to update the toolbar and drawing state together.</summary>
-    public Tool Mode;
+    public Tool Mode { get; private set; }
 
     /// <summary>ID of the selected feature, or null. Use Doc.Find to read it and Select to change it.</summary>
     public Key? Selected => Selection.Count == 0 ? null : Selection[^1];
@@ -49,8 +49,9 @@ partial class Editor
     }
 
     // Replacing a document already discarded the previous edits. Never apply them to the new map.
-    void ResetTool(Tool mode)
+    void ResetTool(Tool mode, string? id = null)
     {
+        DeactivateTool();
         Mode = mode;
         Draft.Clear();
         Drag = null;
@@ -58,6 +59,12 @@ partial class Editor
         overlay.Cursor = new(mode == Tool.Select ? StandardCursorType.Arrow : StandardCursorType.Cross);
 
         Select(null);
+        if (id != null && plugins.Tool(id) is { } entry)
+        {
+            activeTool = entry;
+            ActiveTool = id;
+            InvokeTool(tool => tool.Activate(this));
+        }
         plugins.Notify(EditorEvent.ToolChanged, this);
         overlay.Focus();
     }
@@ -68,6 +75,7 @@ partial class Editor
     public void Select(Key? k) => SelectMany(k.HasValue ? [k.Value] : []);
 
     /// <summary>Highlight several features and inspect the last one. Resolve pending edits first.</summary>
+    /// <param name="keys">Keys to highlight. Duplicates are ignored. Pass an empty sequence to clear selection.</param>
     public void SelectMany(IEnumerable<Key> keys)
     {
         var selection = keys.Distinct().ToArray();
@@ -86,15 +94,30 @@ partial class Editor
     /// <param name="focus">Feature key to select afterward, or null to clear the selection.</param>
     /// <param name="delete">Optional feature to remove. Other features must no longer reference it.</param>
     /// <remarks>DocumentChanged runs before the new selection is applied. Read the new focus in SelectionChanged.</remarks>
-    public void Commit(IEnumerable<Feature> items, Key? focus, Feature? delete = null)
+    /// <param name="origin">Plugin ID to report with this edit and its history.</param>
+    public void Commit(IEnumerable<Feature> items, Key? focus, Feature? delete = null, string? origin = null)
     {
-        Doc.Commit(items, delete);
+        Doc.Commit(items, delete, origin);
         RefreshDocument();
         Select(focus);
     }
 
+    /// <summary>Apply a transaction for the current document and update the map and selection.</summary>
+    /// <param name="transaction">Batch started on the current document after applying pending edits.</param>
+    /// <param name="selection">Keys to highlight afterward. The editor skips deleted keys and inspects the last remaining key.</param>
+    /// <exception cref="InvalidOperationException">The document changed, the batch is invalid or it already committed. Recheck the current data before retrying.</exception>
+    public void Commit(EditTransaction transaction, IEnumerable<Key> selection)
+    {
+        if (!transaction.BelongsTo(Doc))
+            throw new InvalidOperationException("The document was replaced.");
+        var keys = selection.ToArray();
+        transaction.Commit();
+        RefreshDocument();
+        SelectMany(keys.Where(k => Doc.Find(k) != null));
+    }
+
     /// <summary>Records the starting pointer position before plugins handle the press.</summary>
-    void Press(object? sender, PointerPressedEventArgs e)
+    internal void Press(object? sender, PointerPressedEventArgs e)
     {
         if (busy)
             return;
@@ -102,34 +125,34 @@ partial class Editor
         Mouse = PressPosition = pt.Position;
         HasDragged = false;
         overlay.Focus();
-        plugins.Input(this, e);
+        RouteInput(e);
     }
 
     /// <summary>Updates pointer coordinates, lets plugins handle movement and tracks drag distance.</summary>
-    void Move(object? sender, PointerEventArgs e)
+    internal void Move(object? sender, PointerEventArgs e)
     {
         Mouse = e.GetPosition(overlay);
         coords.Text = Mercator.Format(Mercator.Clamp(Cam.World(Mouse)));
         if ((Mouse - PressPosition).ToVector().Length > UiMetrics.DragThreshold)
             HasDragged = true;
-        plugins.Input(this, e);
+        RouteInput(e);
     }
 
     /// <summary>Lets plugins finish the gesture before releasing the pointer and ending the pan.</summary>
-    void Release(object? sender, PointerReleasedEventArgs e)
+    internal void Release(object? sender, PointerReleasedEventArgs e)
     {
-        plugins.Input(this, e);
+        RouteInput(e);
 
         e.Pointer.Capture(null);
         overlay.InvalidateVisual();
     }
 
     /// <summary>Offers key presses to plugins first, then checks shortcuts while preserving normal text input.</summary>
-    void Keys(object? sender, KeyEventArgs e)
+    internal void Keys(object? sender, KeyEventArgs e)
     {
         if (busy || viewMenu.IsOpen || featureMenu?.IsOpen == true)
             return;
-        plugins.Input(this, e);
+        RouteInput(e);
         if (e.Handled || e.Source is TextBox && new Chord(e.Key, e.KeyModifiers).IsTypingKey)
             return;
         var scope =

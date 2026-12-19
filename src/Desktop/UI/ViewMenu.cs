@@ -14,7 +14,7 @@ partial class Editor
     readonly Button viewButton = Btn("View", null, "layers", "Map display options", flat: true);
 
     /// <summary>Holds display options and pauses editor shortcuts while open.</summary>
-    readonly Flyout viewMenu = new() { Placement = PlacementMode.BottomEdgeAlignedRight };
+    internal readonly Flyout viewMenu = new() { Placement = PlacementMode.BottomEdgeAlignedRight };
 
     /// <summary>Places plugin controls in a scrollable menu with dividers between groups.</summary>
     void ConfigureViewMenu()
@@ -99,6 +99,7 @@ public sealed class ViewChoices<T> : StackPanel
     }
 
     /// <summary>Mark the row with this ID as selected and raise Changed if it differs.</summary>
+    /// <param name="id">ID supplied in the choices list. Filtering the list does not change the selected ID.</param>
     public void Select(T id)
     {
         if (EqualityComparer<T>.Default.Equals(id, Selected))

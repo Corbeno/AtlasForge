@@ -8,23 +8,39 @@
         <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
     </PropertyGroup>
     <ItemGroup>
-        <EmbeddedResource
-            Include="src/Desktop/Plugins/Bundled/*/Shaders/*.*"
-            LogicalName="AtlasForge.Shaders.%(Filename)%(Extension)"
-            Watch="false"
-        />
-        <Compile Include="src/Desktop/**/*.cs" />
-        <ProjectReference Include="src/Core/AtlasForge.Core.csproj" />
-        <ProjectReference Include="src/Rendering/AtlasForge.Rendering.csproj" />
-        <EmbeddedResource Include="assets/*.zip" LogicalName="AtlasForge.%(Filename)%(Extension)" />
-        <EmbeddedResource
-            Include="assets/icons/*.svg"
-            LogicalName="AtlasForge.Icons.%(Filename)%(Extension)"
-        />
+        <Compile Include="src/Desktop/Program.cs;src/Desktop/Imports.cs;src/Desktop/Diagnostics/*.cs" />
+        <ProjectReference Include="src/Desktop/AtlasForge.PluginApi.csproj" />
+        <ProjectReference Include="src/Desktop/Plugins/Bundled/*/*.csproj" Private="false" />
         <EmbeddedResource Include="THIRD-PARTY.txt" />
         <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
         <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
         <PackageReference Include="Avalonia.Fonts.Inter" Version="$(AvaloniaVersion)" />
         <InternalsVisibleTo Include="AtlasForge.Tests" />
     </ItemGroup>
+    <!-- Keep plugin DLLs outside the host, including self-contained single-file releases. -->
+    <Target Name="CollectBundledPlugins" AfterTargets="ResolveReferences">
+        <ItemGroup>
+            <PluginBinary
+                Include="@(ReferencePath)"
+                Condition="$([System.String]::Copy('%(ReferencePath.Filename)').StartsWith('AtlasForge.Bundled.'))"
+            />
+        </ItemGroup>
+    </Target>
+    <Target Name="CopyBundledPlugins" AfterTargets="Build">
+        <Copy
+            SourceFiles="@(PluginBinary)"
+            DestinationFolder="$(TargetDir)Bundled"
+            SkipUnchangedFiles="true"
+        />
+    </Target>
+    <Target Name="PublishBundledPlugins" BeforeTargets="ComputeFilesToPublish">
+        <ItemGroup>
+            <ResolvedFileToPublish
+                Include="@(PluginBinary)"
+                RelativePath="Bundled/%(Filename)%(Extension)"
+                ExcludeFromSingleFile="true"
+                CopyToPublishDirectory="PreserveNewest"
+            />
+        </ItemGroup>
+    </Target>
 </Project>

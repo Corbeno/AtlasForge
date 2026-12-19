@@ -13,7 +13,7 @@ internal sealed class Change(Edit edit, Key? parent = null)
         : ReferenceEquals(edit.Before, edit.After) ? "Nodes edited"
         : "Modified";
 
-    public void Revert(Document doc)
+    public void Revert(Document doc, string? origin = null)
     {
         var keys = new List<Key> { Feature.Key };
         foreach (var child in NodeEdits)
@@ -24,7 +24,7 @@ internal sealed class Change(Edit edit, Key? parent = null)
                 continue;
             keys.Add(key);
         }
-        doc.Revert(keys);
+        doc.Revert(keys, origin);
     }
 
     IEnumerable<(string Key, string? Old, string? New)> Tags()
@@ -59,7 +59,7 @@ internal sealed class Change(Edit edit, Key? parent = null)
         {
             Kind.Node => "",
             Kind.Way => $"{Feature.Nodes.Length} vertices",
-            _ => $"{Feature.Members?.Length ?? 0} members",
+            _ => $"{Feature.Members.Length} members",
         };
     }
 
@@ -68,7 +68,7 @@ internal sealed class Change(Edit edit, Key? parent = null)
         {
             Kind.Way => "Nodes   " + string.Join(" → ", f.Nodes),
             _ => "Members   "
-                + string.Join(" → ", (f.Members ?? []).Select(m => $"{m.Ref} ({TagText.Escape(m.Role)})")),
+                + string.Join(" → ", (f.Members).Select(m => $"{m.Ref} ({TagText.Escape(m.Role)})")),
         };
 
     public IEnumerable<string> Lines()
@@ -87,8 +87,8 @@ internal sealed class Change(Edit edit, Key? parent = null)
             && (
                 a == null
                 || b == null
-                || !a.Nodes.AsSpan().SequenceEqual(b.Nodes)
-                || !a.Members.AsSpan().SequenceEqual(b.Members)
+                || !a.Nodes.AsSpan().SequenceEqual(b.Nodes.AsSpan())
+                || !a.Members.AsSpan().SequenceEqual(b.Members.AsSpan())
             )
         )
         {

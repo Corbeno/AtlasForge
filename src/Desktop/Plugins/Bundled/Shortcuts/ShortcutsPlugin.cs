@@ -10,17 +10,30 @@ using Palette = AtlasForge.Theme;
 namespace AtlasForge;
 
 /// <summary>Adds the Keybinds page to Settings.</summary>
-internal sealed class ShortcutsPlugin : IAtlasPlugin
+public sealed class ShortcutsPlugin : IAtlasPlugin
 {
-    Editor editor = null!;
+    /// <summary>Close the settings dialog.</summary>
+    readonly Shortcut CloseSettings = new(
+        nameof(CloseSettings),
+        "Settings",
+        "Close settings",
+        ShortcutScope.Settings,
+        [new(Avalonia.Input.Key.Escape)]
+    );
 
+    Editor editor = null!;
+    internal KeybindStore store = null!;
+
+    /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
+        p.RegisterShortcut(CloseSettings);
         p.On(EditorEvent.Starting, e =>
         {
             editor = e;
-            if (!Program.Args.Contains("--smoke"))
-                keybindLoadFailed = !KeybindStore.Load(keybindPath);
+            store = new(e.Shortcuts);
+            if (!PluginHost.Args.Contains("--smoke"))
+                keybindLoadFailed = !store.Load(keybindPath);
         });
         p.Settings("keys", "Keybinds", _ => ShortcutList(), 30, "help");
     }
@@ -46,7 +59,7 @@ internal sealed class ShortcutsPlugin : IAtlasPlugin
     /// <summary>File used to load and save custom keyboard shortcuts.</summary>
     internal string keybindPath = KeybindStore.FilePath;
 
-    /// <summary>Lists available built-in shortcuts with controls to change or reset them.</summary>
+    /// <summary>Lists registered shortcuts with controls to change or reset them.</summary>
     Control KeyboardControls()
     {
         var list = Col(8);
@@ -63,23 +76,22 @@ internal sealed class ShortcutsPlugin : IAtlasPlugin
         void Refresh()
         {
             error.IsVisible = keybindLoadFailed;
-            resetAll.IsEnabled = keybindLoadFailed || Keybinds.All.Any(a => a.Modified);
+            resetAll.IsEnabled = keybindLoadFailed || editor.Shortcuts.Any(a => a.Modified);
             rows.Children.Clear();
-            bool Visible(Shortcut a) =>
-                a.Scope switch
-                {
-                    ShortcutScope.Settings => true,
-                    ShortcutScope.Presets => editor.HasCommand("Preset"),
-                    ShortcutScope.Tags => editor.HasCommand("Discard"),
-                    _ => editor.HasShortcut(a),
-                };
-            foreach (var group in Keybinds.All.Where(Visible).GroupBy(a => a.Section))
+            foreach (var group in editor.Shortcuts.GroupBy(a => a.Section))
             {
                 rows.Children.Add(Section(group.Key));
                 foreach (var action in group)
                 {
-                    var name = Note(action.Name);
-                    name.Foreground = Palette.Text;
+                    var conflict = editor.Shortcuts.FirstOrDefault(other =>
+                        other != action
+                        && (other.Scope & action.Scope) != 0
+                        && other.Gestures.Intersect(action.Gestures).Any()
+                    );
+                    var name = Note(
+                        conflict == null ? action.Name : $"{action.Name} (conflicts with {conflict.Name})"
+                    );
+                    name.Foreground = conflict == null ? Palette.Text : Warn;
                     var keys = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
                     foreach (var (gesture, index) in action.Gestures.Select((key, i) => (key, i)))
                     {
@@ -157,7 +169,7 @@ internal sealed class ShortcutsPlugin : IAtlasPlugin
 
         void SaveChange()
         {
-            if (KeybindStore.Save(keybindPath, action, proposal) is { } problem)
+            if (store.Save(keybindPath, action, proposal) is { } problem)
             {
                 warning.Text = problem;
                 warning.IsVisible = true;
@@ -185,7 +197,7 @@ internal sealed class ShortcutsPlugin : IAtlasPlugin
                         return;
                     proposal![index] = chord;
                     preview.Text = chord.ToString();
-                    Validate(KeybindStore.Warning(action, proposal));
+                    Validate(store.Warning(action, proposal));
                     if (chord == action.Gestures[index])
                         apply.IsEnabled = false;
                 },
@@ -198,11 +210,11 @@ internal sealed class ShortcutsPlugin : IAtlasPlugin
             content.Children.Add(
                 Note(
                     action == null
-                        ? "Restore every keyboard shortcut to its default? Your custom keybinds will be removed."
+                        ? "Restore default shortcuts for all active plugins? Disabled plugins keep their saved shortcuts."
                         : $"Restore the default shortcut for this action?  {string.Join(" / ", action.Defaults)}"
                 )
             );
-            Validate(action == null ? null : KeybindStore.Warning(action, action.Defaults));
+            Validate(action == null ? null : store.Warning(action, action.Defaults));
         }
         content.Children.Add(warning);
         content.Children.Add(buttons);

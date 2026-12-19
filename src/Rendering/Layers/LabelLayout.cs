@@ -4,8 +4,10 @@ namespace AtlasForge.Rendering;
 
 // Layout in map coordinates with a padded guard band. Panning inside it only translates text.
 // Preserve accepted object IDs when replacing a chunk, so arrivals don't displace visible names.
+/// <summary>Places readable names without overlaps. Reuse one layout across frames to keep labels stable.</summary>
 public class LabelLayout
 {
+    /// <summary>Labels chosen by the last update. The next update can replace the contents.</summary>
     public readonly List<Label> Accepted = new();
     readonly List<Label> candidates = new();
     readonly HashSet<Key> retained = new();
@@ -13,8 +15,15 @@ public class LabelLayout
     Rect safe;
     long revision = -1;
     double zoom = -1;
+
+    /// <summary>Number of times the layout was recalculated, excluding cached results.</summary>
     public int Updates { get; private set; }
 
+    /// <summary>Refresh the chosen labels if the view or geometry changed.</summary>
+    /// <param name="camera">Current view and scale.</param>
+    /// <param name="sceneRevision">MapRenderer.Revision, or a number that changes with your meshes.</param>
+    /// <param name="scene">Meshes containing label candidates.</param>
+    /// <param name="measure">Return the rendered text width in logical pixels.</param>
     public void Update(
         Camera camera,
         long sceneRevision,

@@ -1,45 +1,31 @@
+using System.Reflection;
+using System.Runtime.Loader;
+
 namespace AtlasForge;
 
 internal static class BundledPlugins
 {
-    internal static string Stage(string file)
-    {
-        using var stream = typeof(BundledPlugins).Assembly.GetManifestResourceStream(
-            "AtlasForge.Shaders." + file
-        ) ?? throw new InvalidDataException($"Missing shader {file}");
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
-    }
+    // Only these files in the application install directory are trusted as bundled.
+    internal static readonly string[] Names =
+    [
+        "AtlasForge.Bundled.Files",
+        "AtlasForge.Bundled.Changes",
+        "AtlasForge.Bundled.Live",
+        "AtlasForge.Bundled.Navigation",
+        "AtlasForge.Bundled.Editing",
+        "AtlasForge.Bundled.Tags",
+        "AtlasForge.Bundled.Presets",
+        "AtlasForge.Bundled.VectorMap",
+        "AtlasForge.Bundled.Display",
+        "AtlasForge.Bundled.Imagery",
+        "AtlasForge.Bundled.Shortcuts",
+    ];
 
-    internal static void RegisterShader(
-        PluginBuilder plugin,
-        string id,
-        [System.Runtime.CompilerServices.CallerFilePath] string path = ""
-    )
-    {
-        string? directory = null;
-#if DEBUG
-        directory = Path.Combine(Path.GetDirectoryName(path)!, "Shaders");
-#endif
-        plugin.Shader(id, Stage(id + ".vert"), Stage(id + ".frag"), directory);
-    }
+    internal static string PathFor(string name) =>
+        Path.Combine(AppContext.BaseDirectory, "Bundled", name + ".dll");
 
-    public static List<PluginEntry> Create()
-    {
-        var preferences = new MapPreferences();
-        return
-        [
-            new("files", "OSM files", () => new FilesPlugin()),
-            new("changes", "Unsaved changes", () => new ChangesPlugin()),
-            new("live", "Live map downloads", () => new LivePlugin()),
-            new("navigation", "Map navigation", () => new NavigationPlugin()),
-            new("editing", "Geometry editor", () => new EditingPlugin(preferences)),
-            new("tags", "Tag inspector", () => new TagsPlugin()),
-            new("presets", "Tagging presets", () => new PresetsPlugin()),
-            new("vector-map", "Vector map", () => new VectorMapPlugin()),
-            new("display", "Labels and nodes", () => new DisplayPlugin(preferences)),
-            new("imagery", "Satellite imagery", () => new ImageryPlugin()),
-            new("shortcuts", "Keybind editor", () => new ShortcutsPlugin()),
-        ];
-    }
+    public static List<PluginEntry> Create() => new PluginStore(Path.GetTempPath(), true).Entries;
+
+    internal static Assembly? ResolveDiagnostic(AssemblyLoadContext context, AssemblyName name) =>
+        name.Name is string id && Names.Contains(id) ? context.LoadFromAssemblyPath(PathFor(id)) : null;
 }

@@ -3,8 +3,21 @@ using LibTessDotNet;
 
 namespace AtlasForge.Rendering;
 
+/// <summary>One triangle vertex. Group three consecutive vertices per triangle.</summary>
+/// <param name="X">Horizontal distance from Cell.Origin in world units.</param>
+/// <param name="Y">Vertical distance from Cell.Origin in world units.</param>
+/// <param name="Color">Packed color from Mesh.Rgb.</param>
 public readonly record struct Fill(float X, float Y, uint Color);
 
+/// <summary>A line segment or point in one mesh cell.</summary>
+/// <param name="X">Start X relative to Cell.Origin.</param>
+/// <param name="Y">Start Y relative to Cell.Origin.</param>
+/// <param name="X2">End X relative to Cell.Origin.</param>
+/// <param name="Y2">End Y relative to Cell.Origin.</param>
+/// <param name="Width">Line width or point diameter in logical pixels.</param>
+/// <param name="Color">Packed color from Mesh.Rgb.</param>
+/// <param name="Dash">Dash length in pixels, zero for solid, -1 for a vertex or -2 for a tagged point.</param>
+/// <param name="Distance">World distance along the line before this segment, to keep dashes aligned.</param>
 public readonly record struct Stroke(
     float X,
     float Y,
@@ -16,8 +29,14 @@ public readonly record struct Stroke(
     float Distance
 );
 
+/// <summary>A possible map label. LabelLayout chooses which ones fit.</summary>
+/// <param name="Key">Feature to label.</param>
+/// <param name="Position">Anchor in world coordinates.</param>
+/// <param name="Text">Name to display.</param>
+/// <param name="Priority">Lower numbers appear at lower zoom levels and win more collisions.</param>
 public record Label(Key Key, Point Position, string Text, int Priority)
 {
+    /// <summary>Choose the center of a point or area, or the halfway point along a line.</summary>
     public static Point Anchor(Shape shape)
     {
         if (shape.Points.Length == 1 || shape.Data.Area)
@@ -40,20 +59,40 @@ public record Label(Key Key, Point Position, string Text, int Priority)
 }
 
 // Declaration order is the painter's order used by the stroke pass.
+/// <summary>Groups of strokes in drawing order. Use these values to index Mesh.Starts.</summary>
 public enum StrokeLayer
 {
+    /// <summary>Shape outlines and lines without a wider background stroke.</summary>
     Outline,
+
+    /// <summary>Wider background strokes that give roads their edges.</summary>
     Casing,
+
+    /// <summary>Ordinary roads and other lines drawn over their edges.</summary>
     Road,
+
+    /// <summary>Major roads drawn above ordinary roads.</summary>
     Arterial,
+
+    /// <summary>Untagged nodes shown when vertex display is enabled.</summary>
     Vertex,
+
+    /// <summary>Tagged nodes such as shops and trees.</summary>
     TaggedPoint,
 }
 
+/// <summary>Drawing data for one map cell. Treat the arrays as read-only once published.</summary>
+/// <param name="Bounds">World rectangle covering the geometry, which may extend beyond the cell.</param>
+/// <param name="Fills">Triangle vertices relative to the cell origin.</param>
+/// <param name="Lines">Segments and points grouped in StrokeLayer order.</param>
+/// <param name="Starts">Offsets into Lines. Layer i uses Starts[i] through Starts[i+1] exclusive. End with Lines.Length.</param>
+/// <param name="Labels">Label candidates with absolute world positions.</param>
 public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Label[] Labels)
 {
+    /// <summary>Number of stroke groups. Allocate Layers + 1 offsets in Starts.</summary>
     public static readonly int Layers = Enum.GetValues<StrokeLayer>().Length;
 
+    /// <summary>Convert a 0xRRGGBB color to the opaque packed format used by Fill and Stroke.</summary>
     public static uint Rgb(uint hex) => 0xff000000u | ((hex & 255) << 16) | (hex & 0xff00) | (hex >> 16);
 
     static uint Land(Feature f)
@@ -75,6 +114,9 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
         return MapColors.AreaFill;
     }
 
+    /// <summary>Build the default map geometry for one cell. Safe to call on worker threads from a custom BuildMesh callback.</summary>
+    /// <param name="cell">The origin for local vertex positions.</param>
+    /// <param name="features">Shapes assigned to this cell, including any that extend beyond its edges.</param>
     public static Mesh Build(Cell cell, Shape[] features)
     {
         var origin = cell.Origin;
@@ -174,7 +216,12 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
         return new(bounds, fills.ToArray(), lines, starts, labels.ToArray());
     }
 
-    static void Triangulate(Point[] pts, Point origin, uint color, List<Fill> output)
+    static void Triangulate(
+        System.Collections.Immutable.ImmutableArray<Point> pts,
+        Point origin,
+        uint color,
+        List<Fill> output
+    )
     {
         int n = pts.Length - 1;
         bool pos = false;

@@ -1,0 +1,39 @@
+# AtlasForge plugin SDK
+
+To make an editor plugin, create a .NET 10 class library and reference `AtlasForge.PluginApi` from the SDK feed for your installed app. NuGet will also install `AtlasForge.Core` for map data and `AtlasForge.Rendering` for drawing. All three packages include XML help. Hover over a method in your C# editor to read it.
+
+## Show the selected object's name
+
+Replace the generated class with this file. Pick a unique plugin ID before sharing it.
+
+```csharp
+using AtlasForge;
+
+[assembly: AtlasPlugin("example.selection", "Selection name", "1.0.0")]
+
+public sealed class SelectionName : IAtlasPlugin
+{
+    public void Configure(PluginBuilder plugin)
+    {
+        plugin.Add(plugin.Id + ".name", UiSlot.Inspector, editor =>
+        {
+            var item = editor.Selected is { } key ? editor.Doc.Find(key) : null;
+            return Ui.Note(item?.Title ?? "No selection");
+        });
+    }
+}
+```
+
+1. Run `dotnet build -c Release` in the plugin project.
+2. Open **Settings → Plugins → Choose plugin** in AtlasForge. Select your project's DLL from `bin/Release/net10.0`. Leave the SDK DLLs in the build directory.
+3. Enable your plugin, click **Done**, then **Restart now**. Only enable code you trust. Plugins run with your account's permissions.
+4. Select a node or way in the editor. The inspector now includes the feature's title.
+
+`Configure` registers the control factory. AtlasForge calls the factory again when the selection changes. Return a new control each time. `Selected` is a key, so use `Doc.Find` to read the current object.
+
+## Where to go next
+
+- Use `PluginBuilder.Command` to register an action. Register a button or shortcut to trigger it.
+- Before editing, call `editor.ApplyPendingEdits()` and stop if it returns false. Use `editor.Commit` to update the map and make the change undoable.
+- Use `editor.AnalyzeAsync` for expensive calculations. Keep UI code out of the worker callback.
+- For tools, service providers, packages and drawing examples, see `PLUGINS.md` in the AtlasForge repository.

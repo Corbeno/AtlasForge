@@ -64,8 +64,8 @@ static partial class Checks
         Require((anchor - c.World(pixel)).ToVector().Length < 1e-7, "Zoom drift");
         Require(Tile.Across(c.View).All(t => t.Bounds.Intersects(c.View)), "Tile selection");
         var d = new Document();
-        var a = new Feature(Key.N(101), 7, anchor, [], Feature.Empty);
-        var b = new Feature(Key.N(102), 2, anchor + new Point(20, 0), [], Feature.Empty);
+        var a = new Feature(Key.N(101), 7, anchor, [], null);
+        var b = new Feature(Key.N(102), 2, anchor + new Point(20, 0), [], null);
         var way = new Feature(new(Kind.Way, 101), 3, default, [101, 102], new() { { "highway", "path" } });
         var rel = new Feature(
             new(Kind.Relation, 101),
@@ -99,7 +99,7 @@ static partial class Checks
         d.Commit([
             area with
             {
-                Tags = new() { { "name", "A & B <park>" }, { "area", "yes" } },
+                Tags = new Dictionary<string, string>() { { "name", "A & B <park>" }, { "area", "yes" } },
             },
         ]);
         var isolated = a with { Key = Key.N(103) };
@@ -115,7 +115,7 @@ static partial class Checks
         Require(
             reopened.Changes == 4
                 && reopened.Find(area.Key)?.Get("name") == "A & B <park>"
-                && reopened.Find(rel.Key)?.Members?[0].Role == "forward"
+                && reopened.Find(rel.Key)?.Members[0].Role == "forward"
                 && reopened.Allocate() < area.Key.Id,
             "XML round trip"
         );
@@ -134,7 +134,9 @@ static partial class Checks
         var purpose = PenStyle.For(way);
         Require(purpose.Dash > 0 && purpose.Outer > purpose.Width, "Path casing and dash");
         Require(
-            PenStyle.For(way with { Tags = new() { { "highway", "primary" } } }).Color == 0xf99806,
+            PenStyle
+                .For(way with { Tags = new Dictionary<string, string>() { { "highway", "primary" } } })
+                .Color == 0xf99806,
             "iD primary palette"
         );
         var overview = new Camera { Size = new(1070, 804) };
@@ -159,7 +161,7 @@ static partial class Checks
                 && parsed[0].Version == 8
                 && parsed[0].Get("name") == "Point"
                 && parsed[1].Nodes[0] == 9999999999
-                && parsed[2].Members?[0].Role == "outer",
+                && parsed[2].Members[0].Role == "outer",
             "JSON transport"
         );
         var layout = new LabelLayout();
@@ -228,7 +230,7 @@ static partial class Checks
         var line = area with
         {
             Nodes = [1, 2],
-            Tags = new() { { "name", "Street" }, { "custom", "keep" } },
+            Tags = new Dictionary<string, string>() { { "name", "Street" }, { "custom", "keep" } },
         };
         var first = c.Change(line, "line", null, sidewalk);
         Check(
@@ -305,7 +307,10 @@ static partial class Checks
             "brand identity"
         );
         Check(
-            c.Match("point", new() { ["name"] = "Starbucks", ["amenity"] = "cafe" }) == cafe,
+            c.Match(
+                "point",
+                new Dictionary<string, string>() { ["name"] = "Starbucks", ["amenity"] = "cafe" }
+            ) == cafe,
             "no brand by name alone"
         );
         branded["addr:street"] = "Main";
@@ -336,7 +341,15 @@ static partial class Checks
                     geometry == "area" ? area
                     : geometry == "line" ? line
                     : point;
-                var changes = c.Change(shape with { Tags = new() }, geometry, null, b);
+                var changes = c.Change(
+                    shape with
+                    {
+                        Tags = new Dictionary<string, string>(),
+                    },
+                    geometry,
+                    null,
+                    b
+                );
                 Check(
                     b.Add.All(t => changes.GetValueOrDefault(t.Key) == t.Value)
                         && !changes.ContainsValue("*"),

@@ -76,7 +76,11 @@ partial class Editor
         local = !download;
         loader?.Reset(false);
         Map.Clear();
+        DeactivateTool();
+        Doc.Changed -= DocumentUpdated;
+        plugins.EndLifetime(true);
         Doc = doc;
+        Doc.Changed += DocumentUpdated;
         documentName = name;
         plugins.Notify(EditorEvent.DocumentReplaced, this);
         ResetTool(Tool.Select);

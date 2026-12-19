@@ -31,7 +31,7 @@ internal sealed class ShaderTestPlugin : IAtlasPlugin
     }
 }
 
-partial class Editor
+partial class SmokeEditor
 {
     // Exercise real file notifications and GPU readback without touching the user's sources.
     /// <summary>Uses temporary shader files to check GPU reloads and recovery from compilation errors.</summary>
@@ -48,12 +48,12 @@ partial class Editor
         {
             try
             {
-                Cam.Zoom = 20;
+                Camera.Zoom = 20;
                 var doc = new Document();
                 doc.Merge(Synthetic(10));
                 Replace(doc, "Shader test", false);
                 var timeout = TimeSpan.FromSeconds(10);
-                var center = Cam.Center;
+                var center = Camera.Center;
                 if (await next.Task.WaitAsync(timeout) is string initialError)
                     throw new InvalidOperationException(initialError);
 
@@ -111,7 +111,7 @@ partial class Editor
                 File.WriteAllText(file, original);
                 if (await next.Task.WaitAsync(timeout) != null || !(await Pixels()).SequenceEqual(before))
                     throw new Exception("Corrected shader did not restore the original frame");
-                if (Doc != doc || Cam.Center != center || Map.Revision != revision)
+                if (Doc != doc || Camera.Center != center || Map.Revision != revision)
                     throw new Exception("Reload changed the editor state or meshes");
                 Program.Log("Live shader swap, error fallback and recovery passed.");
             }

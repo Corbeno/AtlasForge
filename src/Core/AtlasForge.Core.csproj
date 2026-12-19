@@ -1,5 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <PackageReadmeFile>PluginSdk.md</PackageReadmeFile>
+    </PropertyGroup>
     <ItemGroup>
+        <None Include="../PluginSdk.md" Pack="true" PackagePath="/" />
         <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
     </ItemGroup>
 </Project>

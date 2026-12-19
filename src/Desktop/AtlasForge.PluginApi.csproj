@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <Description>AtlasForge desktop plugin SDK</Description>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <PackageReadmeFile>PluginSdk.md</PackageReadmeFile>
+        <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    </PropertyGroup>
+    <ItemGroup>
+        <None Include="../PluginSdk.md" Pack="true" PackagePath="/" />
+        <Compile Include="Imports.cs;UI/*.cs;Plugins/*.cs;Development/*.cs" />
+        <ProjectReference Include="../Core/AtlasForge.Core.csproj" />
+        <ProjectReference Include="../Rendering/AtlasForge.Rendering.csproj" />
+        <EmbeddedResource
+            Include="../../assets/icons/*.svg"
+            LogicalName="AtlasForge.Icons.%(Filename)%(Extension)"
+        />
+        <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
+        <InternalsVisibleTo Include="AtlasForge" />
+        <InternalsVisibleTo Include="AtlasForge.Tests" />
+    </ItemGroup>
+    <Target Name="PackSdk" DependsOnTargets="Pack">
+        <MSBuild
+            Projects="@(ProjectReference)"
+            Targets="Pack"
+            Properties="Configuration=$(Configuration);PackageOutputPath=$(PackageOutputPath)"
+        />
+    </Target>
+</Project>

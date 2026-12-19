@@ -7,6 +7,15 @@ using Key = AtlasForge.Core.Key;
 
 namespace AtlasForge.Rendering;
 
+/// <summary>State used to draw highlights and previews above the map.</summary>
+/// <param name="Doc">Map being displayed.</param>
+/// <param name="Selection">Highlighted feature keys.</param>
+/// <param name="Hover">Current pointer target, if any.</param>
+/// <param name="Drag">Node being dragged, if any.</param>
+/// <param name="DragAt">Preview position in world coordinates.</param>
+/// <param name="Mouse">Pointer position in logical surface pixels.</param>
+/// <param name="Draft">Nodes of the unfinished drawing.</param>
+/// <param name="CloseArea">Draw a closing segment for an area preview.</param>
 public readonly record struct OverlayState(
     Document Doc,
     IReadOnlyList<Key> Selection,
@@ -18,6 +27,13 @@ public readonly record struct OverlayState(
     bool CloseArea
 );
 
+/// <summary>Avalonia layer that displays tiles, labels and editing feedback. Use Editor.Surface to access the editor's instance.</summary>
+/// <param name="map">Renderer that owns the camera and scene.</param>
+/// <param name="tiles">Overview tile source.</param>
+/// <param name="state">Read the current selection and pointer state when drawing.</param>
+/// <param name="accent">Highlight brush.</param>
+/// <param name="foreground">Text brush.</param>
+/// <param name="outline">Border brush for point markers.</param>
 public sealed class Overlay(
     MapRenderer map,
     Overview tiles,
@@ -29,6 +45,7 @@ public sealed class Overlay(
 {
     static IBrush Ink(string hex) => new SolidColorBrush(Color.Parse("#" + hex));
 
+    /// <summary>Show map names. Call InvalidateVisual after changing this flag.</summary>
     public bool Names = true;
     readonly Dictionary<string, FormattedText> cache = new();
     readonly IBrush shadow = Ink(MapColors.LabelShadow);
@@ -59,6 +76,7 @@ public sealed class Overlay(
     LabelLayout labels = new();
 
 #if DEBUG
+    /// <summary>Clear cached text and label positions after a Debug hot reload.</summary>
     public void RefreshAfterUpdate()
     {
         cache.Clear();
@@ -131,6 +149,7 @@ public sealed class Overlay(
         }
     }
 
+    /// <summary>Draw the overlay using Avalonia's current drawing context.</summary>
     public override void Render(DrawingContext dc)
     {
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(Bounds.Size));

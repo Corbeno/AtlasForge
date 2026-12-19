@@ -7,6 +7,7 @@ using Avalonia.Threading;
 
 namespace AtlasForge.Rendering;
 
+/// <summary>Manages the low-zoom raster map. Editor.OverviewTiles is owned by the window.</summary>
 public sealed class Overview : IDisposable
 {
     readonly Camera camera;
@@ -24,9 +25,17 @@ public sealed class Overview : IDisposable
     bool online;
     bool closed;
     DateTimeOffset retry;
+
+    /// <summary>Visible tiles with a cached image at the requested zoom.</summary>
     public int Ready => visible.Count(images.ContainsKey);
+
+    /// <summary>Number of tiles requested by the current view.</summary>
     public int Total => visible.Count;
 
+    /// <summary>Create a raster map for a camera.</summary>
+    /// <param name="camera">Provides the view and zoom.</param>
+    /// <param name="redraw">Request a repaint as images arrive.</param>
+    /// <param name="log">Report download or cache messages.</param>
     public Overview(Camera camera, Action redraw, Action<string> log)
     {
         this.camera = camera;
@@ -39,6 +48,7 @@ public sealed class Overview : IDisposable
         };
     }
 
+    /// <summary>Update coverage for the camera. Pass false for network to avoid new online requests.</summary>
     public void Change(bool enabled, bool network)
     {
         if (!enabled && !active)
@@ -155,6 +165,9 @@ public sealed class Overview : IDisposable
         }
     }
 
+    /// <summary>Paint available tiles, using cached alternatives while loading.</summary>
+    /// <param name="dc">Current Avalonia drawing context.</param>
+    /// <param name="dpi">Display scale in physical pixels per logical pixel.</param>
     public void Draw(DrawingContext dc, double dpi)
     {
         // Draw coarser cached parents during zoom-in without requesting offscreen data.
@@ -180,6 +193,7 @@ public sealed class Overview : IDisposable
         }
     }
 
+    /// <summary>Stop tile requests and release images. Only dispose an instance you created.</summary>
     public void Dispose()
     {
         closed = true;

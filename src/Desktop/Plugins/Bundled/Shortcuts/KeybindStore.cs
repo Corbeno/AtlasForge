@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace AtlasForge;
 
-internal static class KeybindStore
+internal sealed class KeybindStore(IEnumerable<Shortcut> shortcuts)
 {
     public static string FilePath => Path.Combine(Path.GetDirectoryName(MapView.FilePath)!, "keybinds.json");
     static readonly JsonSerializerOptions json = new()
@@ -13,10 +13,10 @@ internal static class KeybindStore
     };
 
     // Validate the complete layout before installing it, including swaps and alternate keys.
-    static string? Validate(Dictionary<string, Chord[]> overrides)
+    string? Validate(Dictionary<string, Chord[]> overrides)
     {
         var used = new Dictionary<Chord, List<Shortcut>>();
-        foreach (var action in Keybinds.All)
+        foreach (var action in shortcuts)
         {
             var keys = overrides.TryGetValue(action.Id, out var saved) ? saved : action.Defaults;
             if (keys == null || keys.Count < 1 || keys.Count > action.Defaults.Count)
@@ -29,7 +29,11 @@ internal static class KeybindStore
                     return $"{key} is used for typing in text fields. Add Ctrl or Alt, or choose a different key.";
                 if (!used.TryGetValue(key, out var actions))
                     used[key] = actions = new();
-                var conflict = actions.FirstOrDefault(a => (a.Scope & action.Scope) != 0);
+                // Two plugins may ship the same default. Keep unrelated bindings editable.
+                var conflict = actions.FirstOrDefault(a =>
+                    (a.Scope & action.Scope) != 0
+                    && (a == action || !action.Defaults.Contains(key) || !a.Defaults.Contains(key))
+                );
                 if (conflict != null)
                     return conflict == action
                         ? $"{action.Name} already uses {key}."
@@ -40,13 +44,16 @@ internal static class KeybindStore
         return null;
     }
 
-    static void Apply(Dictionary<string, Chord[]> overrides)
+    Dictionary<string, Chord[]> loaded = new();
+
+    void Apply(Dictionary<string, Chord[]> overrides)
     {
-        foreach (var action in Keybinds.All)
+        loaded = overrides;
+        foreach (var action in shortcuts)
             action.Set(overrides.TryGetValue(action.Id, out var keys) ? keys : action.Defaults);
     }
 
-    public static bool Load(string path)
+    public bool Load(string path)
     {
         try
         {
@@ -68,33 +75,36 @@ internal static class KeybindStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            Program.Log(ex.Message);
+            PluginHost.Log(ex.Message);
         }
         Apply(new());
         return false;
     }
 
-    static Dictionary<string, Chord[]> Changes(Shortcut? action, IReadOnlyList<Chord>? keys)
+    Dictionary<string, Chord[]> Changes(Shortcut? action, IReadOnlyList<Chord>? keys)
     {
-        if (action == null)
-            return new();
-        var saved = Keybinds
-            .All.Where(a => a.Modified && a != action)
-            .ToDictionary(a => a.Id, a => a.Gestures.ToArray());
-        if (keys != null && !keys.SequenceEqual(action.Defaults))
+        var saved = new Dictionary<string, Chord[]>(loaded);
+        foreach (var current in shortcuts)
+            if (action != null && current != action && current.Modified)
+                saved[current.Id] = current.Gestures.ToArray();
+            else
+                saved.Remove(current.Id);
+        if (action != null && keys != null && !keys.SequenceEqual(action.Defaults))
             saved[action.Id] = keys.ToArray();
         return saved;
     }
 
-    public static string? Warning(Shortcut action, IReadOnlyList<Chord> keys) =>
-        Validate(Changes(action, keys));
+    public string? Warning(Shortcut action, IReadOnlyList<Chord> keys) => Validate(Changes(action, keys));
 
-    public static string? Save(string path, Shortcut? action = null, IReadOnlyList<Chord>? keys = null)
+    public string? Save(string path, Shortcut? action = null, IReadOnlyList<Chord>? keys = null)
     {
         var saved = Changes(action, keys);
         if (Validate(saved) is { } warning)
             return warning;
-        if (PreferenceFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(saved, json)) is { } error)
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(saved, json);
+        if (bytes.Length > 65536)
+            return "Too many saved shortcuts. Reset unused bindings first.";
+        if (PreferenceFile.Write(path, bytes) is { } error)
             return "Could not save keybinds. " + error;
         Apply(saved);
         return null;

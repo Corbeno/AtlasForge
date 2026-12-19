@@ -5,33 +5,81 @@ namespace AtlasForge.Tests;
 
 public class KeybindTests
 {
+    readonly Dictionary<string, Shortcut> keys;
+    readonly KeybindStore store;
+
+    public KeybindTests()
+    {
+        var registry = new PluginRegistry();
+        registry.Start(BundledPlugins.Create(), Path.GetTempPath());
+        keys = registry.Shortcuts.ToDictionary(s => s.Id);
+        store = new(keys.Values);
+    }
+
+    sealed class LocalPlugin : IAtlasPlugin
+    {
+        public void Configure(PluginBuilder p)
+        {
+            p.Command(p.Id + ".action", _ => { });
+            p.RegisterShortcut(
+                new Shortcut("test.local", "Test", "Find", ShortcutScope.Presets, [new(K.F7)])
+            );
+        }
+    }
+
+    [Fact]
+    public void LocalBindingsAreEditableAndDuplicateIdsFailBeforePublication()
+    {
+        var registry = new PluginRegistry();
+        registry.Activate(new PluginEntry("one", "One", () => new LocalPlugin()), Path.GetTempPath());
+        var local = Assert.Single(registry.Shortcuts);
+        var store = new KeybindStore(registry.Shortcuts);
+        var key = new KeyEventArgs { Key = K.F7 };
+        Assert.True(local.Matches(key));
+        Assert.False(registry.Shortcut(null!, key, ShortcutScope.Presets));
+        Assert.NotNull(store.Warning(local, [new(K.A)]));
+        registry.Activate(new PluginEntry("two", "Two", () => new LocalPlugin()), Path.GetTempPath());
+        Assert.False(registry.HasCommand("two.action"));
+        Assert.Same(local, Assert.Single(registry.Shortcuts));
+    }
+
+    [Fact]
+    public void DefaultCollisionsDoNotBlockOtherChanges()
+    {
+        var other = new Shortcut("test.other", "Test", "Other", ShortcutScope.Editing, [new(K.W)]);
+        var combined = new KeybindStore(keys.Values.Append(other));
+        Assert.Null(combined.Warning(keys["Point"], [new(K.J)]));
+        Assert.NotNull(combined.Warning(other, [new(K.N)]));
+        Assert.Null(combined.Warning(other, [new(K.F10)]));
+    }
+
     [Fact]
     public void MapShortcutsRespectModifiersAndKeepSearchInPresets()
     {
         var save = new KeyEventArgs { Key = K.S, KeyModifiers = KeyModifiers.Control };
-        Assert.True(Keybinds.Save.Matches(save));
-        Assert.False(Keybinds.Export.Matches(save));
-        Assert.False(Keybinds.Select.Matches(save));
+        Assert.True(keys["Save"].Matches(save));
+        Assert.False(keys["Export"].Matches(save));
+        Assert.False(keys["Select"].Matches(save));
         var find = new KeyEventArgs { Key = K.F, KeyModifiers = KeyModifiers.Control };
-        Assert.Same(Keybinds.Find, Assert.Single(Keybinds.All, b => b.Matches(find)));
+        Assert.Same(keys["Find"], Assert.Single(keys.Values, b => b.Matches(find)));
         foreach (var tool in Enum.GetValues<Tool>())
-            Assert.Contains(Keybinds.ForTool(tool), Keybinds.All);
+            Assert.Contains(keys[tool.ToString()], keys.Values);
     }
 
     [Fact]
     public void ConflictsFollowDispatchContextsAndIncludeAlternates()
     {
-        Assert.NotNull(KeybindStore.Warning(Keybinds.Find, [new(K.J)]));
-        Assert.Null(KeybindStore.Warning(Keybinds.Point, [new(K.J)]));
-        Assert.Null(KeybindStore.Warning(Keybinds.Finish, [new(K.Enter)]));
-        Assert.Null(KeybindStore.Warning(Keybinds.Find, [new(K.S, KeyModifiers.Control)]));
-        Assert.Contains("Save as", KeybindStore.Warning(Keybinds.Discard, [new(K.S, KeyModifiers.Control)]));
+        Assert.NotNull(store.Warning(keys["Find"], [new(K.J)]));
+        Assert.Null(store.Warning(keys["Point"], [new(K.J)]));
+        Assert.Null(store.Warning(keys["Finish"], [new(K.Enter)]));
+        Assert.Null(store.Warning(keys["Find"], [new(K.S, KeyModifiers.Control)]));
+        Assert.Contains("Save as", store.Warning(keys["Discard"], [new(K.S, KeyModifiers.Control)]));
         Assert.Contains(
             "Redo",
-            KeybindStore.Warning(Keybinds.World, [new(K.Z, KeyModifiers.Control | KeyModifiers.Shift)])
+            store.Warning(keys["World"], [new(K.Z, KeyModifiers.Control | KeyModifiers.Shift)])
         );
-        Assert.NotNull(KeybindStore.Warning(Keybinds.Redo, [new(K.F3), new(K.F3)]));
-        Assert.NotNull(KeybindStore.Warning(Keybinds.Point, [new(K.LeftCtrl)]));
+        Assert.NotNull(store.Warning(keys["Redo"], [new(K.F3), new(K.F3)]));
+        Assert.NotNull(store.Warning(keys["Point"], [new(K.LeftCtrl)]));
     }
 
     [Fact]
@@ -41,29 +89,29 @@ public class KeybindTests
         try
         {
             var custom = new Chord(K.F6, KeyModifiers.Alt | KeyModifiers.Shift);
-            Assert.Null(KeybindStore.Save(path, Keybinds.Redo, [Keybinds.Redo.Defaults[0], custom]));
-            Assert.Null(KeybindStore.Save(path, Keybinds.Point, [new(K.J)]));
-            Assert.NotNull(KeybindStore.Save(path, Keybinds.Way, [new(K.J)]));
-            Keybinds.Point.Set(Keybinds.Point.Defaults);
-            Keybinds.Redo.Set(Keybinds.Redo.Defaults);
-            Assert.True(KeybindStore.Load(path));
-            Assert.Equal("J", Keybinds.Point.Keys);
+            Assert.Null(store.Save(path, keys["Redo"], [keys["Redo"].Defaults[0], custom]));
+            Assert.Null(store.Save(path, keys["Point"], [new(K.J)]));
+            Assert.NotNull(store.Save(path, keys["Way"], [new(K.J)]));
+            keys["Point"].Set(keys["Point"].Defaults);
+            keys["Redo"].Set(keys["Redo"].Defaults);
+            Assert.True(store.Load(path));
+            Assert.Equal("J", keys["Point"].Keys);
             Assert.True(
-                Keybinds.Redo.Matches(new KeyEventArgs { Key = custom.Key, KeyModifiers = custom.Modifiers })
+                keys["Redo"].Matches(new KeyEventArgs { Key = custom.Key, KeyModifiers = custom.Modifiers })
             );
-            Assert.Equal("Ctrl+Y / Alt+Shift+F6", Keybinds.Redo.Keys);
-            Assert.Null(KeybindStore.Save(path, Keybinds.Point));
-            Assert.True(KeybindStore.Load(path));
-            Assert.False(Keybinds.Point.Modified);
-            Assert.True(Keybinds.Redo.Modified);
-            Assert.Null(KeybindStore.Save(path));
-            Assert.True(KeybindStore.Load(path));
-            Assert.All(Keybinds.All, b => Assert.False(b.Modified));
+            Assert.Equal("Ctrl+Y / Alt+Shift+F6", keys["Redo"].Keys);
+            Assert.Null(store.Save(path, keys["Point"]));
+            Assert.True(store.Load(path));
+            Assert.False(keys["Point"].Modified);
+            Assert.True(keys["Redo"].Modified);
+            Assert.Null(store.Save(path));
+            Assert.True(store.Load(path));
+            Assert.All(keys.Values, b => Assert.False(b.Modified));
         }
         finally
         {
             File.Delete(path);
-            KeybindStore.Load(path);
+            store.Load(path);
         }
     }
 
@@ -79,8 +127,8 @@ public class KeybindTests
         try
         {
             File.WriteAllText(path, data);
-            Assert.False(KeybindStore.Load(path));
-            Assert.Equal("1 / N", Keybinds.Point.Keys);
+            Assert.False(store.Load(path));
+            Assert.Equal("1 / N", keys["Point"].Keys);
         }
         finally
         {
@@ -94,8 +142,8 @@ public class KeybindTests
         var path = Path.GetTempFileName();
         try
         {
-            Assert.NotNull(KeybindStore.Save(Path.Combine(path, "invalid"), Keybinds.Point, [new(K.F2)]));
-            Assert.Equal("1 / N", Keybinds.Point.Keys);
+            Assert.NotNull(store.Save(Path.Combine(path, "invalid"), keys["Point"], [new(K.F2)]));
+            Assert.Equal("1 / N", keys["Point"].Keys);
         }
         finally
         {

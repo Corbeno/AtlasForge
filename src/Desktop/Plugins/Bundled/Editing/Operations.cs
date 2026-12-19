@@ -2,12 +2,11 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
-using B = AtlasForge.Keybinds;
 using Geo = AtlasForge.Core.Geometry;
 
 namespace AtlasForge;
 
-internal sealed partial class EditingPlugin
+public sealed partial class EditingPlugin
 {
     Feature[] clipboard = [];
     Key[] copiedKeys = [];
@@ -25,47 +24,47 @@ internal sealed partial class EditingPlugin
     {
         Shortcut[] actions =
         [
-            B.Delete,
-            B.Place,
-            B.Continue,
-            B.Follow,
-            B.Split,
-            B.Combine,
-            B.Disconnect,
-            B.Extract,
-            B.ExtractOnly,
-            B.Reverse,
-            B.Square,
-            B.Straighten,
-            B.Circularize,
-            B.ReflectLong,
-            B.ReflectShort,
-            B.Move,
-            B.Rotate,
-            B.Copy,
-            B.Paste,
-            B.ZoomSelection,
-            B.Parent,
-            B.Child,
-            B.CycleParent,
-            B.PreviousVertex,
-            B.NextVertex,
-            B.FirstVertex,
-            B.LastVertex,
-            B.NudgeUp,
-            B.NudgeDown,
-            B.NudgeLeft,
-            B.NudgeRight,
-            B.Grow,
-            B.Shrink,
-            B.NudgeUpMore,
-            B.NudgeDownMore,
-            B.NudgeLeftMore,
-            B.NudgeRightMore,
-            B.GrowMore,
-            B.ShrinkMore,
+            bindings.Delete,
+            bindings.Place,
+            bindings.Continue,
+            bindings.Follow,
+            bindings.Split,
+            bindings.Combine,
+            bindings.Disconnect,
+            bindings.Extract,
+            bindings.ExtractOnly,
+            bindings.Reverse,
+            bindings.Square,
+            bindings.Straighten,
+            bindings.Circularize,
+            bindings.ReflectLong,
+            bindings.ReflectShort,
+            bindings.Move,
+            bindings.Rotate,
+            bindings.Copy,
+            bindings.Paste,
+            bindings.ZoomSelection,
+            bindings.Parent,
+            bindings.Child,
+            bindings.CycleParent,
+            bindings.PreviousVertex,
+            bindings.NextVertex,
+            bindings.FirstVertex,
+            bindings.LastVertex,
+            bindings.NudgeUp,
+            bindings.NudgeDown,
+            bindings.NudgeLeft,
+            bindings.NudgeRight,
+            bindings.Grow,
+            bindings.Shrink,
+            bindings.NudgeUpMore,
+            bindings.NudgeDownMore,
+            bindings.NudgeLeftMore,
+            bindings.NudgeRightMore,
+            bindings.GrowMore,
+            bindings.ShrinkMore,
         ];
-        p.Command(B.FeatureMenu, e =>
+        p.Command(bindings.FeatureMenu, e =>
         {
             if (transform == null)
                 e.OpenFeatureMenu();
@@ -73,11 +72,15 @@ internal sealed partial class EditingPlugin
         p.Gesture("Feature menu", "Right-click");
         foreach (var action in actions)
         {
-            p.Command(action, _ => RunOperation(action));
-            if (action == B.Place || action == B.Follow)
+            p.Command(action, e =>
+            {
+                if (e.ActiveTool == null)
+                    RunOperation(action);
+            });
+            if (action == bindings.Place || action == bindings.Follow)
                 continue;
             var group =
-                action.Section == "Selection" && action != B.ZoomSelection ? "Select"
+                action.Section == "Selection" && action != bindings.ZoomSelection ? "Select"
                 : action.Section == "Transform"
                     ? action.Id.StartsWith("Nudge") ? "Nudge"
                         : "Scale"
@@ -86,7 +89,7 @@ internal sealed partial class EditingPlugin
                 action.Id,
                 action.Name,
                 _ => Available(action),
-                action == B.Delete ? 1000
+                action == bindings.Delete ? 1000
                     : group.Length > 0 ? 80
                     : 50,
                 group
@@ -139,53 +142,55 @@ internal sealed partial class EditingPlugin
         if (editor.Selected is not { } key || editor.Doc.Find(key) is not { } feature || transform != null)
             return false;
         bool single = editor.Selection.Count == 1;
-        if (action == B.Paste)
+        if (action == bindings.Paste)
             return clipboard.Length > 0;
-        if (action == B.ZoomSelection || action == B.Move || action == B.Copy)
+        if (action == bindings.ZoomSelection || action == bindings.Move || action == bindings.Copy)
             return true;
         if (action.Section == "Selection")
         {
             if (!single)
                 return false;
             if (key.Type == Kind.Way)
-                return action == B.Child || action == B.FirstVertex || action == B.LastVertex;
+                return action == bindings.Child
+                    || action == bindings.FirstVertex
+                    || action == bindings.LastVertex;
             var parents = Parents(key);
-            if (action == B.CycleParent)
+            if (action == bindings.CycleParent)
                 return parents.Length > 1;
-            if (action == B.Child || parents.Length == 0)
+            if (action == bindings.Child || parents.Length == 0)
                 return false;
-            if (action == B.Parent)
+            if (action == bindings.Parent)
                 return true;
             var way = parents.FirstOrDefault(w => w.Key == parent) ?? parents[0];
             var first = way.Nodes[0] == key.Id;
             var last = way.Nodes[way.Closed ? ^2 : ^1] == key.Id;
-            if (action == B.FirstVertex)
+            if (action == bindings.FirstVertex)
                 return !first;
-            if (action == B.LastVertex)
+            if (action == bindings.LastVertex)
                 return !last;
-            return way.Closed || (action == B.PreviousVertex ? !first : !last);
+            return way.Closed || (action == bindings.PreviousVertex ? !first : !last);
         }
         if (
             action.Section == "Transform"
-            || action == B.Rotate
-            || action == B.ReflectLong
-            || action == B.ReflectShort
+            || action == bindings.Rotate
+            || action == bindings.ReflectLong
+            || action == bindings.ReflectShort
         )
             return action.Id.StartsWith("Nudge") || !single || key.Type == Kind.Way;
-        if (action == B.Combine && single)
+        if (action == bindings.Combine && single)
             return false;
-        if (action == B.Split && single && key.Type == Kind.Way)
+        if (action == bindings.Split && single && key.Type == Kind.Way)
             return false;
         if (
-            action == B.ExtractOnly
+            action == bindings.ExtractOnly
             && !editor.Selection.Any(k => editor.Doc.Users(k).Any(u => u.Type == Kind.Relation))
         )
             return false;
-        if (action == B.Circularize && !feature.Closed)
+        if (action == bindings.Circularize && !feature.Closed)
             return false;
         try
         {
-            if (action == B.Continue)
+            if (action == bindings.Continue)
             {
                 ContinueLine(true);
                 return true;
@@ -213,11 +218,11 @@ internal sealed partial class EditingPlugin
         {
             if (transform != null)
             {
-                if (action == B.Place)
+                if (action == bindings.Place)
                     AcceptTransform();
                 return;
             }
-            if (action == B.Place)
+            if (action == bindings.Place)
             {
                 if (editor.Mode != Tool.Select)
                     Place(KeyModifiers.None, 1);
@@ -227,15 +232,15 @@ internal sealed partial class EditingPlugin
                     );
                 return;
             }
-            if (action == B.Follow)
+            if (action == bindings.Follow)
             {
                 Follow();
                 return;
             }
-            if (editor.Mode != Tool.Select || (editor.Selected == null && action != B.Paste))
+            if (editor.Mode != Tool.Select || (editor.Selected == null && action != bindings.Paste))
                 return;
             var edit = new FeatureEdit(editor.Doc, editor.Selection);
-            if (action == B.Copy)
+            if (action == bindings.Copy)
             {
                 clipboard = edit.Nodes()
                     .Concat(editor.Selection.Select(k => editor.Doc.Items[k]))
@@ -244,25 +249,25 @@ internal sealed partial class EditingPlugin
                 copiedKeys = editor.Selection.ToArray();
                 return;
             }
-            if (action == B.Paste)
+            if (action == bindings.Paste)
             {
                 if (clipboard.Length == 0)
                     return;
                 edit.Paste(clipboard, copiedKeys, World);
             }
-            else if (action == B.Continue)
+            else if (action == bindings.Continue)
             {
                 ContinueLine();
                 return;
             }
-            else if (action == B.ReflectLong || action == B.ReflectShort)
-                edit.Transform(points => Geo.Reflect(points, action == B.ReflectLong));
+            else if (action == bindings.ReflectLong || action == bindings.ReflectShort)
+                edit.Transform(points => Geo.Reflect(points, action == bindings.ReflectLong));
             else if (action.Section == "Selection")
             {
                 NavigateSelection(action, edit);
                 return;
             }
-            else if (action == B.Move || action == B.Rotate)
+            else if (action == bindings.Move || action == bindings.Rotate)
             {
                 pivot = Shape.Extent(edit.Nodes().Select(n => n.Position)).Center;
                 anchor = World;
@@ -277,10 +282,10 @@ internal sealed partial class EditingPlugin
                 var step = (more ? 10 : 1) / editor.Camera.Scale;
                 Point delta = action.Id.Replace("More", "") switch
                 {
-                    nameof(B.NudgeUp) => new(0, -step),
-                    nameof(B.NudgeDown) => new(0, step),
-                    nameof(B.NudgeLeft) => new(-step, 0),
-                    nameof(B.NudgeRight) => new(step, 0),
+                    nameof(bindings.NudgeUp) => new(0, -step),
+                    nameof(bindings.NudgeDown) => new(0, step),
+                    nameof(bindings.NudgeLeft) => new(-step, 0),
+                    nameof(bindings.NudgeRight) => new(step, 0),
                     _ => default,
                 };
                 if (delta != default)
@@ -290,7 +295,7 @@ internal sealed partial class EditingPlugin
                     {
                         var center = Shape.Extent(points).Center;
                         var factor = more ? 1.1 : 1.01;
-                        if (action == B.Shrink || action == B.ShrinkMore)
+                        if (action == bindings.Shrink || action == bindings.ShrinkMore)
                             factor = 1 / factor;
                         return points.Select(p => center + (p - center) * factor).ToArray();
                     });
@@ -303,22 +308,26 @@ internal sealed partial class EditingPlugin
         }
     }
 
-    static bool Stage(FeatureEdit edit, Shortcut action)
+    bool Stage(FeatureEdit edit, Shortcut action)
     {
-        if (action == B.Delete)
+        if (action == bindings.Delete)
             edit.Delete();
-        else if (action == B.Split)
+        else if (action == bindings.Split)
             edit.Split();
-        else if (action == B.Combine)
+        else if (action == bindings.Combine)
             edit.Combine();
-        else if (action == B.Reverse)
+        else if (action == bindings.Reverse)
             edit.Reverse();
-        else if (action == B.Disconnect)
+        else if (action == bindings.Disconnect)
             edit.Disconnect();
-        else if (action == B.Extract || action == B.ExtractOnly)
-            edit.Extract(action == B.Extract);
-        else if (action == B.Square || action == B.Straighten || action == B.Circularize)
-            edit.Reshape(action);
+        else if (action == bindings.Extract || action == bindings.ExtractOnly)
+            edit.Extract(action == bindings.Extract);
+        else if (action == bindings.Square)
+            edit.Reshape(ReshapeMode.Square);
+        else if (action == bindings.Straighten)
+            edit.Reshape(ReshapeMode.Straighten);
+        else if (action == bindings.Circularize)
+            edit.Reshape(ReshapeMode.Circularize);
         else
             return false;
         return true;
@@ -328,7 +337,7 @@ internal sealed partial class EditingPlugin
     {
         if (!edit.HasChanges)
             return;
-        edit.Apply();
+        edit.Apply(pluginId);
         editor.RefreshDocument();
         editor.SelectMany(edit.Focus);
     }
@@ -336,7 +345,7 @@ internal sealed partial class EditingPlugin
     Point World => editor.Camera.World(editor.Mouse);
 
     Point Transformed(Point p) =>
-        transform == B.Move
+        transform == bindings.Move
             ? p + (World - anchor)
             : pivot + Geo.Rotate(p - pivot, Geo.Angle(World - pivot) - Geo.Angle(anchor - pivot));
 

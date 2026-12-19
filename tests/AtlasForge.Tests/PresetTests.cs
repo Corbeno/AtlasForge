@@ -30,7 +30,10 @@ public class PresetTests
     [Fact]
     public void NameAloneDoesNotAssignBrandIdentity()
     {
-        var match = Catalog.Value.Match("point", new() { ["name"] = "Starbucks", ["amenity"] = "cafe" });
+        var match = Catalog.Value.Match(
+            "point",
+            new Dictionary<string, string>() { ["name"] = "Starbucks", ["amenity"] = "cafe" }
+        );
         Assert.Equal("amenity/cafe", match?.Id);
     }
 }

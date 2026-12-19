@@ -1,6 +1,24 @@
 # Writing AtlasForge plugins
 
-A plugin is a .NET 10 class library. Reference the same AtlasForge source version as your target app. For a project in a sibling directory, save this as `CenterMap.csproj`.
+An AtlasForge plugin is a .NET 10 class library. Start with the Home button below. It moves the map and adds a settings page without changing any map data.
+
+| I want to… | Start here |
+| --- | --- |
+| Build my first plugin | [Create the project](#create-the-project) or [use the packaged SDK](#build-without-a-source-checkout) |
+| Add buttons, shortcuts or settings | [Register a plugin](#register-a-plugin) and [remember a setting](#remember-a-setting) |
+| Work with the map or pointer | [Find an object on the map](#find-an-object-on-the-map) and [register a tool](#register-a-primary-map-tool) |
+| Edit objects and support undo | [Edit a document safely](#edit-a-document-safely) |
+| Respond to changes | [Choose a callback](#when-callbacks-run) and [observe individual changes](#observe-individual-changes) |
+| Open, save or export data | [Work with files](#work-with-files) |
+| Use another plugin | [Declare dependencies](#declare-dependencies) and [look up services](#share-work-between-plugins) |
+| Draw custom map graphics | [Build a mesh](#build-a-mesh) or [draw on the GPU](#draw-on-the-gpu) |
+| Debug a plugin that fails to load | [Troubleshooting](#share-and-troubleshoot) |
+
+## Create the project
+
+Install the .NET 10 SDK. If you have the AtlasForge source, make a new `CenterMap` folder next to the `AtlasForge` folder. Save the following two files in `CenterMap`. If you have the SDK packages instead, [change the project reference](#build-without-a-source-checkout) before building.
+
+Save this as `CenterMap.csproj`.
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
@@ -8,7 +26,7 @@ A plugin is a .NET 10 class library. Reference the same AtlasForge source versio
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../AtlasForge/AtlasForge.csproj" />
+    <ProjectReference Include="../AtlasForge/src/Desktop/AtlasForge.PluginApi.csproj" />
   </ItemGroup>
 </Project>
 ```
@@ -18,6 +36,9 @@ Save this as `CenterMap.cs`.
 ```csharp
 using AtlasForge;
 using AtlasForge.Core;
+
+[assembly: AtlasPlugin("example.center", "CenterMap", "1.0.0",
+    Author = "Example Maps", Description = "Center on Des Moines.")]
 
 public sealed class CenterMap : IAtlasPlugin
 {
@@ -37,14 +58,106 @@ public sealed class CenterMap : IAtlasPlugin
 }
 ```
 
+### How the example works
+
+- `AtlasPlugin` is the manifest. It tells AtlasForge the plugin ID, name and version before any code runs.
+- `IAtlasPlugin` marks the class the host creates. Give it a public constructor that takes no arguments. The compiler supplies one here.
+- `Configure` describes what the plugin adds. The `PluginBuilder` is for registration. The `Editor` passed to a callback is the live window.
+- `Command` gives an action an ID. `Add` tells the editor where to place a control. Pressing Home calls `Run` with the command ID. This lets a button and a shortcut share the same action.
+- `Settings` supplies a page. It appears in the settings dialog under Home.
+
+In this guide, examples starting with `plugin.` go **inside Configure**. An example with its own `[assembly: AtlasPlugin(...)]` line describes a separate plugin. Give each its own project and one manifest. Replace `example.` with your own prefix when publishing.
+
 ## Try it
 
 1. Run `dotnet build -c Release` in the plugin project.
-2. In **Settings → Plugins**, choose **Choose DLL** and select `bin/Release/net10.0/CenterMap.dll`.
+2. In **Settings → Plugins**, choose **Choose plugin** and select `bin/Release/net10.0/CenterMap.dll`.
 3. Enable **CenterMap**, click **Done**, then **Restart now**.
 4. Click **Home** in the top bar. The map should move to Des Moines.
 
-The build creates `AtlasForge.xml` beside `AtlasForge.dll`. Keep them together if you reference a compiled copy of AtlasForge. Your C# editor can then show help when you hover over a field or type a method call.
+Import only `CenterMap.dll`. AtlasForge provides its own SDK libraries. Only enable code you trust. A plugin runs with your account's permissions.
+
+For help in your C# editor, hover over a type or start typing a method call. All three packages include XML help and a [quick start](src/PluginSdk.md). If you reference DLLs directly, keep each matching `.xml` file next to its DLL.
+
+| C# namespace | What you will find there |
+| --- | --- |
+| `AtlasForge` | Plugin registration, window controls, input, tools and services |
+| `AtlasForge.Core` | Map objects, coordinates, files and edits |
+| `AtlasForge.Rendering` | Map geometry, image tiles and OpenGL drawing |
+
+The main namespace comes from `AtlasForge.PluginApi.dll`. If both Avalonia and Core define a name you use, qualify it explicitly. For instance, `Avalonia.Input.Key.F8` is a keyboard key and `AtlasForge.Core.Key.N(42)` identifies map node 42.
+
+## Build without a source checkout
+
+The plugin SDK has its own version, currently `1.0.0`. If you already have the three `.nupkg` files, put them together in one folder. If you maintain AtlasForge, you can create that folder by running this command from the repository root in PowerShell or Bash.
+
+```powershell
+dotnet build src/Desktop/AtlasForge.PluginApi.csproj -c Release -t:PackSdk "-p:PackageOutputPath=$PWD/bin/sdk"
+```
+
+In `CenterMap.csproj`, replace the `ProjectReference` with `<PackageReference Include="AtlasForge.PluginApi" Version="1.0.0" />`. The other two packages are dependencies. To use a local folder alongside your usual NuGet feeds, add the following property inside `PropertyGroup`, adjusting the relative path to your package folder. Then follow [Try it](#try-it).
+
+```xml
+<RestoreAdditionalProjectSources>$(MSBuildProjectDirectory)/../AtlasForge/bin/sdk</RestoreAdditionalProjectSources>
+```
+
+If you already restored a different local build of the same SDK version, NuGet may reuse it. To try a freshly built SDK in this example, run `dotnet build -c Release -p:RestorePackagesPath=./obj/packages` from the plugin project.
+
+Declare `[assembly: RequiresApi(">=1.0.0 <2.0.0")]` alongside your manifest. The planner checks the range against `PluginHost.ApiVersion` before loading your assembly. An omitted range accepts every SDK. Settings shows incompatible requirements and the installed version.
+
+## Declare dependencies
+
+A standalone plugin like CenterMap can skip this section. Choose a declaration by what your code needs.
+
+- Use `RequiresPlugin` for a specific implementation, for example the catalog types in Presets.
+- Use `RequiresCapability` when any compatible implementation can do the job, for example snapping to a node.
+- Use `OptionalPlugin` or `OptionalCapability` when your main feature still works without the extra functionality.
+- Use `LoadBefore` or `LoadAfter` when you only care about order.
+
+AtlasForge reads the [assembly attributes](src/Desktop/Plugins/PluginManifest.cs) from metadata before executing any code. Every DLL needs one `AtlasPlugin` attribute. Place it after the using directives and before the namespace or entry class. Keep the ID stable when renaming the file or changing the display name. Names and author text come from the plugin and do not verify its publisher.
+
+```csharp
+[assembly: AtlasPlugin("example.survey", "Survey tools", "1.2.0",
+    Author = "Example Maps", Description = "Review a survey against the map.")]
+[assembly: RequiresPlugin("editing", ">=1.0.0 <2.0.0")]
+[assembly: OptionalPlugin("presets", ">=1.0.0")]
+```
+
+- **IDs** use up to 100 ASCII letters, digits, periods, underscores and hyphens. Start with a letter and avoid a trailing period. IDs and assembly names must be unique even when case is ignored. Use exact casing in declarations.
+- **Versions** use three numbers, such as `1.2.0`. Prerelease labels and caret ranges are unsupported.
+- **Requirements** can use an exact version or a comparison with `=`, `>=`, `>`, `<=` or `<`. For example, `>=1.0.0 <2.0.0` accepts 1.x releases. Separate comparisons with spaces. Every comparison must pass. Declare each dependency once. Omit the version or use `*` to accept any version.
+
+| Declaration | Behavior |
+| --- | --- |
+| `RequiresPlugin` | A compatible provider must be enabled and configure successfully first. Missing, disabled, incompatible or failed providers block the consumer and downstream dependents. |
+| `OptionalPlugin` | AtlasForge prefers to configure the provider first when available. Your plugin must still work without it. Optional cycles are resolved in stable order. |
+| Required cycle | All affected plugins are skipped. Settings shows the chain. Unrelated plugins continue loading. |
+
+**Settings → Plugins** lists versions, provider availability, required dependents and startup failures. Install missing DLLs explicitly. The manager can enable a dependency chain together and asks you to approve every imported DLL in the group. Disabling a provider offers to disable required dependents. Optional consumers remain enabled. Review changes before clicking **Done**. **Later** preserves all running instances until restart. Safe mode excludes imports from dependency resolution.
+
+### Use a plugin's public types
+
+For a dependency on a specific implementation, compile against its actual assembly. For example, add `<ProjectReference Include="../AtlasForge/src/Desktop/Plugins/Bundled/Presets/Presets.csproj" Private="false" />` to access `IPresetSource` with a matching `RequiresPlugin("presets")` declaration. A compiled reference such as `<Reference Include="AdvancedGIS" HintPath="lib/AdvancedGIS.dll" Private="false" />` works too.
+
+Each provider is installed and approved separately. Declare each provider you directly reference, even when another plugin already requires it. The loader supplies its actual assembly. Copying an interface declaration into the consumer creates a different .NET type.
+
+**Required provider.** Call `editor.RequireService<IPresetSource>("presets")` from `Starting` or later. The dependency makes Presets start first. The lookup throws if that plugin did not publish the requested service.
+
+**Optional provider.** Call `editor.HasDependency(plugin.Id, "presets")` before using the provider. This checks the declared range and the active provider. `editor.IsPluginActive(id)` alone does not check the range.
+
+Keep optional types out of your entry class's base types, fields and method signatures. Otherwise .NET can try to load the missing DLL before your check runs. Put those references in a separate class and create it only after the check succeeds. See [TagsPlugin](src/Desktop/Plugins/Bundled/Tags/TagsPlugin.cs) and [PresetFields](src/Desktop/Plugins/Bundled/Tags/PresetFields.cs).
+
+### Replace a provider
+
+Use capabilities for interchangeable implementations. Editing advertises `[assembly: ProvidesCapability("atlas.snapping", "1.0.0")]` and registers `plugin.Service<ISnappingService>(this)`. A replacement can do the same with a distinct plugin ID and assembly name. The [interface](src/Desktop/Plugins/ISnappingService.cs) is part of `AtlasForge.PluginApi`. If you built a snapping plugin against the previous standalone contract assembly, rebuild it against the updated SDK. Neither the replacement nor a capability consumer needs a reference to Editing.
+
+Declare `[assembly: RequiresCapability("atlas.snapping", ">=1.0.0 <2.0.0")]` or use `OptionalCapability`. Call `editor.GetCapability<ISnappingService>(plugin.Id, "atlas.snapping")` after startup. It returns null if the selected provider is unavailable or failed to publish the contract. Capability versions are independent of plugin versions. Document the expected contract for each capability. For your own shared types, one option is a small independently installed contract plugin referenced by both providers and consumers.
+
+In **Settings → Plugins**, Automatic picks the first enabled compatible provider in discovery order. Choose a provider to pin that capability on the next launch. Enable and approve it separately. A disabled or incompatible pinned provider blocks required consumers. Disabling the automatically selected provider can leave a consumer enabled when another compatible provider is enabled. Changing this setting does not redirect a direct `RequiresPlugin` dependency. A failure during startup is reported without switching to a second implementation mid-session.
+
+### Control ordering
+
+Use `[assembly: LoadBefore("editing")]` or `[assembly: LoadAfter("navigation")]` to order configuration relative to another enabled plugin. These declarations do not enable plugins, import their types or require their presence. Hard ordering cycles block their participants. Other plugins can still start. For pointer and keyboard events use `plugin.Input(HandleInput, priority: 100)`. Higher priorities run first. Equal priorities use reverse plugin order, then registration order within a plugin. Navigation uses −100 so editing and overlays can handle a press first. Mark an event handled to stop dispatch.
 
 ## Register a plugin
 
@@ -59,14 +172,44 @@ AtlasForge calls `Configure` once for each editor window. Use the [PluginBuilder
 | `Remove(id)` | Hide a control or settings page. Its command stays available. |
 | `Command(id, run, shortcut)` | Name an action and optionally give it a shortcut. The `run` function receives the editor. |
 | `Command(shortcut, run)` | Use the shortcut’s ID as the command name. Useful for replacing a built-in action. |
+| `RegisterShortcut(shortcut)` | List a [locally handled shortcut](#register-a-keyboard-shortcut) in Settings. |
+| `CommandAsync(id, run, shortcut)` | Register an awaitable action with a cancellation token. |
+| `Tool(id, tool)` | Register a primary map interaction. |
+| `Service<T>(provider)` | Publish a window-scoped service. |
+| `OnDocumentChanged(run)` | Observe detailed document batches. |
 | `RemoveCommand(id)` | Remove an action and its shortcut. Remove its button separately. |
 | `FeatureMenu(command, label, available, order, group)` | Show a registered command on right-click. Only the command ID and label are required. |
 | `RemoveFeatureMenu(command)` | Hide the entry for a command ID. Its keyboard binding stays active. |
 | `On(when, run)` | Call a function each time an editor event occurs. |
 | `Gesture(action, gesture)` | Describe a mouse action for the Keybinds page. Use `Input` to implement it. |
-| `Input(run)` | Receive editor key presses and map pointer events. Set `args.Handled = true` only when you handle the event. |
+| `WrapCommand(id, run)` | Validate, suppress or surround the final command binding. |
+| `CliCommand(name, run)` | Run without the desktop using `--plugin`. |
+| `OpenAsset(path)` | Open a packaged asset by its path relative to `assets/`. |
+| `Input(run, priority)` | Receive editor key presses and map pointer events. Set `args.Handled = true` only when you handle the event. |
 
 IDs are case-sensitive. The example uses `center.button` for the control and `center.go` for its action. You can give several buttons the same action. Use `editor.HasCommand(id)` to check for an action and `editor.Run(id)` to call it. A true result means the command was found. It may still be running.
+
+### Register a keyboard shortcut
+
+Add this inside `Configure` to open the Keybinds page with F8 or Ctrl+F8 while the map has focus.
+
+```csharp
+var showKeys = new Shortcut(
+    plugin.Id + ".showKeys",
+    "My plugin",
+    "Show keyboard shortcuts",
+    ShortcutScope.Map,
+    [new Chord(Avalonia.Input.Key.F8),
+     new Chord(Avalonia.Input.Key.F8, Avalonia.Input.KeyModifiers.Control)]);
+plugin.Command(showKeys, editor => editor.OpenSettings("keys"));
+```
+
+With the Shortcuts plugin enabled, both keys appear under **Settings → Keybinds → My plugin**. Try changing F8 and reopening the editor. The saved choice follows the shortcut ID, so keep that ID stable even if you change the label. Create a new [Shortcut](src/Desktop/Plugins/Shortcut.cs) per window. Give it a unique ID, a section heading, a label, a scope and at least one valid key combination. Duplicate shortcut IDs cause plugin registration to fail.
+
+- `Command` and `CommandAsync` register their shortcuts automatically. Use `Editing` or `Overview` for one map mode, `Map` for both, `Tags` for editor text fields, or `Editor` for the whole main window. Normal typing stays in text fields. `Settings` applies to the settings window.
+- For a control that handles its own key events, call `plugin.RegisterShortcut(binding)` once in `Configure`. In the control’s key handler, check `binding.Matches(e)`, perform the action and set `e.Handled = true`. You control when the handler runs. The scope tells Settings where to check for conflicts. The [preset picker](src/Desktop/Plugins/Bundled/Presets/PresetPicker.cs) handles the `Presets` scope this way.
+- Read `editor.Shortcuts` to list active bindings or `editor.GetShortcut("Undo")` to look one up. A missing binding returns `null`. Use `binding.Keys` for the current keys or `binding.Tip` for the label and keys. `editor.CommandButton` follows changes automatically.
+- Settings flags overlapping defaults and blocks conflicting edits. When two commands match, the editor checks commands in reverse registration order. Disabling a plugin hides its bindings and keeps its saved choices, even during **Reset all**. With Shortcuts disabled, commands still use their defaults.
 
 ### Feature menu
 
@@ -91,7 +234,7 @@ plugin.FeatureMenu(center.Id, "Center node",
     order: 70, group: "Select");
 ```
 
-Availability callbacks run on every menu opening. Keep them quick and free of side effects. Check preconditions inside the command too, since keyboard activation bypasses the menu. The built-in editing commands use the field names in [Keybinds.cs](src/Desktop/UI/Keybinds.cs) as IDs. Use `editing.insert` for the pointer-based Insert vertex command.
+Availability callbacks run on every menu opening. Keep them quick and free of side effects. Check preconditions inside the command too, since keyboard activation bypasses the menu. The built-in editing commands use the field names in [EditingKeys.cs](src/Desktop/Plugins/Bundled/Editing/EditingKeys.cs) as IDs. Use `editing.insert` for the pointer-based Insert vertex command.
 
 ### Where controls appear
 
@@ -124,7 +267,24 @@ Use `Ui.Toggle(title, value, update)` for a checkbox. The callback receives the 
 
 Use `editor.CommandButton(title, icon, shortcut)` to make a button that runs the current action for a shortcut ID. Its tooltip follows the shortcut. Call `editor.OpenSettings(pageId)` to show a specific page. The ID is the first argument to `plugin.Settings`.
 
+### Remember a setting
+
+Add this inside CenterMap’s `Configure`. It adds a checkbox to the View menu. Change the option, restart the editor and open View again to check that the value was saved.
+
+```csharp
+var option = plugin.Id + ".showHints";
+plugin.Add(plugin.Id + ".hints", UiSlot.ViewMenu, editor =>
+    Ui.Toggle("Show hints", editor.Preferences.Get(option, true),
+        enabled => editor.SetPreference(option, enabled)));
+```
+
+The second argument to `Get` is the default for a missing or unreadable value. Read and write the same type. `SetPreference` displays file errors. Use `editor.Preferences.Set` if you want to handle the returned error message yourself. The preference keys are shared across plugins, so include your ID. Display and Editing already use `Labels`, `Nodes` and `Snap`.
+
+Use `plugin.DataDirectory` for private files. Create the directory before writing. `PreferenceFile.Write(fullPath, bytes)` replaces a small file and returns null on success. Packaged assets are read-only. Open them with `plugin.OpenAsset` and dispose the stream after use.
+
 ### When callbacks run
+
+For a normal window the host calls `Configure`, then `Starting` and any [asynchronous setup](#initialize-and-shut-down), then builds controls. `Ready` means the layout is available. Wait for `Opened` if you need the initial camera position. An event handler registered with `plugin.On` runs on the UI thread and cannot be awaited by the host. Use `CommandAsync` for a user action that needs to wait.
 
 | EditorEvent | What you can do |
 | --- | --- |
@@ -136,11 +296,11 @@ Use `editor.CommandButton(title, icon, shortcut)` to make a button that runs the
 | `DocumentSaved` | Refresh after a successful full save changes the comparison baseline. |
 | `DocumentChanged` | Read updated data after edits, undo, redo or downloads. |
 | `SelectionChanged` | Read `Selected`, which can be null. |
-| `ToolChanged` | Read `Mode` after the editor sets a tool. |
+| `ToolChanged` | Read `ActiveTool` for a plugin tool or `Mode` for a built-in tool. |
 | `PointerCaptureLost` | Clear any drag in progress, even if the pointer left the window. |
 | `InspectorClearing` | Release references to controls that are about to leave the inspector. |
 | `OverviewChanged` | Check `Camera.Overview` to switch between overview and editing controls. |
-| `Closed` | Stop timers, cancel work and release resources. |
+| `Closed` | Stop timers, cancel work and detach handlers. Also runs during cleanup after failed startup. |
 
 ## Work with the editor
 
@@ -176,24 +336,230 @@ Use the [Editor](src/Desktop/UI/Editor.cs) passed to your callback. It is an Ava
 | `Commands` | IDs of the actions registered in this window. |
 | `SettingsContent` | Shared settings panel. Call `OpenSettings()` to show it. |
 
-Use `editor.Commit(items, focus, delete)` to make one undoable edit. Pass the new or changed features in `items`. Set `focus` to the key to select afterward, or null to clear selection. The optional `delete` argument removes one unreferenced feature.
+### Find an object on the map
 
-Use `editor.Doc.Revert(keys)` to restore the saved versions of specific unsaved objects in one undoable step. Include edited vertices explicitly to restore their positions and tags. The document restores missing dependencies deleted since the last save and adjusts parent ways when removing inserted vertices. An unsafe removal throws `InvalidOperationException` before anything changes. Call `editor.RefreshDocument()` and refresh the selection with surviving keys afterward.
+A **node** is one location. A **way** is an ordered list of node IDs, such as the outline of a building. A **relation** groups objects by role. AtlasForge keeps relation data but draws nodes and ways.
 
-For multiple removals, call `editor.Doc.CommitBatch(updates, deletions)` with each affected feature once. Include the updated parents of any deleted node or way. AtlasForge rejects dangling references before modifying the document. Follow the batch with `editor.RefreshDocument()` and `editor.SelectMany(keys)` to refresh the map and selection.
+A **key** combines kind and ID. A **feature** contains the data for that key. A **shape** adds the points and bounds used for drawing. A way can exist in `Doc` without a shape if some nodes are missing.
 
-`editor.Replace(doc, name, download)` replaces the entire document without asking to save. Check `Unsaved` first. Use a short display name and set `download` to false for local files.
+| Starting value | Conversion | Result |
+| --- | --- | --- |
+| Latitude and longitude in degrees | `Mercator.Project(lat, lon)` | Projected world position |
+| Pointer on the map | `editor.Camera.World(editor.Mouse)` | Projected world position |
+| Node position | `editor.Camera.Screen(node.Position)` | Logical pixels relative to `editor.Surface` |
+| Projected world position `p` | `Mercator.Lat(p.Y)` and `Mercator.Lon(p.X)` | Latitude and longitude in degrees |
+| Distance in logical pixels | Divide by `editor.Camera.Scale` | Distance in world units |
 
-### Share work between plugins
+For example, add this command and shortcut inside `Configure`. Point at a node or line in editing mode and press F9.
 
-Use `editor.FindPlugin<T>()` to find an active plugin by an interface both plugins know. It returns the last match or null. Look up optional plugins in `Starting` or later, after registration. For example, the tag inspector can edit raw tags even when the preset provider is off.
+```csharp
+var pick = new Shortcut(plugin.Id + ".pick", "Map", "Select at pointer",
+    ShortcutScope.Editing, [new Chord(Avalonia.Input.Key.F9)]);
+plugin.Command(pick, editor =>
+{
+    if (editor.IsBusy || !editor.ApplyPendingEdits()) return;
+    var camera = editor.Camera;
+    var world = camera.World(editor.Mouse);
+    var hit = editor.Doc.Index.Pick(world, 6 / camera.Scale);
+    if (hit != null) editor.Select(hit.Data.Key);
+});
+```
 
-A form with unfinished edits can implement `IEditBuffer`. Return true from `HasPendingEdits` while the form contains changes. In `ApplyEdits()`, validate the input and write it to the document. Return false if the user needs to correct something. The editor includes pending edits in `Unsaved`. Before saving or switching selections, call `editor.ApplyPendingEdits()` and stop if it returns false.
+`Pick` tests nodes and way segments, with nodes taking priority. Its radius is capped at ten world units. Use `nodesOnly: true` or `waysOnly: true` to limit the search. For a rectangular selection, `Index.Enclosed` returns features whose entire bounds fit inside a world rectangle. To respect the user's snapping preferences, use the [snapping service](#register-a-primary-map-tool) instead.
 
-- Use `RefreshDocument()` after changing `Doc` directly when you need to keep the current input and caret. Use `RefreshInspector()` to rebuild the selection panel and discard its current controls.
-- Use `MergeAsync(items, token)` for incoming map data. The editor merges small batches and refreshes the map. Call it on the UI thread.
-- Use `RunBusy(operation)` for a file task that must finish before the window can close. If another task is busy, the new task is skipped. Capture `var changes = editor.Doc.UnsavedChanges.ToArray()` alongside the full snapshot before writing it. Call `editor.MarkSaved(changes, name)` only after a successful full save. `UnsavedChanges` contains one `Edit` per changed object, with null `Before` for additions and null `After` for deletions. `Doc.Changes` counts pending export actions separately.
-- Use `await editor.MayDiscard()` before replacing a document. For a custom confirmation, `await editor.Ask(title, message, ok, cancel)` returns true only when the user confirms. Use `await editor.Alert(title, message)` for an error with a single OK button.
+To move the camera, set `Center` and `Zoom` or call `ZoomAt(editor.Mouse, 1)`. Finish with `editor.View()`. A zoom increase of one doubles the scale. `View(false)` skips remembering the new location.
+
+## Edit a document safely
+
+Before editing, check `editor.IsBusy` and call `editor.ApplyPendingEdits()`. Stop if it returns false. A form may still be holding invalid input. Fetch the current feature with `editor.Doc.Find(key)` after that check. It returns null if the object is gone.
+
+| Goal | Method |
+| --- | --- |
+| Create a node | `doc.Node(worldPosition)` prepares a feature with a new negative ID. Commit it to insert it. |
+| Create a way | `doc.Way(ids, area)` takes node IDs in order. Repeat the first ID at the end to close the outline. Setting `area` adds the area tag. |
+| Change tags | Copy `feature.Tags` into a dictionary, edit it and assign it in a `with` expression. `feature.Get("name")` returns an empty string for a missing tag. |
+| Validate pasted tags | `TagText.Parse(text, out var tags)` returns null on success or the first error message. Only use the result on success. `TagText.Format(tags)` converts back to text. |
+| Delete an object | Stage `batch.Delete(feature)` and update or delete all parents that refer to it. `doc.Users(feature.Key)` only knows about loaded parents. |
+| Undo or redo | In the editor, use `editor.Run("Undo")` or `editor.Run("Redo")` when registered. For a standalone document use `doc.History(false)` to undo or `doc.History(true)` to redo. |
+| Restore saved objects | `doc.Revert(keys, plugin.Id)` records a new undo step. It can also restore missing members. Refresh the editor afterward. |
+
+Feature geometry and tags are immutable. `Nodes`, `Members` and `Shape.Points` are immutable arrays. Missing members are an empty array. The constructor copies its arrays and freezes the tags. A `with` expression can reuse unchanged fields. For tags, assign a fresh dictionary, which is frozen on assignment. Compare arrays by content with `SequenceEqual`.
+
+The document exposes read-only `Items`, `Removed` and `Index.Shapes`. Use `Doc.Users(key)` for parent keys and `UndoCount` or `RedoCount` for history depth. These collections reflect live state. Read them on the UI thread. `Snapshot(false)` returns a detached array for file writing, including deletion records. Use `AnalyzeAsync` below for a snapshot of live objects only.
+
+For a single update, `editor.Commit(items, focus, delete)` creates one undo step. For multiple edits, start a transaction **after** applying any pending form. This command sets a review tag on every selected feature in one step.
+
+```csharp
+plugin.Command(plugin.Id + ".review", editor =>
+{
+    if (editor.IsBusy || !editor.ApplyPendingEdits()) return;
+    var batch = editor.Doc.BeginTransaction(plugin.Id);
+    foreach (var key in editor.Selection)
+    {
+        if (editor.Doc.Find(key) is not { } feature) continue;
+        var tags = new System.Collections.Generic.Dictionary<string, string>(feature.Tags)
+        {
+            ["fixme"] = "Review geometry"
+        };
+        batch.Put(feature with { Tags = tags });
+    }
+    editor.Commit(batch, editor.Selection);
+});
+```
+
+Stage each key once with `Put(feature)` or `Delete(currentFeature)`. Include changed parents of deleted objects. Validation considers the final batch, so a new way may precede its new nodes. New missing references, conflicting deletions and invalid feature structure fail before the batch changes the map. Existing unresolved references in partial extracts may remain. This checks structural integrity. Implement domain-specific geometry rules in your plugin.
+
+Abandon a batch by dropping it. Commit once on the UI thread. A changed revision, including a live merge or undo, invalidates a pending transaction. `editor.Commit(batch, selection)` also rejects a replaced document and refreshes the map and selection. Recompute stale work against the current data. For a standalone document, use `batch.Commit()` or `Doc.CommitBatch(updates, deletions)`. Direct document operations in a window still need `RefreshDocument()` and appropriate selection handling.
+
+### Observe individual changes
+
+Choose `plugin.OnDocumentChanged` when you need the actual objects that changed. Choose `plugin.On(EditorEvent.DocumentChanged, ...)` when you only need to refresh a control. For the new selection after a commit, wait for `SelectionChanged`.
+
+```csharp
+plugin.OnDocumentChanged((editor, change) =>
+{
+    foreach (var edit in change.Edits)
+    {
+        var key = (edit.After ?? edit.Before!).Key;
+        PluginHost.Log($"{change.Revision} {change.Kind} {key} via {change.Origin}");
+    }
+});
+```
+
+`DocumentChange` arrives synchronously after indexes and history update, before the UI refresh and new selection. `Kind` is `Commit`, `Undo`, `Redo`, `Revert` or `Merge`. Use `AffectedKeys` for redraws, including parent ways of changed vertices. `Bounds` covers old and new indexed geometry in map coordinates and is null for changes with no indexed shape. The before and after values follow the direction of the operation. A missing object is null. A retained export deletion has `Action == "delete"`. Use the optional transaction origin to recognize your own work, including undo and redo. It is a caller-supplied label. `Doc.Revision` increases per nonempty batch, while `Doc.State` follows edit history. One download can produce several merge batches. A duplicate-only merge sends no batch.
+
+Keep observers short. Schedule follow-up writes after notification returns. For UI updates, keep using `EditorEvent.DocumentChanged`, which runs on refresh. Use `DocumentReplaced` to rebuild caches and `DocumentSaved` to reset comparisons. The editor connects detailed listeners to the new document automatically.
+
+## Register a primary map tool
+
+Register one instance per window. This standalone example uses the selected snapping capability. It leaves wheel and pan events available to other plugins.
+
+```csharp
+using AtlasForge;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+
+[assembly: AtlasPlugin("example.inspect", "Inspect node", "1.0.0")]
+[assembly: RequiresCapability("atlas.snapping", ">=1.0.0 <2.0.0")]
+
+public sealed class InspectNode : IAtlasPlugin, IEditorTool
+{
+    public void Configure(PluginBuilder plugin)
+    {
+        var id = plugin.Id + ".inspect";
+        plugin.Tool(id, this);
+        plugin.Add(id, UiSlot.Tools,
+            e => Ui.Btn("Inspect node", () => e.ActivateTool(id), "home"));
+    }
+
+    public void Input(Editor editor, RoutedEventArgs args)
+    {
+        if (args is not PointerPressedEventArgs press ||
+            !press.GetCurrentPoint(editor.Surface).Properties.IsLeftButtonPressed) return;
+        args.Handled = true;
+        if (!editor.ApplyPendingEdits()) return;
+        var service = editor.GetCapability<ISnappingService>("example.inspect", "atlas.snapping");
+        if (service == null) return;
+        var hit = service.SnapAt(editor.Mouse, press.KeyModifiers);
+        editor.Select(hit?.Data.Key);
+    }
+}
+```
+
+`editor.Tools` lists registered IDs. `ActivateTool(id)` returns false for unknown IDs, busy or overview mode, or invalid pending input. Switching tools clears selection and the current drawing. While a plugin tool is active, `ActiveTool` holds its ID and `Mode` is `Tool.Select`. The bundled editing plugin yields pointer input. The active tool sees map input and keys outside text boxes before general handlers. Mark consumed input handled. Use `press.Pointer.Capture(editor.Surface)` for a drag and clear drag state in `CaptureLost`.
+
+Implement optional `Activate`, `Cancel` and `Deactivate` methods for setup and cleanup. Escape calls `Cancel` and returns to Select. Switching tools, entering overview, replacing the document and closing the window call `Deactivate`. Use `SetMode(Tool.Select)` to finish programmatically. Watch `ToolChanged` to refresh toolbar state.
+
+## Run background work
+
+```csharp
+plugin.CommandAsync(plugin.Id + ".count", async (editor, token) =>
+{
+    var current = await editor.AnalyzeAsync((features, cancel) =>
+    {
+        var count = 0;
+        foreach (var item in features)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (item.Tags.ContainsKey("building")) count++;
+        }
+        return count;
+    }, count => PluginHost.Log($"Buildings: {count}"), token);
+    if (!current) PluginHost.Log("Map changed during analysis.");
+});
+```
+
+Commands start on the UI thread. Await I/O directly. `AnalyzeAsync` copies the current live feature references on the UI thread, runs the analysis on a worker and calls the publisher back on the UI thread only for the same document and revision. It returns false for stale results. Keep UI objects out of worker code. For large jobs check cancellation regularly.
+
+`await editor.RunAsync(id, token)` waits for a command and returns false on a missing command, failure or cancellation. `Run(id)` starts it immediately and reports whether it exists. The host records exceptions even after an await. A command that returns normally reports success, even if it cancelled its own document lifetime by opening a file. Throw via `token.ThrowIfCancellationRequested()` to report cancellation. The caller token and `editor.DocumentLifetime` cancel command work cooperatively. Replacing a document or closing the window ends that lifetime. Read the new token after replacement. Cancellation cannot interrupt arbitrary code or roll back an already committed edit. Continue to handle errors in your own Avalonia callbacks.
+
+## Share work between plugins
+
+A service is an object that one plugin shares with another in the same window. A contract is the interface they agree to use. Register `plugin.Service<IContract>(instance)` in `Configure`. Both plugins must reference the same interface from the same assembly. Copying its source into another DLL creates a different type.
+
+| If you need… | Use |
+| --- | --- |
+| A particular provider | `editor.GetService<IContract>("provider.id")` returns null if missing. `RequireService<IContract>("provider.id")` throws if missing. |
+| The provider chosen in Settings | Declare the capability and use `editor.GetCapability<IContract>(plugin.Id, "capability.id")`. Handle a null result. |
+| All implementations | `editor.GetServices<IContract>()` returns a dictionary by plugin ID. `editor.ServiceTypes` lists all registered types. |
+| The most recently registered implementation | `editor.GetService<IContract>()`. A later plugin can change which instance you receive. |
+| The entry class itself | `editor.FindPlugin<IContract>()` returns the last active plugin implementing that interface. A service can be a separate object. |
+
+Look up services in `Starting` or later. A required dependency starts first. With optional cycles, wait until `Ready` if you need both plugins to finish initialization. Unsubscribe from service events in `Closed`.
+
+- The default `ISnappingService` implementation comes from Editing and observes snapping preferences and bypass keys.
+- `IPresetSource` comes from Presets. Read its nullable `Catalog` and subscribe to `Changed` for updates.
+
+### Keep form input safe
+
+Implement `IEditBuffer` on the plugin entry class that owns the form. The editor checks that class when deciding whether a user can leave an edit. Return true from `HasPendingEdits` while the form contains changes. In `ApplyEdits()`, validate the input and write it to the document. Return false if the user needs to correct something. The editor includes pending edits in `Unsaved`. Before saving or switching selections, call `editor.ApplyPendingEdits()` and stop if it returns false.
+
+Use `RefreshDocument()` after changing `Doc` directly to keep the current input and caret. Use `RefreshInspector()` to rebuild the selection panel and discard its controls.
+
+## Work with files
+
+Use `await editor.RunBusy(operation)` to keep two file tasks from overlapping. If the editor is busy it skips the new operation. Your task starts on the UI thread. Move slow file parsing and writing to a worker.
+
+**Opening a map**
+
+1. Ask the user to choose a file. `Osm.Open(path)` reads OSM XML and accepts gzip files ending in `.gz`. `Osm.Read(stream)` expects uncompressed XML.
+2. Load into a new `Document` using `doc.Merge(features)`. This adds unseen objects without creating undo history. Keep the current map open if loading fails.
+3. Back on the UI thread, call `await editor.MayDiscard()`. Stop if the answer is false. Then call `editor.Replace(doc, name, download: false)` for a local file. Replacement immediately drops the old document and cancels its background work.
+
+To add downloaded data to the current map instead, call `await editor.MergeAsync(items, token)` on the UI thread. It keeps existing keys and merges in batches. Cancellation stops future batches. Earlier batches remain.
+
+**Saving and exporting**
+
+Finish or cancel any drawing in `editor.Draft` and apply pending edits before saving. Use the same `diff` value for `Snapshot` and `Osm.Save`.
+
+| Goal | Data to capture on the UI thread | After the file is written |
+| --- | --- | --- |
+| Save a full .osm file | `doc.Snapshot(false)` and `doc.UnsavedChanges.ToArray()` taken together. Add `using System.Linq;` for `ToArray`. | If the same document is open, call `editor.MarkSaved(changes, name)` with the captured changes. Later edits stay unsaved. |
+| Export a .osc change file | `doc.Snapshot(true)` includes the export actions and deletion records. | Leave the saved state alone. An export does not save the full map. |
+
+`doc.Dirty` compares live content to the last full save. `doc.Changes` counts objects in the export queue. After a full save, the first can be false while the second is positive. `editor.Unsaved` also includes unfinished drawings and pending form input.
+
+See [FilesPlugin](src/Desktop/Plugins/Bundled/Files/FilesPlugin.cs) for file pickers and error handling. For your own prompts, `await editor.Ask(title, message, ok, cancel)` returns true only when the user confirms. Use `await editor.Alert(title, message)` for a one-button message.
+
+## Build a mesh
+
+A mesh contains the geometry and labels for one square of the map, called a cell. If you just need to adjust labels or geometry, you can reuse the existing rendering passes. This example removes label candidates while keeping the default fills and strokes.
+
+```csharp
+plugin.On(EditorEvent.Starting, editor =>
+{
+    var build = editor.Map.BuildMesh;
+    editor.Map.BuildMesh = (cell, shapes) =>
+    {
+        var mesh = build(cell, shapes);
+        return mesh with { Labels = [] };
+    };
+});
+```
+
+Capture the previous function before assigning your own. Calling `editor.Map.BuildMesh` inside its replacement would call the replacement again. The editor builds many cells at once on worker threads. Only use the supplied data and thread-safe state. For style changes after startup, call `editor.Doc.Index.InvalidateAll()` and then `editor.Map.Rebuild(editor.Doc.Index)` on the UI thread.
+
+For a custom [Mesh](src/Rendering/Geometry/Mesh.cs), keep bounds and label positions in world coordinates. Subtract `cell.Origin` from fill vertices and stroke endpoints before converting to floats. Use `Mesh.Rgb(0xFF8800)` to pack a color. Group strokes by `StrokeLayer`. `Starts` holds the first offset for each layer, plus a final offset equal to `Lines.Length`.
 
 ## Draw on the GPU
 
@@ -205,6 +571,8 @@ This plugin draws a translucent orange triangle over the map. Use the same proje
 using AtlasForge;
 using AtlasForge.Rendering;
 using Silk.NET.OpenGLES;
+
+[assembly: AtlasPlugin("example.marker", "Triangle", "1.0.0")]
 
 public sealed class Marker : IAtlasPlugin
 {
@@ -256,6 +624,87 @@ Create buffers and textures in `Draw` when you first need them. Delete them in `
 
 Look up programs and uniform locations each frame. In Debug, pass a directory as the fourth argument to `Shader` to watch `<id>.vert` and `<id>.frag`. A bad live edit keeps the last good programs. On startup, a failed override falls back to an earlier definition when available. A missing program skips only passes that require it. Check **Settings → Plugins** for startup errors.
 
+## Wrap a command
+
+Register middleware inside `Configure`. Wrappers apply to the final binding, including commands replaced later. Earlier wrappers run on the outside. This example skips saving while the editor is busy.
+
+```csharp
+plugin.WrapCommand("Save", async (editor, next, token) =>
+{
+    token.ThrowIfCancellationRequested();
+    if (editor.IsBusy) return;
+    await next();
+    PluginHost.Log("Save command returned.");
+});
+```
+
+Await `next()` once or omit it to veto the operation. Calling `editor.Run("Save")` inside the wrapper would re-enter the same chain. A completed wrapper can suppress a command without throwing. Use `DocumentSaved` to observe actual saves, since users can cancel a file picker.
+
+## Initialize and shut down
+
+Implement `IPluginLifecycle` alongside `IAtlasPlugin` when asynchronous setup is necessary. AtlasForge configures contributions first. For each plugin in dependency order it invokes `Starting` and awaits `Task InitializeAsync(Editor editor, CancellationToken token)` before creating the window layout. Keep controls that require a complete layout in `Ready`. A startup exception withdraws the plugin's registrations, blocks required dependents and allows independent plugins to continue. Optional consumers must check availability. The host cannot undo arbitrary external effects of plugin code.
+
+Inspect `editor.GetPluginState(id)` for Discovered, Configured, Initializing, Ready, Stopping, Stopped or Failed. Unknown IDs return null. Plugin readiness can precede the window’s Ready event.
+
+On close the host cancels document work, then runs `Closed` and awaits `Task ShutdownAsync(CancellationToken token)` for each plugin in reverse order. The shutdown token requests cancellation after ten seconds. Cancellation is cooperative. Support cleanup after partial initialization. Avoid acquiring resources in `Configure`, which also runs in headless mode.
+
+## Headless commands
+
+In `Configure`, register a command such as
+
+```csharp
+plugin.CliCommand("count", (args, token) =>
+{
+    token.ThrowIfCancellationRequested();
+    System.Console.WriteLine(args.Length);
+    return System.Threading.Tasks.Task.FromResult(0);
+});
+```
+
+After enabling the plugin, run `dotnet AtlasForge.dll --plugin example.center count a b` or use the installed executable. Only the selected plugin and its enabled dependency graph configure. No editor, window events or lifecycle callbacks run. Arguments following the command are passed through. Ctrl+C requests cancellation. Return a process exit code. Safe mode still excludes imported plugins.
+
+## Package private dependencies
+
+For a multi-file distribution, create a ZIP named `Example.afplugin`. Keep one entry DLL at the root. Its assembly attributes are the package manifest. Use forward slashes and keep the following directories at the archive root.
+
+```text
+Example.dll
+lib/Example.Geometry.dll
+assets/styles/roads.json
+runtimes/win-x64/example.dll
+runtimes/linux-x64/libexample.so
+```
+
+Use `lib/` for private managed DLLs named after their assemblies. Leave host libraries and other plugins out of the package. Native libraries are materialized in a temporary directory for the current runtime on demand. Use a simple library name for P/Invoke. Open assets with `using var stream = plugin.OpenAsset("styles/roads.json");` and handle a null result. The archive and its expanded contents each have a 256 MiB limit and there can be at most 4,096 entries. Changing any archive bytes requires renewed approval. Managed and native code run with the user's permissions.
+
+## Build a bundled plugin separately
+
+Each bundled folder contains a project and a [manifest](src/Desktop/Plugins/Bundled/Editing/Manifest.cs). Build one from the repository root with the following command.
+
+```sh
+dotnet build src/Desktop/Plugins/Bundled/Editing/Editing.csproj -c Release
+```
+
+The result is `src/Desktop/Plugins/Bundled/Editing/bin/Release/net10.0/AtlasForge.Bundled.Editing.dll`. The application build copies all eleven DLLs to `Bundled/` beside the executable. Publish keeps this directory external even with `PublishSingleFile=true`. Distribute the directory with the executable. The app recognizes installed bundled files from a fixed list. Additional plugins belong in the user import flow.
+
+A bundled plugin can also be installed as an import in a host without that bundled copy. To run a fork alongside an installed copy, give the fork a distinct manifest ID and assembly name. Disable the original when both would handle the same events. Rebuild old plugins against `AtlasForge.PluginApi` and add a manifest. Replace direct collection writes with transactions, history stack reads with counts and assignments to Doc or Mode with Replace or SetMode.
+
+Use `plugin.EmbeddedShader(GetType().Assembly, "line")` with resources named `AtlasForge.Shaders.line.vert` and `AtlasForge.Shaders.line.frag`. The shared [build properties](src/Desktop/Plugins/Bundled/Plugin.props) set the resource names. Presets embeds its own catalogs.
+
+| Folder | ID | Optional providers |
+| --- | --- | --- |
+| Files | `files` | — |
+| Changes | `changes` | `vector-map` |
+| Live | `live` | — |
+| Navigation | `navigation` | `live` |
+| Editing | `editing` | — |
+| Tags | `tags` | `presets` |
+| Presets | `presets` | — |
+| VectorMap | `vector-map` | — |
+| Display | `display` | `vector-map` |
+| Imagery | `imagery` | `live` |
+| Shortcuts | `shortcuts` | — |
+
 ### What the bundled plugins own
 
 The editor supplies the window, map surface, document, selection, settings shell and event routing. Each plugin below has one instance per window. A disabled plugin creates no controls and registers no callbacks.
@@ -276,19 +725,32 @@ The editor supplies the window, map surface, document, selection, settings shell
 
 ## Replace a built-in action
 
-The [built-in plugins](src/Desktop/Plugins/Bundled) load in [registration order](src/Desktop/Plugins/BundledPlugins.cs). Imported plugins follow in filename order. The last registration for a control or command ID wins. Input handlers run in reverse plugin order.
+The [dependency planner](src/Desktop/Plugins/PluginPlan.cs) orders providers before consumers. It breaks ties using [bundled order](src/Desktop/Plugins/BundledPlugins.cs), then imported filename order. The last registration for a control or command ID wins. Input handlers with equal priority run in reverse plugin order.
 
-For example, this replaces the World map action and keeps the user’s [World map shortcut](src/Desktop/UI/Keybinds.cs). It uses the Home action from the first example.
+For example, this replaces the World map action and keeps the user’s [World map shortcut](src/Desktop/Plugins/Bundled/Navigation/NavigationKeys.cs). It uses the Home action from the first example.
 
 ```csharp
-plugin.Command(Keybinds.World, editor => editor.Run("center.go"));
+plugin.WrapCommand("World", (editor, next, token) => editor.RunAsync("center.go", token));
 ```
 
-For a new shortcut, give it a unique ID and choose a `ShortcutScope`. Use `Editing` for the editing map, `Overview` for the overview or `Map` for both. `Editor` also covers text fields, where normal typing takes priority. Separate dialogs handle their own shortcuts. Custom shortcuts do not appear in the built-in keybind list.
+The wrapper skips `next`, so only the Home action runs. Registering a new command with the same ID replaces the old binding too. Supply a shortcut with that command if you want it to have one.
 
 ## Share and troubleshoot
 
-- Use one managed DLL up to 32 MiB. Include one public, top-level class that implements `IAtlasPlugin` directly and has a public parameterless constructor. Use dependencies supplied by AtlasForge or embed your resources.
-- For Git imports, put the compiled DLL at the root of the default branch and share the HTTPS repository URL.
+| Symptom | What to check |
+| --- | --- |
+| Import fails | Use the compiled entry DLL. Check the manifest, the one public entry class and its public parameterless constructor. A second copy with the same ID or assembly name conflicts even if the first is disabled. |
+| Settings says **Blocked** | Read the dependency or ordering message. Check the SDK range, provider versions and selected capability provider. Break any required dependency cycle. |
+| Settings says **Failed** | Read the exception shown under the plugin. Check the constructor, `Configure`, `Starting` and `InitializeAsync`. |
+| Settings says **On next start** | Click Done and restart. If you started in safe mode, relaunch without `--safe-mode` to load imports. |
+| An updated DLL will not import | Close AtlasForge, remove the old file from the local `plugins/` directory, then import the rebuilt file and approve it. Use [the app guide](README.md#plugins) for storage details. |
+| An inspector control disappears | Return a fresh control each time the inspector is rebuilt. Drop old references in `InspectorClearing`. |
+| A command exists but appears to do nothing | Use `await editor.RunAsync(id)` to detect failures. Check middleware and the owning plugin’s error message. `Run` only tells you whether the ID exists. |
+| A service is missing | Check `editor.GetPluginState(id)`, the provider’s registered services in Settings and the exact type passed to `Service<T>`. |
+
+`PluginHost.Args` contains the app's startup arguments. `PluginHost.Log(message)` writes diagnostics to the host trace. Smoke tests also append to `results.txt` in the working directory. Use `editor.Alert` for errors that require the user's attention.
+
+- Use one managed DLL up to 32 MiB or an .afplugin package. Include one public, top-level class that implements `IAtlasPlugin` directly and has a public parameterless constructor. Declare plugin dependencies in the manifest and embed your own resources.
+- For Git imports, put one compiled DLL or .afplugin package at the root of the default branch and share the HTTPS repository URL.
 - If `Configure` throws, AtlasForge skips that plugin’s registrations. Check **Settings → Plugins** for the error. Handle exceptions in your own asynchronous code and Avalonia event handlers.
 - Enabled plugins run with your account’s permissions. Only enable code you trust. Start AtlasForge with `--safe-mode` to skip imported plugins.

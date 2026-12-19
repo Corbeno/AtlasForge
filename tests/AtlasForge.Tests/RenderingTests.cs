@@ -12,7 +12,14 @@ public class RenderingTests
     public void EmbeddedStagesHaveBothGraphicsProfiles(string file)
     {
         string Read(string name) =>
-            name == file ? BundledPlugins.Stage(name) : ShaderCompiler.ReadEmbedded(name);
+            name == file
+                ? PluginBuilder.Stage(
+                    name.StartsWith("imagery", StringComparison.Ordinal)
+                        ? typeof(ImageryPlugin).Assembly
+                        : typeof(VectorMapPlugin).Assembly,
+                    name
+                )
+                : ShaderCompiler.ReadEmbedded(name);
         var desktop = ShaderCompiler.Source(file, false, Read);
         var es = ShaderCompiler.Source(file, true, Read);
         Assert.StartsWith("#version 330 core", desktop);
@@ -37,10 +44,10 @@ public class RenderingTests
     [Fact]
     public void TaggedPointsStayVisibleWhenUntaggedVerticesAreHidden()
     {
-        Assert.True(StrokePass.IsVisibleAtZoom(StrokeLayer.TaggedPoint, 15.5, false));
-        Assert.False(StrokePass.IsVisibleAtZoom(StrokeLayer.Vertex, 15.5, true));
-        Assert.False(StrokePass.IsVisibleAtZoom(StrokeLayer.Vertex, 18, false));
-        Assert.True(StrokePass.IsVisibleAtZoom(StrokeLayer.Vertex, 17.75, true));
+        Assert.True(RenderMetrics.IsVisibleAtZoom(StrokeLayer.TaggedPoint, 15.5, false));
+        Assert.False(RenderMetrics.IsVisibleAtZoom(StrokeLayer.Vertex, 15.5, true));
+        Assert.False(RenderMetrics.IsVisibleAtZoom(StrokeLayer.Vertex, 18, false));
+        Assert.True(RenderMetrics.IsVisibleAtZoom(StrokeLayer.Vertex, 17.75, true));
     }
 
     [Fact]
@@ -55,7 +62,7 @@ public class RenderingTests
     {
         var way = new Feature(new(Kind.Way, 1), 1, default, [1, 2, 3], new() { ["highway"] = "path" });
         Point[] points = [new(100, 100), new(103, 104), new(103, 114)];
-        var shape = new Shape(way, points, Shape.Extent(points));
+        var shape = new Shape(way, [.. points], Shape.Extent(points));
         var mesh = Mesh.Build(shape.Bucket, [shape]);
         Assert.Equal(new float[] { 0, 5 }, mesh.Lines.Where(l => l.Dash > 0).Select(l => l.Distance));
         Assert.Equal(mesh.Lines.Length, mesh.Starts[^1]);
@@ -73,7 +80,7 @@ public class RenderingTests
             new() { ["building"] = "yes" }
         );
         Point[] p = [new(0, 0), new(8, 0), new(8, 3), new(3, 3), new(3, 8), new(0, 8), new(0, 0)];
-        var mesh = Mesh.Build(default, [new Shape(area, p, Shape.Extent(p))]);
+        var mesh = Mesh.Build(default, [new Shape(area, [.. p], Shape.Extent(p))]);
         double sum = 0;
         foreach (var triangle in mesh.Fills.Chunk(3))
         {

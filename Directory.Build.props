@@ -5,6 +5,9 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <AvaloniaVersion>11.3.23</AvaloniaVersion>
         <Version>0.6.0</Version>
+        <Version
+            Condition="'$(MSBuildProjectName)' == 'AtlasForge.PluginApi' or '$(MSBuildProjectName)' == 'AtlasForge.Core' or '$(MSBuildProjectName)' == 'AtlasForge.Rendering'"
+            >1.0.0</Version>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Roslynator.Analyzers" Version="4.16.1" PrivateAssets="all" />

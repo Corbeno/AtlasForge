@@ -5,11 +5,12 @@ using static AtlasForge.Ui;
 namespace AtlasForge;
 
 /// <summary>Connects the current view to map downloads and the pause button.</summary>
-internal sealed class LivePlugin : IAtlasPlugin
+public sealed class LivePlugin : IAtlasPlugin
 {
     Editor editor = null!;
     Button live = null!;
 
+    /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
         p.Command("Live", _ => ToggleLive());

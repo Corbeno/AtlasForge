@@ -1,11 +1,42 @@
+[assembly: AtlasForge.AtlasPlugin(
+    "fixture",
+    "Fixture",
+    "1.2.0",
+    Author = "Tests",
+    Description = "Import fixture"
+)]
+[assembly: AtlasForge.RequiresPlugin("editing", ">=1.0.0 <2.0.0")]
+[assembly: AtlasForge.OptionalPlugin("fixture.optional")]
+[assembly: AtlasForge.RequiresApi(">=1.0.0 <2.0.0")]
+[assembly: AtlasForge.ProvidesCapability("fixture.service", "1.0.0")]
+[assembly: AtlasForge.OptionalCapability("atlas.snapping")]
+[assembly: AtlasForge.LoadAfter("editing")]
+[assembly: AtlasForge.LoadBefore("fixture.optional")]
+
 namespace AtlasForge.Tests;
 
 public sealed class FixturePlugin : IAtlasPlugin
 {
     public void Configure(PluginBuilder p)
     {
+        p.Service<Type>(typeof(EditingPlugin));
+        p.CliCommand("asset", async (_, token) =>
+        {
+            using var stream = p.OpenAsset("value.txt") ?? throw new FileNotFoundException();
+            using var reader = new StreamReader(stream);
+            return int.Parse(await reader.ReadToEndAsync(token));
+        });
         p.RemoveCommand("Open");
-        p.Command("fixture", _ => { });
+        p.Command(
+            new Shortcut(
+                "fixture",
+                "Fixture",
+                "Run fixture",
+                ShortcutScope.Editing,
+                [new(Avalonia.Input.Key.F8)]
+            ),
+            _ => { }
+        );
     }
 }
 
@@ -16,6 +47,83 @@ public class PluginTests : IDisposable
     public void Dispose() => temp.Delete(true);
 
     [Fact]
+    public void EveryBundledPluginInstallsAndActivatesFromItsOwnAssembly()
+    {
+        var store = new PluginStore(temp.FullName, includeBundled: false);
+        var expected = BundledPlugins.Create().Select(e => e.Id).Order().ToArray();
+        Assert.Equal(11, expected.Length);
+        foreach (var path in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Bundled"), "*.dll"))
+        {
+            using var file = File.OpenRead(path);
+            var entry = store.Install(file);
+            Assert.False(entry.Enabled);
+            Assert.Null(store.Toggle(entry, true));
+        }
+        var registry = new PluginRegistry();
+        var imports = new PluginStore(temp.FullName, includeBundled: false).Entries;
+        Assert.Equal(expected, imports.Select(e => e.Id).Order().ToArray());
+        registry.Start(imports, temp.FullName);
+        Assert.All(imports, e =>
+        {
+            Assert.Null(e.Error);
+            Assert.True(e.Active);
+        });
+        Assert.Contains(registry.ServiceTypes, t =>
+            t.Name == "IPresetSource" && t.Assembly == imports.Single(e => e.Id == "presets").Assembly
+        );
+        Assert.Contains(registry.ServiceTypes, t => t == typeof(ISnappingService));
+        Assert.Equal(3, registry.Graphics().Passes.Count);
+    }
+
+    sealed class Extensions(bool fail = false) : IAtlasPlugin, IEditorTool
+    {
+        public readonly List<DocumentChange> Changes = [];
+
+        public void Configure(PluginBuilder p)
+        {
+            p.Service<IEditorTool>(this);
+            p.Tool("test", this);
+            p.OnDocumentChanged((_, change) => Changes.Add(change));
+            p.CommandAsync("delay", (_, token) => Task.Delay(Timeout.Infinite, token));
+            p.CommandAsync("fault", async (_, _) =>
+            {
+                await Task.Yield();
+                throw new InvalidOperationException("after await");
+            });
+            if (fail)
+                throw new InvalidOperationException("configure failed");
+        }
+
+        public void Input(Editor editor, Avalonia.Interactivity.RoutedEventArgs args) => args.Handled = true;
+    }
+
+    [Fact]
+    public async Task ExtensionsAreAtomicAndAsyncFaultsAndCancellationAreObserved()
+    {
+        var registry = new PluginRegistry();
+        var first = new Extensions();
+        var owner = new PluginEntry("first", "First", () => first);
+        registry.Activate(owner, temp.FullName);
+        registry.Activate(new PluginEntry("bad", "Bad", () => new Extensions(true)), temp.FullName);
+        Assert.Same(first, registry.GetService<IEditorTool>());
+        Assert.Same(first, registry.Tool("test")!.Value.Tool);
+        var change = new DocumentChange(ChangeKind.Merge, 1, [], null);
+        registry.Changed(null!, change);
+        Assert.Same(change, Assert.Single(first.Changes));
+        var old = registry.Lifetime;
+        var task = registry.RunAsync("delay", null!, default);
+        registry.EndLifetime(true);
+        Assert.False(await task);
+        Assert.True(old.IsCancellationRequested);
+        Assert.False(registry.Lifetime.IsCancellationRequested);
+        Assert.Null(owner.Error);
+        Assert.False(await registry.RunAsync("fault", null!, default));
+        Assert.Equal("after await", owner.Error);
+        registry.EndLifetime(false);
+        Assert.False(await registry.RunAsync("delay", null!, default));
+    }
+
+    [Fact]
     public void ImportedAssemblyRequiresExplicitEnableAndCanOverrideBundledCommands()
     {
         var store = new PluginStore(temp.FullName);
@@ -23,17 +131,40 @@ public class PluginTests : IDisposable
         var item = store.Install(dll);
         Assert.False(item.Enabled);
         var first = new PluginRegistry();
-        foreach (var plugin in new PluginStore(temp.FullName).Entries)
-            first.Activate(plugin, temp.FullName);
+        first.Start(new PluginStore(temp.FullName).Entries, temp.FullName);
         Assert.True(first.HasCommand("Open"));
         Assert.False(first.HasCommand("fixture"));
         Assert.Null(store.Toggle(item, true));
         var next = new PluginRegistry();
         var entries = new PluginStore(temp.FullName).Entries;
-        foreach (var plugin in entries)
-            next.Activate(plugin, temp.FullName);
+        next.Start(entries, temp.FullName);
         Assert.All(entries, p => Assert.Null(p.Error));
+
         Assert.True(next.HasCommand("fixture"));
+        Assert.DoesNotContain(next.Shortcuts, s => s.Id == "Open");
+        var binding = Assert.Single(next.Shortcuts, s => s.Id == "fixture");
+        var path = Path.Combine(temp.FullName, "keybinds.json");
+        var shortcuts = new KeybindStore(next.Shortcuts);
+        Assert.NotNull(shortcuts.Warning(binding, [new(Avalonia.Input.Key.W)]));
+        Assert.Null(shortcuts.Save(path, binding, [new(Avalonia.Input.Key.F9)]));
+        var key = new Avalonia.Input.KeyEventArgs { Key = Avalonia.Input.Key.F9 };
+        Assert.False(next.Shortcut(null!, key, ShortcutScope.Overview));
+        Assert.True(next.Shortcut(null!, key, ShortcutScope.Editing));
+        Assert.False(
+            next.Shortcut(
+                null!,
+                new Avalonia.Input.KeyEventArgs { Key = Avalonia.Input.Key.F8 },
+                ShortcutScope.Editing
+            )
+        );
+        var withoutFixture = new KeybindStore(first.Shortcuts);
+        Assert.True(withoutFixture.Load(path));
+        Assert.Null(withoutFixture.Save(path));
+        binding.Set(binding.Defaults);
+        Assert.True(shortcuts.Load(path));
+        Assert.True(binding.Matches(key));
+        Assert.Null(shortcuts.Save(path, binding));
+        Assert.False(binding.Modified);
         Assert.False(next.HasCommand("Open"));
         Assert.Null(store.Toggle(item, false));
         Assert.False(new PluginStore(temp.FullName).Entries.Last().Enabled);

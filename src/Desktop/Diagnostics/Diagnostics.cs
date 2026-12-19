@@ -9,8 +9,14 @@ using Avalonia.VisualTree;
 
 namespace AtlasForge;
 
-partial class Editor
+partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
 {
+    (bool, bool, bool) ReadPreferences()
+    {
+        var saved = new PluginPreferences(Preferences.Path);
+        return (saved.Get("Labels", true), saved.Get("Nodes", true), saved.Get("Snap", true));
+    }
+
     T Required<T>()
         where T : class =>
         FindPlugin<T>() ?? throw new InvalidOperationException($"Missing plugin {typeof(T).Name}");
@@ -49,7 +55,7 @@ partial class Editor
                         if (Tiles.Total > 0 && Tiles.Ready == Tiles.Total || watch.Elapsed.TotalSeconds > 20)
                         {
                             Program.Log(
-                                $"Overview {Tiles.Ready}/{Tiles.Total} at {Cam.Zoom:F2} in {watch.ElapsedMilliseconds} ms"
+                                $"Overview {Tiles.Ready}/{Tiles.Total} at {Camera.Zoom:F2} in {watch.ElapsedMilliseconds} ms"
                             );
                             using var image = new RenderTargetBitmap(
                                 new((int)ClientSize.Width, (int)ClientSize.Height)
@@ -76,9 +82,9 @@ partial class Editor
         {
             var d = new Document();
             var sw = Stopwatch.StartNew();
-            Cam.Zoom = 17.6;
+            Camera.Zoom = 17.6;
             if (online)
-                Cam.Center = Mercator.Project(48.8583, 2.2945);
+                Camera.Center = Mercator.Project(48.8583, 2.2945);
             else
                 d.Merge(Synthetic(stress ? 160 : 32));
             Program.Log($"Loaded and indexed {d.Items.Count:N0} objects in {sw.ElapsedMilliseconds} ms");
@@ -91,12 +97,12 @@ partial class Editor
             }
             if (Program.Args.Contains("--detail"))
             {
-                Cam.Zoom = 18.4;
+                Camera.Zoom = 18.4;
                 View();
             }
             if (Program.Args.Contains("--wide"))
             {
-                Cam.Zoom = Camera.EditingZoom;
+                Camera.Zoom = Camera.EditingZoom;
                 View();
             }
             Map.Updated += () =>
@@ -107,6 +113,8 @@ partial class Editor
             DispatcherTimer.RunOnce(
                 () =>
                 {
+                    if (Program.Args.Contains("--imports"))
+                        throw new TimeoutException("Imported editor smoke timed out.");
                     Program.Log($"Timeout after loading {Downloads.Loaded.Count} tiles. {Downloads.Error}");
                     Close();
                 },
@@ -141,7 +149,7 @@ partial class Editor
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (!Required<ImageryPlugin>().showImagery)
-                        Cam.Center += new Point(Math.Sin(times.Count * 0.1) * 1.5, 0.2);
+                        Camera.Center += new Point(Math.Sin(times.Count * 0.1) * 1.5, 0.2);
                     View();
                 });
                 return;
@@ -210,6 +218,7 @@ partial class Editor
     /// <summary>Checks shortcut conflicts, saving and reset using a temporary file.</summary>
     async Task ExerciseKeybinds()
     {
+        var point = GetShortcut("Point")!;
         var original = Required<ShortcutsPlugin>().keybindPath;
         Required<ShortcutsPlugin>().keybindPath = Path.GetTempFileName();
         try
@@ -218,7 +227,7 @@ partial class Editor
             {
                 var dialog = reset
                     ? Required<ShortcutsPlugin>().ShortcutDialog(null, null)
-                    : Required<ShortcutsPlugin>().ShortcutDialog(Keybinds.Point, 0);
+                    : Required<ShortcutsPlugin>().ShortcutDialog(point, 0);
                 dialog.WindowStartupLocation = WindowStartupLocation.Manual;
                 dialog.Position = new(-6900, -6900);
                 dialog.ShowInTaskbar = dialog.ShowActivated = false;
@@ -239,14 +248,11 @@ partial class Editor
                 save.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 if (
                     !await result
-                    || !KeybindStore.Load(Required<ShortcutsPlugin>().keybindPath)
-                    || Keybinds.Point.Keys != (reset ? "1 / N" : "J / N")
+                    || !Required<ShortcutsPlugin>().store.Load(Required<ShortcutsPlugin>().keybindPath)
+                    || point.Keys != (reset ? "1 / N" : "J / N")
                 )
                     throw new Exception("Shortcut persistence failed");
-                if (
-                    ToolTip.GetTip(Required<EditingPlugin>().modes[(int)Tool.Point]) as string
-                    != Keybinds.Point.Tip
-                )
+                if (ToolTip.GetTip(Required<EditingPlugin>().modes[(int)Tool.Point]) as string != point.Tip)
                     throw new Exception("Shortcut tooltip did not refresh");
             }
             Program.Log("Keybind conflict, change, reload and reset passed.");
@@ -276,10 +282,10 @@ partial class Editor
         if (sample.Selected != 17 || sample.Children.OfType<Button>().Any(b => !b.IsVisible))
             throw new Exception("Clearing the imagery filter lost the selection");
 
-        if (local || Downloads.Live || Cam.Overview)
+        if (IsLocal || Downloads.Live || Camera.Overview)
             return;
         var canvas = Map.Bounds;
-        viewMenu.ShowAt(viewButton);
+        viewMenu.ShowAt(ViewButton);
         await Task.Delay(100);
         if (!viewMenu.IsOpen || !Required<ImageryPlugin>().backgrounds.IsEffectivelyVisible)
             throw new Exception("View menu did not open");
@@ -288,15 +294,12 @@ partial class Editor
         var labels = toggles.Single(c => c.Content as string == "Labels");
         var nodes = toggles.Single(c => c.Content as string == "Nodes");
         labels.IsChecked = false;
-        if (overlay.Names || !Map.Nodes)
+        if (Surface.Names || !Map.Nodes)
             throw new Exception("Labels should only hide map text");
         nodes.IsChecked = false;
-        if (Map.Nodes || !Required<EditingPlugin>().Preferences.Current.Snap)
+        if (Map.Nodes || !Preferences.Get("Snap", true))
             throw new Exception("Hiding nodes should preserve snapping");
-        if (
-            EditorPreferences.Load(Required<EditingPlugin>().Preferences.Path!)
-            != new EditorPreferences(false, false, true)
-        )
+        if (ReadPreferences() != (false, false, true))
             throw new Exception("Display toggles were not saved");
         var options = Required<ImageryPlugin>().backgrounds.Children.OfType<Button>().ToArray();
         options.Last().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -313,14 +316,14 @@ partial class Editor
             image.Save("views.png");
         }
         viewMenu.Hide();
-        viewMenu.ShowAt(viewButton);
+        viewMenu.ShowAt(ViewButton);
         await Task.Delay(100);
         if (!Required<ImageryPlugin>().showImagery || !viewMenu.IsOpen)
             throw new Exception("Reopening View lost the satellite selection");
-        if (labels.IsChecked != false || nodes.IsChecked != false || overlay.Names || Map.Nodes)
+        if (labels.IsChecked != false || nodes.IsChecked != false || Surface.Names || Map.Nodes)
             throw new Exception("Reopening View lost map display settings");
         labels.IsChecked = nodes.IsChecked = true;
-        if (!overlay.Names || !Map.Nodes)
+        if (!Surface.Names || !Map.Nodes)
             throw new Exception("Restoring labels and nodes failed");
         options.First().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         if (
@@ -333,16 +336,66 @@ partial class Editor
         Program.Log("View menu, imagery selection and filtering passed.");
     }
 
+    sealed class ToolProbe : IAtlasPlugin, IEditorTool, IPluginLifecycle
+    {
+        public readonly List<string> Calls = [];
+        public bool Initialized;
+
+        public async Task InitializeAsync(Editor editor, CancellationToken token)
+        {
+            await Task.Yield();
+            Dispatcher.UIThread.VerifyAccess();
+            Initialized = true;
+        }
+
+        public async Task ShutdownAsync(CancellationToken token)
+        {
+            await Task.Yield();
+            Dispatcher.UIThread.VerifyAccess();
+            Initialized = false;
+        }
+
+        public void Configure(PluginBuilder p) => p.Tool("probe", this);
+
+        public void Activate(Editor editor) => Calls.Add("activate");
+
+        public void Input(Editor editor, Avalonia.Interactivity.RoutedEventArgs args)
+        {
+            Calls.Add("input");
+            args.Handled = true;
+        }
+
+        public void Cancel(Editor editor) => Calls.Add("cancel");
+
+        public void Deactivate(Editor editor) => Calls.Add("exit");
+    }
+
     /// <summary>Checks the base window, plugin restart prompt and saved preferences.</summary>
     async Task ExerciseSettings()
     {
         var scratch = Directory.CreateTempSubdirectory("AtlasForge-plugins-");
-        foreach (var id in BundledPlugins.Create().Select(entry => entry.Id))
+        PluginStore Isolated()
         {
-            var isolated = new PluginStore(scratch.FullName, defaultsOnly: true);
+            if (!Program.Args.Contains("--imports"))
+                return new PluginStore(scratch.FullName, defaultsOnly: true);
+            var isolated = new PluginStore(scratch.FullName, defaultsOnly: true, includeBundled: false);
+            foreach (var entry in store.Entries)
+                isolated.Entries.Add(
+                    new PluginEntry(entry.Id, entry.Name, entry.Create, entry.StateKey)
+                    {
+                        Manifest = entry.Manifest,
+                        AssemblyName = entry.AssemblyName,
+                        Assembly = entry.Assembly,
+                    }
+                );
+            return isolated;
+        }
+        foreach (var id in Isolated().Entries.Select(entry => entry.Id))
+        {
+            var isolated = Isolated();
             foreach (var entry in isolated.Entries)
                 entry.Enabled = entry.Id == id;
-            var window = new Editor(isolated)
+            var window = new SmokeEditor(isolated)
             {
                 ShowInTaskbar = false,
                 ShowActivated = false,
@@ -360,7 +413,12 @@ partial class Editor
                 if (id == "changes")
                 {
                     window.Commit(
-                        [window.Doc.Node(window.Camera.Center) with { Tags = new() { ["name"] = "Cafe" } }],
+                        [
+                            window.Doc.Node(window.Camera.Center) with
+                            {
+                                Tags = new Dictionary<string, string>() { ["name"] = "Cafe" },
+                            },
+                        ],
                         null
                     );
                     window.UpdateLayout();
@@ -477,10 +535,38 @@ partial class Editor
             }
         }
         Program.Log("Each bundled plugin opened independently, handled document changes and closed.");
-        var configuration = new PluginStore(scratch.FullName, defaultsOnly: true);
+        var configuration = Isolated();
         foreach (var entry in configuration.Entries)
             entry.Enabled = false;
-        var shell = new Editor(configuration)
+        var dependency = new PluginEntry(
+            "probe.library",
+            "Probe library",
+            () => new ToolProbe(),
+            "probe-library-hash"
+        );
+        var consumer = new PluginEntry(
+            "probe.consumer",
+            "Probe consumer",
+            () => new ToolProbe(),
+            "probe-consumer-hash"
+        )
+        {
+            Manifest = new(
+                "probe.consumer",
+                "Probe consumer",
+                new Version(1, 0, 0),
+                "",
+                "",
+                [new Dependency(dependency.Id, ">=1.0.0", false)]
+            ),
+        };
+        var probe = new ToolProbe();
+        configuration.Entries.AddRange([
+            dependency,
+            consumer,
+            new PluginEntry("probe", "Tool probe", () => probe),
+        ]);
+        var shell = new SmokeEditor(configuration)
         {
             ShowInTaskbar = false,
             ShowActivated = false,
@@ -497,8 +583,88 @@ partial class Editor
                 || shell.Map.Imagery != null
             )
                 throw new Exception("Base window loaded disabled plugins");
+            if (!probe.Initialized)
+                throw new Exception("Plugin initialization did not complete.");
+            if (!shell.ActivateTool("probe"))
+                throw new Exception("Cannot activate plugin tool");
+            shell.RouteInput(new KeyEventArgs { Key = Avalonia.Input.Key.F7 });
+            shell.RouteInput(new KeyEventArgs { Key = Avalonia.Input.Key.Escape });
+            if (
+                shell.ActiveTool != null
+                || !probe.Calls.SequenceEqual(["activate", "input", "cancel", "exit"])
+            )
+                throw new Exception("Plugin tool lifecycle failed");
+            var pending = shell.AnalyzeAsync(
+                (items, _) => items.Count,
+                _ => throw new Exception("Published stale analysis")
+            );
+            shell.Doc.Merge([shell.Doc.Node(shell.Camera.Center)]);
+            if (await pending)
+                throw new Exception("Stale result accepted");
+            var count = 0;
+            if (!await shell.AnalyzeAsync((items, _) => items.Count, result => count = result) || count != 1)
+                throw new Exception("Analysis failed");
+            var lifetime = shell.DocumentLifetime;
+            shell.ActivateTool("probe");
+            shell.Replace(new Document(), "Empty", false);
+            if (!lifetime.IsCancellationRequested || shell.ActiveTool != null || probe.Calls.Last() != "exit")
+                throw new Exception("Plugin state survived replacement");
+            Program.Log("Plugin tools, background analysis and document cancellation passed.");
             shell.SetMode(Tool.Select);
             shell.sections.SelectedIndex = 0;
+            async Task CheckDependencies()
+            {
+                var window = shell.SettingsDialog();
+                window.ShowInTaskbar = window.ShowActivated = false;
+                var closed = window.ShowDialog(shell);
+                window.UpdateLayout();
+                CheckBox Toggle(string name) =>
+                    window
+                        .GetVisualDescendants()
+                        .OfType<CheckBox>()
+                        .Single(box => box.Content as string == name);
+                Button Action(string label) =>
+                    window
+                        .GetVisualDescendants()
+                        .OfType<Button>()
+                        .Single(b =>
+                            b.Content is StackPanel row
+                            && row.Children.OfType<TextBlock>().Any(t => t.Text == label)
+                        );
+                Toggle(consumer.Name).IsChecked = true;
+                window.UpdateLayout();
+                var enable = Action("Enable all");
+                var approvals = window
+                    .GetVisualDescendants()
+                    .OfType<CheckBox>()
+                    .Where(box =>
+                        box.Content is string text && text.StartsWith("I trust ", StringComparison.Ordinal)
+                    )
+                    .ToArray();
+                if (approvals.Length != 2 || enable.IsEnabled || dependency.Enabled || consumer.Enabled)
+                    throw new Exception("Missing dependency review");
+                approvals[0].IsChecked = true;
+                if (enable.IsEnabled)
+                    throw new Exception("Single approval authorized two DLLs");
+                approvals[1].IsChecked = true;
+                if (!enable.IsEnabled)
+                    throw new Exception("Approvals did not enable the group");
+                enable.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                if (!consumer.Enabled || !dependency.Enabled || dependency.Active || consumer.Active)
+                    throw new Exception("Incorrect dependency activation");
+                Toggle(dependency.Name).IsChecked = false;
+                window.UpdateLayout();
+                Action("Disable all")
+                    .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                if (consumer.Enabled || dependency.Enabled)
+                    throw new Exception("Failed to disable dependents");
+                Action("Done").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await closed;
+                if (shell.OwnedWindows.Any())
+                    throw new Exception("Unnecessary restart after reverting dependencies");
+                PluginHost.Log("Dependency approvals and dependent disable review passed.");
+            }
+            await CheckDependencies();
             async Task ClickDone(bool change, bool revert = false)
             {
                 var window = shell.SettingsDialog();
@@ -550,6 +716,8 @@ partial class Editor
         {
             shell.Close();
             scratch.Delete(true);
+            if (probe.Initialized)
+                throw new Exception("Plugin shutdown did not complete.");
         }
         await ExerciseViewMenu();
         await ExerciseKeybinds();
@@ -576,11 +744,7 @@ partial class Editor
                     .OfType<CheckBox>()
                     .Single(c => c.Content as string == "Snap to existing nodes");
                 toggle.IsChecked = false;
-                if (
-                    Required<EditingPlugin>().Preferences.Current.Snap
-                    || EditorPreferences.Load(Required<EditingPlugin>().Preferences.Path!)
-                        != new EditorPreferences(true, true, false)
-                )
+                if (Preferences.Get("Snap", true) || ReadPreferences() != (true, true, false))
                     throw new Exception("Snapping preference was not saved independently");
                 toggle.IsChecked = true;
             }
@@ -593,20 +757,26 @@ partial class Editor
     /// <summary>Checks the preset picker, brand search and undo after applying tags.</summary>
     async void ExercisePresets()
     {
-        Required<EditingPlugin>().Preferences.Path = Path.GetTempFileName();
+        Preferences.Path = Path.GetTempFileName();
         try
         {
             await ExerciseSettings();
         }
         finally
         {
-            File.Delete(Required<EditingPlugin>().Preferences.Path!);
-            Required<EditingPlugin>().Preferences.Path = null;
+            File.Delete(Preferences.Path!);
+            Preferences.Path = null;
         }
         Required<PresetsPlugin>().UseCatalog(await Required<PresetsPlugin>().initialCatalog);
-        var node = Doc.Node(Cam.Center);
+        var node = Doc.Node(Camera.Center);
         Commit([node], node.Key);
-        var picker = new PresetPicker(Required<PresetsPlugin>().Catalog!, Doc.Find(node.Key)!, "point", null)
+        var picker = new PresetPicker(
+            Required<PresetsPlugin>().bindings,
+            Required<PresetsPlugin>().Catalog!,
+            Doc.Find(node.Key)!,
+            "point",
+            null
+        )
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
             Position = new(-6900, -6900),
@@ -626,10 +796,10 @@ partial class Editor
         )
             throw new Exception("Form edit failed");
         Commit([node with { Tags = tags }], node.Key);
-        Run(Keybinds.Undo.Id);
+        Run("Undo");
         if (Doc.Find(node.Key)!.Tags.Count != 0)
             throw new Exception("Preset undo");
-        Run(Keybinds.Redo.Id);
+        Run("Redo");
         if (Doc.Find(node.Key)!.Get("name") != "McDonald's")
             throw new Exception("Preset redo");
         Program.Log("Preset picker, brand search, changes and undo/redo passed.");
@@ -649,48 +819,48 @@ partial class Editor
         var path = viewPath = Path.Combine(dir.FullName, "view.json");
         try
         {
-            Check(Cam.Overview && Cam.Zoom == Cam.WorldZoom, "First launch must show the world");
+            Check(Camera.Overview && Camera.Zoom == Camera.WorldZoom, "First launch must show the world");
             var target = Mercator.Project(-33.8688, 151.2093);
-            Cam.Center = target;
-            Cam.Zoom = 12.75;
+            Camera.Center = target;
+            Camera.Zoom = 12.75;
             View();
             await Task.Delay(1550);
             Check(File.Exists(path), "Settled view was not saved");
-            Run(Keybinds.World.Id);
+            Run("World");
             StartMap(false);
             Check(
-                Cam.Overview && Cam.Zoom == 12.75 && (Cam.Center - target).ToVector().Length < 1e-6,
+                Camera.Overview && Camera.Zoom == 12.75 && (Camera.Center - target).ToVector().Length < 1e-6,
                 "Restore tiled view"
             );
-            Cam.Center = target + new Point(421, 79);
-            Cam.Zoom = 18.35;
+            Camera.Center = target + new Point(421, 79);
+            Camera.Zoom = 18.35;
             View();
-            var end = Cam.Center;
-            Run(Keybinds.World.Id);
+            var end = Camera.Center;
+            Run("World");
             SaveView();
             StartMap(true);
-            Check(Cam.Overview && Cam.Zoom == Cam.WorldZoom, "Forced world startup");
+            Check(Camera.Overview && Camera.Zoom == Camera.WorldZoom, "Forced world startup");
             StartMap(false);
             Check(
-                !Cam.Overview && Cam.Zoom == 18.35 && (Cam.Center - end).ToVector().Length < 1e-6,
+                !Camera.Overview && Camera.Zoom == 18.35 && (Camera.Center - end).ToVector().Length < 1e-6,
                 "Forced world startup preserves the saved view"
             );
-            local = true;
-            Cam.Center = target;
-            Cam.Zoom = 17;
+            IsLocal = true;
+            Camera.Center = target;
+            Camera.Zoom = 17;
             View();
             SaveView();
-            local = false;
+            IsLocal = false;
             StartMap(false);
             Check(
-                !Cam.Overview && Cam.Zoom == 18.35 && (Cam.Center - end).ToVector().Length < 1e-6,
+                !Camera.Overview && Camera.Zoom == 18.35 && (Camera.Center - end).ToVector().Length < 1e-6,
                 "Restore edit after local file"
             );
             foreach (var bad in new[] { "broken", "{}", """{"Latitude":99,"Longitude":0,"Zoom":16}""" })
             {
                 File.WriteAllText(path, bad);
                 StartMap(false);
-                Check(Cam.Overview && Cam.Zoom == Cam.WorldZoom, "Invalid view fallback");
+                Check(Camera.Overview && Camera.Zoom == Camera.WorldZoom, "Invalid view fallback");
             }
             Program.Log(
                 "First launch, tile and edit restore, world override, local file and invalid view checks passed."
@@ -717,7 +887,7 @@ partial class Editor
             var p = new Point(Mercator.World / 2 + i * 1.1, Mercator.World / 2 + j * 0.72);
             var first = id;
             foreach (var d in new Point[] { default, new(0.85, 0), new(0.85, 0.54), new(0, 0.54) })
-                yield return new(Key.N(id++), 1, p + d, [], Feature.Empty);
+                yield return new(Key.N(id++), 1, p + d, [], null);
             yield return new(
                 new(Kind.Way, first),
                 1,
@@ -732,8 +902,8 @@ partial class Editor
     unsafe void CheckDiffHandles()
     {
         var layer = new ChangeOverlay(this) { ShowAll = true };
-        layer.Measure(Cam.Size);
-        layer.Arrange(new Rect(Cam.Size));
+        layer.Measure(Camera.Size);
+        layer.Arrange(new Rect(Camera.Size));
         layer.Rebuild(new ChangeGeometry(Doc));
         using var image = new RenderTargetBitmap(new(420, 380));
         image.Render(layer);
@@ -768,7 +938,7 @@ partial class Editor
                 IconAssets.Geometry(resource[iconPrefix.Length..^4]);
         }
         var pointer = new Pointer(55, PointerType.Mouse, true);
-        Point Root(Point p) => overlay.TranslatePoint(p, this)!.Value;
+        Point Root(Point p) => Surface.TranslatePoint(p, this)!.Value;
         void Click(
             Point p,
             int clicks = 1,
@@ -786,15 +956,15 @@ partial class Editor
                 right ? PointerUpdateKind.RightButtonReleased : PointerUpdateKind.LeftButtonReleased
             );
             Press(
-                overlay,
-                new PointerPressedEventArgs(overlay, pointer, this, Root(p), 1, pressed, mods, clicks)
+                Surface,
+                new PointerPressedEventArgs(Surface, pointer, this, Root(p), 1, pressed, mods, clicks)
             );
             if (drag != null)
                 Move(
-                    overlay,
+                    Surface,
                     new PointerEventArgs(
                         PointerMovedEvent,
-                        overlay,
+                        Surface,
                         pointer,
                         this,
                         Root(drag.Value),
@@ -804,9 +974,9 @@ partial class Editor
                     )
                 );
             Release(
-                overlay,
+                Surface,
                 new PointerReleasedEventArgs(
-                    overlay,
+                    Surface,
                     pointer,
                     this,
                     Root(drag ?? p),
@@ -824,19 +994,19 @@ partial class Editor
         }
         Replace(new Document(), "UI checks", false);
         void PressMapKey(Avalonia.Input.Key key) =>
-            Keys(overlay, new KeyEventArgs { Key = key, Source = overlay });
+            Keys(Surface, new KeyEventArgs { Key = key, Source = Surface });
         PressMapKey(Avalonia.Input.Key.D1);
         UpdateLayout();
         var canvas = Map.Bounds;
         Click(new(210, 210));
         UpdateLayout();
         Test(
-            sidebar.IsVisible && Map.Bounds == canvas && overlay.Bounds == canvas,
+            sidebar.IsVisible && Map.Bounds == canvas && Surface.Bounds == canvas,
             "Stable map on selection"
         );
         Test(Doc.Changes == 1, "Draw node");
         var name = Required<TagsPlugin>().tagForm!.Inputs["name"];
-        int history = Doc.Undo.Count;
+        int history = Doc.UndoCount;
         name.Focus();
         name.Text = "UI";
         name.Text = "UI check";
@@ -844,7 +1014,7 @@ partial class Editor
         Test(Required<TagsPlugin>().tagForm!.Raw.Text == "name=UI check", "Field to raw tags");
         await Task.Delay(UiMetrics.TagEditDelayMs + 150);
         Test(
-            Doc.Items.Values.Single().Get("name") == "UI check" && Doc.Undo.Count == history + 1,
+            Doc.Items.Values.Single().Get("name") == "UI check" && Doc.UndoCount == history + 1,
             "Apply one edit after a typing pause"
         );
         Test(
@@ -869,14 +1039,15 @@ partial class Editor
         Test(Doc.Items.Values.Single().Get("name") == "UI check", "Tag editing");
         Click(new(210, 210), drag: new(290, 280));
         Test(
-            (Cam.Screen(Doc.Items.Values.Single().Position) - new Point(290, 280)).ToVector().Length < 0.01,
+            (Camera.Screen(Doc.Items.Values.Single().Position) - new Point(290, 280)).ToVector().Length
+                < 0.01,
             "Drag node"
         );
         PressMapKey(Avalonia.Input.Key.D3);
         Click(new(200, 400));
         Click(new(400, 400));
         Click(new(300, 500));
-        Run(Keybinds.Finish.Id);
+        Run("Finish");
         Test(Doc.Items.Values.Any(f => f.Area), "Draw polygon");
         Test(sidebar.IsVisible, "Inspect newly drawn area");
         Required<TagsPlugin>().tagForm!.Raw.Text =
@@ -896,32 +1067,30 @@ partial class Editor
         }
         Click(new(300, 440));
         UpdateLayout();
-        Test(Map.Bounds == canvas && overlay.Bounds == canvas, "Stable map on deselection");
+        Test(Map.Bounds == canvas && Surface.Bounds == canvas, "Stable map on deselection");
         Test(Selected == null && !sidebar.IsVisible && !splitter.IsVisible, "Deselect inside area");
         Click(new(300, 400));
         Test(Selected?.Type == Kind.Way && sidebar.IsVisible, "Inspect area edge");
         PressMapKey(Avalonia.Input.Key.D2);
         Click(new(200, 350));
         Click(new(400, 350));
-        Run(Keybinds.Finish.Id);
+        Run("Finish");
         Click(new(300, 350), 2);
         Test(Doc.Items.Values.Any(f => f.Nodes.Length == 3), "Insert vertex");
-        Run(Keybinds.Undo.Id);
+        Run("Undo");
         Test(Doc.Items.Values.Any(f => f.Nodes.Length == 2), "Undo insertion");
-        Run(Keybinds.Redo.Id);
+        Run("Redo");
         Test(Doc.Items.Values.Any(f => f.Nodes.Length == 3), "Redo insertion");
         CheckDiffHandles();
         Click(new(300, 350), right: true);
         Test(featureMenu?.IsOpen == true, "Right-click opens vertex menu");
-        var splitItem = featureMenu!
-            .Items.OfType<MenuItem>()
-            .Single(item => Equals(item.Tag, Keybinds.Split.Id));
+        var splitItem = featureMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "Split"));
         Test(
             ((Grid)splitItem.Header!).Children.OfType<TextBlock>().Last().Text == "X",
             "Show current shortcut"
         );
         Test(
-            !featureMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Tag, Keybinds.Combine.Id)),
+            !featureMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Tag, "Combine")),
             "Hide invalid combine"
         );
         featureMenu.Close();
@@ -931,9 +1100,7 @@ partial class Editor
         Click(new(350, 350), mods: KeyModifiers.Shift);
         Test(Selection.Count == 2, "Shift-select both lines");
         PressMapKey(Avalonia.Input.Key.Apps);
-        var combine = featureMenu!
-            .Items.OfType<MenuItem>()
-            .Single(item => Equals(item.Tag, Keybinds.Combine.Id));
+        var combine = featureMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "Combine"));
         combine.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         Program.Log("Feature menu, shortcut labels and combined selection passed.");
         Test(Selection.Count == 1 && Doc.Items[Selection[0]].Nodes.Length == 3, "Combine lines");
@@ -958,12 +1125,9 @@ partial class Editor
         var cornerSelection = Selection;
         PressMapKey(Avalonia.Input.Key.Q);
         Test(Doc.State == squaredState && Selection == cornerSelection, "Square ignores a selected corner");
-        Test(
-            !plugins.FeatureMenu(this).Any(entry => entry.Id == Keybinds.Square.Id),
-            "Hide Square for a node"
-        );
+        Test(!plugins.FeatureMenu(this).Any(entry => entry.Id == "Square"), "Hide Square for a node");
         Program.Log("Drawing keys, split, Shift-selection, combine, continue and square passed.");
-        var cameraBeforeBox = Cam.Center;
+        var cameraBeforeBox = Camera.Center;
         void CheckSelectionDrag(Point start)
         {
             var selected = Selection.ToArray();
@@ -972,20 +1136,24 @@ partial class Editor
                 .Distinct()
                 .ToDictionary(id => id, id => Doc.Items[Key.N(id)].Position);
             var delta = new Point(30, 15);
-            var undoCount = Doc.Undo.Count;
+            var undoCount = Doc.UndoCount;
             Click(start, drag: start + delta);
             Test(
-                Cam.Center == cameraBeforeBox
+                Camera.Center == cameraBeforeBox
                     && Selection.SequenceEqual(selected)
-                    && Doc.Undo.Count == undoCount + 1
+                    && Doc.UndoCount == undoCount + 1
                     && original.All(pair =>
-                        (Cam.Screen(Doc.Items[Key.N(pair.Key)].Position) - Cam.Screen(pair.Value) - delta)
+                        (
+                            Camera.Screen(Doc.Items[Key.N(pair.Key)].Position)
+                            - Camera.Screen(pair.Value)
+                            - delta
+                        )
                             .ToVector()
                             .Length < 0.01
                     ),
                 "Drag all selected vertices together in one edit"
             );
-            Run(Keybinds.Undo.Id);
+            Run("Undo");
             Test(
                 Doc.State == squaredState
                     && original.All(pair => Doc.Items[Key.N(pair.Key)].Position == pair.Value),
@@ -995,7 +1163,7 @@ partial class Editor
         }
         Click(new(570, 520), drag: new(430, 380));
         Test(
-            Selection.SequenceEqual(squaredSelection) && Cam.Center == cameraBeforeBox,
+            Selection.SequenceEqual(squaredSelection) && Camera.Center == cameraBeforeBox,
             "Left drag replaces selection without panning"
         );
         CheckSelectionDrag(new(500, 450));
@@ -1013,7 +1181,7 @@ partial class Editor
                 && building.Nodes.All(id => !Doc.Index.Shapes.ContainsKey(Key.N(id))),
             "Delete way and all its vertices"
         );
-        Run(Keybinds.Undo.Id);
+        Run("Undo");
         Test(building.Nodes.All(id => Doc.Index.Shapes.ContainsKey(Key.N(id))), "Undo restores vertices");
         foreach (var tool in Enum.GetValues<Tool>())
         {
@@ -1023,40 +1191,40 @@ partial class Editor
             var draft = Draft.ToArray();
             Click(new(300, 350), drag: new(340, 380), right: true);
             Test(
-                Cam.Center != cameraBeforeBox
+                Camera.Center != cameraBeforeBox
                     && Mode == tool
                     && Draft.SequenceEqual(draft)
                     && Doc.State == squaredState
                     && featureMenu == null,
                 $"Pan in {tool}"
             );
-            Cam.Center = cameraBeforeBox;
+            Camera.Center = cameraBeforeBox;
             View();
         }
         SetMode(Tool.Select);
         Program.Log("Box selection, vertex deletion and right drag in every tool passed.");
         int count = Doc.Changes;
-        Run(Keybinds.World.Id);
-        Test(Cam.Overview, "Switch to world");
+        Run("World");
+        Test(Camera.Overview, "Switch to world");
         Click(new(300, 260));
         Test(Doc.Changes == count, "Cannot edit an overview tile");
-        Cam.Zoom = Camera.EditingZoom;
+        Camera.Zoom = Camera.EditingZoom;
         View();
-        var prior = Cam.Center;
-        Test(!Cam.Overview && toolbar.IsVisible, "Editable vectors at zoom 15.5");
+        var prior = Camera.Center;
+        Test(!Camera.Overview && toolbar.IsVisible, "Editable vectors at zoom 15.5");
         Required<NavigationPlugin>().Zoom(-0.1);
-        Test(Cam.Overview && !toolbar.IsVisible, "Tile overview below zoom 15.5");
+        Test(Camera.Overview && !toolbar.IsVisible, "Tile overview below zoom 15.5");
         Required<NavigationPlugin>().Zoom(0.1);
         Test(
-            !Cam.Overview && toolbar.IsVisible && Cam.Center == prior && Doc.Changes == count,
+            !Camera.Overview && toolbar.IsVisible && Camera.Center == prior && Doc.Changes == count,
             "Zooming back to editing preserves the document"
         );
         Program.Log("Zoom 15.5 vectors, 15.4 tiles and zoom back to editing passed.");
-        Run(Keybinds.World.Id);
-        var target = Cam.World(new(480, 360));
+        Run("World");
+        var target = Camera.World(new(480, 360));
         Click(new(480, 360), 2, mods: KeyModifiers.Shift);
         Test(
-            !Cam.Overview && (Cam.Center - target).ToVector().Length < 0.001 && Doc.Changes == count,
+            !Camera.Overview && (Camera.Center - target).ToVector().Length < 0.001 && Doc.Changes == count,
             "Jump to edit from overview"
         );
         Program.Log("Editor interactions passed.");

@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
 using Palette = AtlasForge.Theme;
@@ -9,14 +10,14 @@ namespace AtlasForge;
 partial class Editor
 {
     /// <summary>Page names shown in the settings sidebar.</summary>
-    readonly ListBox sections = new() { Background = Base };
+    internal readonly ListBox sections = new() { Background = Base };
 
-    readonly Dictionary<string, int> pageIndices = new();
+    internal readonly Dictionary<string, int> pageIndices = new();
 
     async void ShowSettings(string? pageId = null) => await SettingsDialog(pageId).ShowDialog(this);
 
     /// <summary>Hosts the shared settings pages. Done offers a restart once for plugin changes made here.</summary>
-    Window SettingsDialog(string? pageId = null)
+    internal Window SettingsDialog(string? pageId = null)
     {
         var dialog = new Window
         {
@@ -29,12 +30,15 @@ partial class Editor
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
         sections.SelectedIndex = pageIndices.GetValueOrDefault(pageId ?? "");
+        var selection = store.ProviderSelection;
         var initial = store.Entries.ToDictionary(entry => entry.Id, entry => entry.Enabled);
         async void FinishSettings()
         {
-            var restart = store.Entries.Any(entry =>
-                entry.Enabled != entry.Active && entry.Enabled != initial.GetValueOrDefault(entry.Id)
-            );
+            var restart =
+                selection != store.ProviderSelection
+                || store.Entries.Any(entry =>
+                    entry.Enabled != entry.Active && entry.Enabled != initial.GetValueOrDefault(entry.Id)
+                );
             dialog.Close();
             if (restart)
                 await OfferRestart();
@@ -54,11 +58,16 @@ partial class Editor
             KeyDownEvent,
             (_, e) =>
             {
-                if (Keybinds.CloseSettings.Matches(e))
+                if (
+                    GetShortcut("CloseSettings")?.Matches(e)
+                    ?? (e.Key == Avalonia.Input.Key.Escape && e.KeyModifiers == KeyModifiers.None)
+                )
                 {
                     e.Handled = true;
                     dialog.Close();
                 }
+                else if (e.Source is not TextBox || !new Chord(e.Key, e.KeyModifiers).IsTypingKey)
+                    e.Handled = plugins.Shortcut(this, e, ShortcutScope.Settings);
             },
             Avalonia.Interactivity.RoutingStrategies.Tunnel
         );

@@ -1,9 +1,8 @@
 using Avalonia;
-using B = AtlasForge.Keybinds;
 
 namespace AtlasForge;
 
-internal sealed partial class EditingPlugin
+public sealed partial class EditingPlugin
 {
     Feature[] Parents(Key key) =>
         editor.Doc.Users(key).Where(k => k.Type == Kind.Way).Select(k => editor.Doc.Items[k]).ToArray();
@@ -11,7 +10,7 @@ internal sealed partial class EditingPlugin
     void NavigateSelection(Shortcut action, FeatureEdit edit)
     {
         var cam = editor.Camera;
-        if (action == B.ZoomSelection)
+        if (action == bindings.ZoomSelection)
         {
             var bounds = Shape.Extent(edit.Nodes().Select(n => n.Position));
             cam.Center = bounds.Center;
@@ -31,11 +30,13 @@ internal sealed partial class EditingPlugin
             return;
         if (key.Type == Kind.Way)
         {
-            if (action == B.Child || action == B.FirstVertex || action == B.LastVertex)
+            if (action == bindings.Child || action == bindings.FirstVertex || action == bindings.LastVertex)
             {
                 parent = key;
                 var f = editor.Doc.Items[key];
-                editor.Select(Key.N(action == B.LastVertex ? f.Nodes[f.Closed ? ^2 : ^1] : f.Nodes[0]));
+                editor.Select(
+                    Key.N(action == bindings.LastVertex ? f.Nodes[f.Closed ? ^2 : ^1] : f.Nodes[0])
+                );
             }
             return;
         }
@@ -43,27 +44,27 @@ internal sealed partial class EditingPlugin
         if (ways.Length == 0)
             return;
         var index = Math.Max(0, Array.FindIndex(ways, w => w.Key == parent));
-        if (action == B.CycleParent)
+        if (action == bindings.CycleParent)
             index = (index + 1) % ways.Length;
         var way = ways[index];
         parent = way.Key;
-        if (action == B.Parent)
+        if (action == bindings.Parent)
         {
             editor.Select(parent);
             return;
         }
-        if (action == B.CycleParent)
+        if (action == bindings.CycleParent)
         {
             editor.Hover = editor.Doc.Index.Shapes.GetValueOrDefault(way.Key);
             editor.Surface.InvalidateVisual();
             return;
         }
         var count = way.Nodes.Length - (way.Closed ? 1 : 0);
-        int i = Array.IndexOf(way.Nodes, key.Id);
+        int i = way.Nodes.IndexOf(key.Id);
         i =
-            action == B.FirstVertex ? 0
-            : action == B.LastVertex ? count - 1
-            : i + (action == B.PreviousVertex ? -1 : 1);
+            action == bindings.FirstVertex ? 0
+            : action == bindings.LastVertex ? count - 1
+            : i + (action == bindings.PreviousVertex ? -1 : 1);
         i = way.Closed ? (i + count) % count : Math.Clamp(i, 0, count - 1);
         var next = Key.N(way.Nodes[i]);
         if (editor.Doc.Find(next) is not { } node)

@@ -4,9 +4,10 @@ namespace AtlasForge.Rendering;
 
 public sealed partial class MapRenderer
 {
-    /// <summary>Invoked concurrently on worker threads for dirty map cells.</summary>
+    /// <summary>Set during Starting to build a mesh from a cell and its shapes. Calls run concurrently on workers. Avoid UI access and use Mesh.Build for default geometry.</summary>
     public Func<Cell, Shape[], Mesh> BuildMesh { get; set; } = Mesh.Build;
 
+    /// <summary>Remove the current meshes, discard pending rebuilds and request a frame. The document stays intact.</summary>
     public void Clear()
     {
         Scene.Clear();
@@ -15,18 +16,22 @@ public sealed partial class MapRenderer
         RequestNextFrameRendering();
     }
 
+    /// <summary>Schedule a rebuild of changed cells. Call on the UI thread. This consumes the index's dirty set and returns before drawing finishes.</summary>
+    /// <param name="index">Spatial index of the displayed document. Call InvalidateAll first if a new style affects the whole map.</param>
     public async void Rebuild(SpatialIndex index)
     {
-        if (index.Dirty.Count == 0)
+        var cells = index.TakeDirty();
+        if (cells.Length == 0)
             return;
         var id = ++serial;
         var jobs = new List<(Cell Cell, Shape[] Data)>();
-        foreach (var c in index.Dirty)
+        foreach (var c in cells)
         {
-            if (index.Buckets.TryGetValue(c, out var bucket))
+            var bucket = index.CellShapes(c);
+            if (bucket.Length != 0)
             {
                 ticket[c] = id;
-                jobs.Add((c, bucket.Values.ToArray()));
+                jobs.Add((c, bucket));
             }
             else
             {
@@ -34,7 +39,7 @@ public sealed partial class MapRenderer
                 ticket.Remove(c);
             }
         }
-        index.Dirty.Clear();
+
         try
         {
             var build = BuildMesh;

@@ -4,34 +4,37 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using static AtlasForge.Ui;
-using B = AtlasForge.Keybinds;
 using Palette = AtlasForge.Theme;
 
 namespace AtlasForge;
 
 /// <summary>Registers map movement commands, pointer navigation and overview controls.</summary>
-internal sealed class NavigationPlugin : IAtlasPlugin
+public sealed class NavigationPlugin : IAtlasPlugin
 {
+    readonly NavigationKeys bindings = new();
+    const KeyModifiers JumpToEdit = KeyModifiers.Shift;
+
     Editor editor = null!;
     bool panning;
     Point downCenter;
 
+    /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
         p.On(EditorEvent.Starting, e => editor = e);
-        p.Command(B.World, _ => WorldMap());
-        p.Command(B.ZoomIn, _ => Zoom(1));
-        p.Command(B.ZoomOut, _ => Zoom(-1));
-        p.Command(B.PanLeft, _ => Pan(-1, 0, false));
-        p.Command(B.PanLeftMore, _ => Pan(-1, 0, true));
-        p.Command(B.PanRight, _ => Pan(1, 0, false));
-        p.Command(B.PanRightMore, _ => Pan(1, 0, true));
-        p.Command(B.PanUp, _ => Pan(0, -1, false));
-        p.Command(B.PanUpMore, _ => Pan(0, -1, true));
-        p.Command(B.PanDown, _ => Pan(0, 1, false));
-        p.Command(B.PanDownMore, _ => Pan(0, 1, true));
-        p.Command(B.ZoomInMore, _ => Zoom(2));
-        p.Command(B.ZoomOutMore, _ => Zoom(-2));
+        p.Command(bindings.World, _ => WorldMap());
+        p.Command(bindings.ZoomIn, _ => Zoom(1));
+        p.Command(bindings.ZoomOut, _ => Zoom(-1));
+        p.Command(bindings.PanLeft, _ => Pan(-1, 0, false));
+        p.Command(bindings.PanLeftMore, _ => Pan(-1, 0, true));
+        p.Command(bindings.PanRight, _ => Pan(1, 0, false));
+        p.Command(bindings.PanRightMore, _ => Pan(1, 0, true));
+        p.Command(bindings.PanUp, _ => Pan(0, -1, false));
+        p.Command(bindings.PanUpMore, _ => Pan(0, -1, true));
+        p.Command(bindings.PanDown, _ => Pan(0, 1, false));
+        p.Command(bindings.PanDownMore, _ => Pan(0, 1, true));
+        p.Command(bindings.ZoomInMore, _ => Zoom(2));
+        p.Command(bindings.ZoomOutMore, _ => Zoom(-2));
         p.Add("navigation", UiSlot.Map, _ => Navigation());
         p.On(EditorEvent.PointerCaptureLost, _ => panning = false);
         p.On(EditorEvent.ToolChanged, _ => panning = false);
@@ -39,8 +42,9 @@ internal sealed class NavigationPlugin : IAtlasPlugin
         p.Gesture("Pan in any tool", "Right or middle drag");
         p.Gesture("Zoom at pointer", "Scroll");
         p.Gesture("Zoom in overview", "Double-click");
-        p.Gesture("Edit at pointer in overview", $"{B.JumpToEdit} + double-click");
-        p.Input((_, args) => Navigate(args));
+        p.Gesture("Edit at pointer in overview", $"{JumpToEdit} + double-click");
+        // Panning handles presses only after editing tools and overlays have declined them.
+        p.Input((_, args) => Navigate(args), priority: -100);
     }
 
     void Pan(int x, int y, bool more)
@@ -58,10 +62,10 @@ internal sealed class NavigationPlugin : IAtlasPlugin
         var nav = Card(
             Col(
                 2,
-                editor.CommandButton("", "plus", B.ZoomIn, flat: true),
-                editor.CommandButton("", "minus", B.ZoomOut, flat: true),
+                editor.CommandButton("", "plus", bindings.ZoomIn, flat: true),
+                editor.CommandButton("", "minus", bindings.ZoomOut, flat: true),
                 Rule(),
-                editor.CommandButton("", "globe", B.World, flat: true)
+                editor.CommandButton("", "globe", bindings.World, flat: true)
             ),
             Palette.Panel,
             3
@@ -125,7 +129,7 @@ internal sealed class NavigationPlugin : IAtlasPlugin
         if (editor.Camera.Overview && pt.Properties.IsLeftButtonPressed && e.ClickCount >= 2)
         {
             editor.Camera.Center = Mercator.Clamp(editor.Camera.World(editor.Mouse));
-            editor.Camera.Zoom = e.KeyModifiers.HasFlag(B.JumpToEdit)
+            editor.Camera.Zoom = e.KeyModifiers.HasFlag(JumpToEdit)
                 ? MapDefaults.DetailZoom
                 : Math.Min(MapDefaults.DetailZoom, editor.Camera.Zoom + 2);
             editor.View();

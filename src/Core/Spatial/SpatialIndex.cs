@@ -2,13 +2,21 @@ using Avalonia;
 
 namespace AtlasForge.Core;
 
+/// <summary>A square of the map used to group geometry for drawing.</summary>
+/// <param name="X">Column increasing eastward.</param>
+/// <param name="Y">Row increasing southward.</param>
 public readonly record struct Cell(int X, int Y)
 {
+    /// <summary>Width and height of a cell in projected world units.</summary>
     public const int Span = MapDefaults.SpatialCellSize;
+
+    /// <summary>Top-left corner in world coordinates.</summary>
     public Point Origin => new(X * Span, Y * Span);
 
+    /// <summary>Find the cell containing a world position.</summary>
     public static Cell At(Point p) => new((int)Math.Floor(p.X / Span), (int)Math.Floor(p.Y / Span));
 
+    /// <summary>Enumerate cells covering a world rectangle, including its far edges.</summary>
     public static IEnumerable<Cell> Over(Rect r)
     {
         var a = At(r.TopLeft);
@@ -19,10 +27,22 @@ public readonly record struct Cell(int X, int Y)
     }
 }
 
-public record Shape(Feature Data, Point[] Points, Rect Box, bool Shared = false)
+/// <summary>Geometry ready for drawing and picking.</summary>
+/// <param name="Data">Feature at the time the shape was built.</param>
+/// <param name="Points">Projected positions in drawing order.</param>
+/// <param name="Box">Bounding rectangle in world coordinates.</param>
+/// <param name="Shared">True for a node referenced by multiple loaded parents.</param>
+public record Shape(
+    Feature Data,
+    System.Collections.Immutable.ImmutableArray<Point> Points,
+    Rect Box,
+    bool Shared = false
+)
 {
+    /// <summary>Cell containing the center of the bounding rectangle.</summary>
     public Cell Bucket => Cell.At(Box.Center);
 
+    /// <summary>Compute the smallest rectangle containing a nonempty sequence of points.</summary>
     public static Rect Extent(IEnumerable<Point> points)
     {
         double l = double.MaxValue;
@@ -39,6 +59,7 @@ public record Shape(Feature Data, Point[] Points, Rect Box, bool Shared = false)
         return new(l, t, r - l, b - t);
     }
 
+    /// <summary>Return the nearest point on the segment from a to b, including its endpoints.</summary>
     public static Point Closest(Point p, Point a, Point b)
     {
         var d = b - a;
@@ -47,11 +68,44 @@ public record Shape(Feature Data, Point[] Points, Rect Box, bool Shared = false)
     }
 }
 
+/// <summary>Geometry lookup for the loaded map. Use Document.Index to query the current document.</summary>
 public class SpatialIndex
 {
-    public readonly Dictionary<Key, Shape> Shapes = new();
-    public readonly Dictionary<Cell, Dictionary<Key, Shape>> Buckets = new();
-    public readonly HashSet<Cell> Dirty = new();
+    readonly Dictionary<Key, Shape> shapes = new();
+
+    /// <summary>Drawable features by key. A way with missing nodes may have no shape.</summary>
+    public IReadOnlyDictionary<Key, Shape> Shapes { get; }
+
+    /// <summary>Create an empty index. Each document maintains its own index.</summary>
+    public SpatialIndex()
+    {
+        Shapes = shapes.AsReadOnly();
+        Dirty = dirty.AsReadOnly();
+    }
+
+    readonly Dictionary<Cell, Dictionary<Key, Shape>> Buckets = new();
+    readonly HashSet<Cell> dirty = new();
+
+    /// <summary>Cells currently holding shapes.</summary>
+    public IEnumerable<Cell> Cells => Buckets.Keys;
+
+    /// <summary>Cells awaiting a mesh rebuild. Inspect this set without clearing it.</summary>
+    public IReadOnlySet<Cell> Dirty { get; }
+
+    /// <summary>Copy shapes assigned to this cell by their centers. Shapes can extend outside the cell.</summary>
+    public Shape[] CellShapes(Cell cell) =>
+        Buckets.TryGetValue(cell, out var bucket) ? bucket.Values.ToArray() : [];
+
+    /// <summary>Mark every occupied cell for rebuilding, for example after changing mesh style.</summary>
+    public void InvalidateAll() => dirty.UnionWith(Buckets.Keys);
+
+    /// <summary>Transfer pending mesh updates to the renderer.</summary>
+    public Cell[] TakeDirty()
+    {
+        var cells = dirty.ToArray();
+        dirty.Clear();
+        return cells;
+    }
 
     // Finer bins for node and segment picking. Keep pathological bounds out of the grid.
     readonly Dictionary<Cell, HashSet<Shape>> bins = new();
@@ -84,12 +138,12 @@ public class SpatialIndex
         }
     }
 
-    public void Update(Key k, Document doc)
+    internal void Update(Key k, Document doc)
     {
-        if (Shapes.Remove(k, out var old))
+        if (shapes.Remove(k, out var old))
         {
             Bin(old, false);
-            Dirty.Add(old.Bucket);
+            dirty.Add(old.Bucket);
             var group = Buckets[old.Bucket];
             group.Remove(k);
             if (group.Count == 0)
@@ -114,16 +168,16 @@ public class SpatialIndex
         }
         var s = new Shape(
             f,
-            pts,
+            System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(pts),
             pts.Length == 1 ? new Rect(pts[0], default(Size)) : Shape.Extent(pts),
-            k.Type == Kind.Node && doc.Parents.TryGetValue(k, out var parents) && parents.Count > 1
+            k.Type == Kind.Node && doc.IsShared(k)
         );
-        Shapes[k] = s;
+        shapes[k] = s;
         Bin(s, true);
         if (!Buckets.TryGetValue(s.Bucket, out var bucket))
             Buckets[s.Bucket] = bucket = new();
         bucket.Add(k, s);
-        Dirty.Add(s.Bucket);
+        dirty.Add(s.Bucket);
     }
 
     /// <summary>Find features entirely inside a selection rectangle in world coordinates.</summary>
@@ -145,6 +199,11 @@ public class SpatialIndex
                         yield return shape.Data;
     }
 
+    /// <summary>Find a nearby node or way segment, preferring nodes. Returns null if nothing is close enough.</summary>
+    /// <param name="p">World position, such as Camera.World(editor.Mouse).</param>
+    /// <param name="radius">Search distance in world units, capped at 10. Divide a screen distance by Camera.Scale.</param>
+    /// <param name="nodesOnly">Ignore way segments.</param>
+    /// <param name="waysOnly">Ignore nodes. Leave nodesOnly false when using this option.</param>
     public Shape? Pick(Point p, double radius, bool nodesOnly = false, bool waysOnly = false)
     {
         radius = Math.Min(radius, 10);

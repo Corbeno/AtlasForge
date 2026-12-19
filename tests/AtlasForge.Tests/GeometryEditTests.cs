@@ -12,12 +12,12 @@ public class GeometryEditTests
     {
         var doc = new Document();
         doc.Merge([
-            new(Key.N(1), 1, new(10, 10), [], Feature.Empty),
-            new(Key.N(2), 1, new(20, 11), [], Feature.Empty),
-            new(Key.N(3), 1, new(30, 10), [], Feature.Empty),
-            new(Key.N(4), 1, new(20, 30), [], Feature.Empty),
+            new(Key.N(1), 1, new(10, 10), [], null),
+            new(Key.N(2), 1, new(20, 11), [], null),
+            new(Key.N(3), 1, new(30, 10), [], null),
+            new(Key.N(4), 1, new(20, 30), [], null),
             new(Line, 3, default, [1, 2, 3], new() { { "highway", "path" } }),
-            new(Other, 4, default, [2, 4], Feature.Empty),
+            new(Other, 4, default, [2, 4], null),
         ]);
         return doc;
     }
@@ -40,7 +40,7 @@ public class GeometryEditTests
     static Document Outline(params Point[] points)
     {
         var doc = new Document();
-        doc.Merge(points.Select((p, i) => new Feature(Key.N(i + 1), 1, p, [], Feature.Empty)));
+        doc.Merge(points.Select((p, i) => new Feature(Key.N(i + 1), 1, p, [], null)));
         doc.Merge([
             new(
                 Line,
@@ -56,7 +56,7 @@ public class GeometryEditTests
     static void Square(Document doc, Key key)
     {
         var edit = new FeatureEdit(doc, [key]);
-        edit.Reshape(Keybinds.Square);
+        edit.Reshape(ReshapeMode.Square);
         edit.Apply();
     }
 
@@ -71,20 +71,23 @@ public class GeometryEditTests
         var state = doc.State;
         for (int i = 0; i < 10; i++)
             Square(doc, Line);
-        Assert.Equal(squared, doc.Index.Shapes[Line].Points);
+        Assert.Equal<Point>(squared, doc.Index.Shapes[Line].Points);
         Assert.Equal(state, doc.State);
-        Assert.Single(doc.Undo);
+        Assert.Equal(1, doc.UndoCount);
         doc.History(false);
-        Assert.Equal(original, doc.Index.Shapes[Line].Points);
+        Assert.Equal<Point>(original, doc.Index.Shapes[Line].Points);
     }
 
     [Fact]
     public void DeleteWayRemovesTaggedVerticesButKeepsSharedAndRelationNodes()
     {
         var doc = Map();
-        var tagged = doc.Items[Key.N(1)] with { Tags = new() { { "name", "End" } } };
+        var tagged = doc.Items[Key.N(1)] with
+        {
+            Tags = new Dictionary<string, string>() { { "name", "End" } },
+        };
         doc.Commit([tagged]);
-        doc.Merge([new(new(Kind.Relation, 12), 1, default, [], Feature.Empty, [new(Key.N(3), "stop")])]);
+        doc.Merge([new(new(Kind.Relation, 12), 1, default, [], null, [new(Key.N(3), "stop")])]);
         var edit = new FeatureEdit(doc, [Line]);
         edit.Delete();
         edit.Apply();
@@ -119,7 +122,7 @@ public class GeometryEditTests
         var doc = Outline(new(100, 100), new(152, 102), new(150, 134), new(99, 132));
         Square(doc, Key.N(2));
         Assert.Equal(new Point(152, 102), doc.Items[Key.N(2)].Position);
-        Assert.Empty(doc.Undo);
+        Assert.Equal(0, doc.UndoCount);
     }
 
     [Fact]
@@ -131,7 +134,7 @@ public class GeometryEditTests
         {
             var doc = Outline([.. ring[start..], .. ring[..start]]);
             Square(doc, Line);
-            Assert.Empty(doc.Undo);
+            Assert.Equal(0, doc.UndoCount);
             Assert.False(doc.Dirty);
         }
     }
@@ -163,7 +166,7 @@ public class GeometryEditTests
             doc.Items[Line] with
             {
                 Nodes = [1, 2, 3, 4, 1],
-                Tags = new() { { "building", "yes" } },
+                Tags = new Dictionary<string, string>() { { "building", "yes" } },
             },
         ]);
         var edit = new FeatureEdit(doc, [Line, Key.N(2), Key.N(4)]);
@@ -192,15 +195,15 @@ public class GeometryEditTests
             doc.Items[Line] with
             {
                 Nodes = [1, 3, 4, 1],
-                Tags = new() { { "building", "yes" } },
+                Tags = new Dictionary<string, string>() { { "building", "yes" } },
             },
             doc.Items[Other] with
             {
                 Nodes = [5, 6, 7, 5],
             },
-            new(Key.N(5), 1, new(19, 13), [], Feature.Empty),
-            new(Key.N(6), 1, new(21, 13), [], Feature.Empty),
-            new(Key.N(7), 1, new(20, 15), [], Feature.Empty),
+            new(Key.N(5), 1, new(19, 13), [], null),
+            new(Key.N(6), 1, new(21, 13), [], null),
+            new(Key.N(7), 1, new(20, 15), [], null),
         ]);
         var edit = new FeatureEdit(doc, [Other, Line]);
         edit.Combine();
@@ -217,7 +220,7 @@ public class GeometryEditTests
         var doc = Map();
         doc.Commit([doc.Items[Line] with { Nodes = [1, 3, 4, 1] }]);
         var edit = new FeatureEdit(doc, [Line]);
-        edit.Reshape(Keybinds.Circularize);
+        edit.Reshape(ReshapeMode.Circularize);
         edit.Apply();
         var way = doc.Items[Line];
         Assert.True(way.Closed);
@@ -272,7 +275,7 @@ public class GeometryEditTests
         Assert.Throws<InvalidOperationException>(() =>
             doc.CommitBatch([doc.Items[Line] with { Nodes = [1, 3] }], [doc.Items[Key.N(2)]])
         );
-        Assert.Empty(doc.Undo);
+        Assert.Equal(0, doc.UndoCount);
         var edit = new FeatureEdit(doc, [Other, Key.N(2)]);
         edit.Delete();
         edit.Apply();
@@ -303,7 +306,7 @@ public class GeometryEditTests
     {
         var doc = Map();
         var edit = new FeatureEdit(doc, [Line]);
-        edit.Reshape(Keybinds.Straighten);
+        edit.Reshape(ReshapeMode.Straighten);
         edit.Apply();
         Assert.Equal(new Point(20, 10), doc.Index.Shapes[Other].Points[0]);
         doc.History(false);
@@ -317,15 +320,15 @@ public class GeometryEditTests
         doc.Commit([
             doc.Items[Key.N(1)] with
             {
-                Tags = new() { { "name", "A" } },
+                Tags = new Dictionary<string, string>() { { "name", "A" } },
             },
             doc.Items[Key.N(3)] with
             {
-                Tags = new() { { "name", "B" } },
+                Tags = new Dictionary<string, string>() { { "name", "B" } },
             },
         ]);
         Assert.Throws<InvalidOperationException>(() => new FeatureEdit(doc, [Key.N(1), Key.N(3)]).Combine());
-        Assert.Single(doc.Undo);
+        Assert.Equal(1, doc.UndoCount);
         Assert.Equal(6, doc.Items.Count);
     }
 }

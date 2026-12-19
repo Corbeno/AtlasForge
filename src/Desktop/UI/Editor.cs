@@ -31,7 +31,7 @@ public enum Tool
 /// Use the editor passed to your plugin callback on the UI thread.
 /// Wait for <see cref="EditorEvent.Ready"/> to change the layout or
 /// <see cref="EditorEvent.Opened"/> to move the camera after startup.
-/// Use <see cref="Commit"/> for edits so the map and undo history stay in sync.
+/// Use <see cref="Commit(EditTransaction,IEnumerable{Key})"/> for edits so the map and undo history stay in sync.
 /// </remarks>
 public partial class Editor : Window
 {
@@ -39,25 +39,25 @@ public partial class Editor : Window
     public readonly MapRenderer Map = new();
 
     /// <summary>Current map data and undo history. Use Commit for edits and Replace to load another document.</summary>
-    public Document Doc = new();
+    public Document Doc { get; private set; } = new();
 
     /// <summary>Draws labels, selection and draft geometry above the map. Receives map pointer events.</summary>
     readonly Overlay overlay;
 
     /// <summary>Fetches editable OSM features for the visible area and merges them into the document on demand.</summary>
-    Downloader? loader;
+    internal Downloader? loader;
 
     /// <summary>Loads the map images used when zoomed out beyond the editing range.</summary>
     internal readonly Overview Tiles;
 
     /// <summary>Holds plugin tools above the map while editing.</summary>
-    readonly Border toolbar;
+    internal readonly Border toolbar;
 
     /// <summary>Positions map controls and the inspector without shifting the map itself.</summary>
     readonly Grid body;
 
     /// <summary>Inspector panel shown when a node or way is selected in editing mode.</summary>
-    readonly Border sidebar;
+    internal readonly Border sidebar;
     readonly Grid pane = new() { RowDefinitions = new("Auto,*,Auto") };
 
     /// <summary>Show a plugin control in the resizable right sidebar. Set null to restore the selection inspector.</summary>
@@ -72,7 +72,7 @@ public partial class Editor : Window
     }
 
     /// <summary>Drag handle between the map controls and the inspector.</summary>
-    readonly GridSplitter splitter;
+    internal readonly GridSplitter splitter;
 
     /// <summary>Last inspector width. Restored when the inspector opens again.</summary>
     GridLength inspectorWidth = new(UiMetrics.InspectorWidth);
@@ -84,7 +84,7 @@ public partial class Editor : Window
     readonly ScrollViewer inspectorScroll;
 
     /// <summary>File that stores the startup location. Null disables reading and saving it.</summary>
-    string? viewPath = Program.Args.Contains("--smoke") ? null : MapView.FilePath;
+    internal string? viewPath = PluginHost.Args.Contains("--smoke") ? null : MapView.FilePath;
 
     /// <summary>Latest camera position waiting to be saved. Null when no write is pending.</summary>
     MapView? pendingView;
@@ -137,16 +137,16 @@ public partial class Editor : Window
     }
 
     /// <summary>True once closing is approved. Prevents a second discard prompt.</summary>
-    bool closing;
+    internal bool closing;
 
     /// <summary>Blocks conflicting edits and window closure during file operations.</summary>
     bool busy;
 
     /// <summary>Commands, controls and callbacks active in this window.</summary>
-    readonly PluginRegistry plugins = new();
+    internal readonly PluginRegistry plugins = new();
 
     /// <summary>Installed plugins and the choices that will apply at the next startup.</summary>
-    readonly PluginStore store;
+    internal readonly PluginStore store;
 
     /// <summary>The shared settings panel. Access it from Ready onward. Use OpenSettings to show it.</summary>
     public Control SettingsContent => settings;
@@ -155,6 +155,7 @@ public partial class Editor : Window
     public void OpenSettings() => ShowSettings();
 
     /// <summary>Open a registered settings page by ID. Falls back to the first page.</summary>
+    /// <param name="pageId">ID passed to PluginBuilder.Settings. Use plugins for the plugin manager.</param>
     public void OpenSettings(string pageId) => ShowSettings(pageId);
 
     /// <summary>Overview tile manager. Ready counts loaded tiles and Total counts visible tiles.</summary>
@@ -220,7 +221,15 @@ public partial class Editor : Window
     /// <summary>Mouse gestures described by the active plugins, in registration order.</summary>
     public IEnumerable<(string Action, string Gesture)> Gestures => plugins.Gestures;
 
-    /// <summary>Check whether a command uses this key binding.</summary>
+    /// <summary>Active command and control shortcuts for this window, including user changes.</summary>
+    public IEnumerable<Shortcut> Shortcuts => plugins.Shortcuts;
+
+    /// <summary>Finds an active shortcut or returns null when its plugin is unavailable.</summary>
+    /// <param name="id">Case-sensitive shortcut ID.</param>
+    public Shortcut? GetShortcut(string id) => Shortcuts.FirstOrDefault(s => s.Id == id);
+
+    /// <summary>Check whether this shortcut is registered in this window.</summary>
+    /// <param name="shortcut">Shortcut instance to look for in the current command bindings.</param>
     public bool HasShortcut(Shortcut shortcut) => plugins.HasShortcut(shortcut);
 
     /// <summary>Ask plugins to apply unfinished edits. Stop the current action if any plugin returns false.</summary>
@@ -239,11 +248,40 @@ public partial class Editor : Window
         plugins.Notify(EditorEvent.DocumentChanged, this);
     }
 
+    /// <summary>Analyze a copy of live features on a worker, then publish on the UI thread only if the document is unchanged.</summary>
+    /// <typeparam name="T">Result passed from the worker to the UI.</typeparam>
+    /// <param name="analyze">Read the snapshot on a worker. Avoid editor and control access. Check the token during long loops.</param>
+    /// <param name="publish">Apply the result on the UI thread if the original revision is still current.</param>
+    /// <param name="token">Optional caller cancellation, combined with DocumentLifetime.</param>
+    /// <returns>True if published. False if an edit made the result stale.</returns>
+    /// <exception cref="OperationCanceledException">The caller cancelled, the document was replaced or the window closed.</exception>
+    /// <remarks>Start on the UI thread. The snapshot excludes deleted features.</remarks>
+    public async Task<bool> AnalyzeAsync<T>(
+        Func<IReadOnlyList<Feature>, CancellationToken, T> analyze,
+        Action<T> publish,
+        CancellationToken token = default
+    )
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(DocumentLifetime, token);
+        var cancellation = linked.Token;
+        cancellation.ThrowIfCancellationRequested();
+        var document = Doc;
+        var revision = document.Revision;
+        var snapshot = Array.AsReadOnly(document.Items.Values.ToArray());
+        var result = await Task.Run(() => analyze(snapshot, cancellation), cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        if (Doc != document || document.Revision != revision)
+            return false;
+        publish(result);
+        return true;
+    }
+
     /// <summary>Command IDs registered for this window. Disabled plugins contribute no commands.</summary>
     public IEnumerable<string> Commands => plugins.CommandIds;
 
     /// <summary>Calls a command by ID.</summary>
-    /// <param name="id">Exact command name, for example Keybinds.World.Id.</param>
+    /// <param name="id">Exact command name, for example World.</param>
     /// <returns>True if the command was found, even if its action failed or is still running.</returns>
     public bool Run(string id) => plugins.Run(id, this);
 
@@ -251,6 +289,99 @@ public partial class Editor : Window
     /// <param name="id">Case-sensitive command name.</param>
     /// <returns>True if this window has a command with that ID.</returns>
     public bool HasCommand(string id) => plugins.HasCommand(id);
+
+    /// <summary>Settings shared by controls in this window.</summary>
+    public PluginPreferences Preferences { get; }
+
+    /// <summary>Update one preference and show any save error.</summary>
+    /// <typeparam name="T">A JSON-serializable type.</typeparam>
+    /// <param name="key">A stable name prefixed with your plugin ID, such as example.map.labels.</param>
+    /// <param name="value">Read this later with Preferences.Get using the same type.</param>
+    public void SetPreference<T>(string key, T value)
+    {
+        if (Preferences.Set(key, value) is string error)
+            _ = Alert("Could not save preferences", error);
+    }
+
+    /// <summary>Check for a compatible, active dependency.</summary>
+    /// <param name="consumer">Your plugin ID from PluginBuilder.Id.</param>
+    /// <param name="provider">ID of the plugin you declared as a dependency.</param>
+    /// <returns>True when the provider was resolved for this consumer and is active. Check before using optional types.</returns>
+    public bool HasDependency(string consumer, string provider) =>
+        store.Entries.Any(e => e.Id == consumer && e.Providers.GetValueOrDefault(provider)?.Active == true);
+
+    /// <summary>Return the plugin's current lifecycle state, or null for an unknown ID.</summary>
+    /// <param name="id">Stable ID from the plugin manifest. The result describes this session, before any pending restart.</param>
+    public PluginState? GetPluginState(string id) => store.Entries.FirstOrDefault(e => e.Id == id)?.State;
+
+    /// <summary>Check whether a particular plugin configured successfully.</summary>
+    /// <param name="id">Plugin ID, independent of its file or display name.</param>
+    public bool IsPluginActive(string id) => store.Entries.Any(e => e.Id == id && e.Active);
+
+    /// <summary>Resolve a required contract after configuration. Throws if the provider failed to publish it.</summary>
+    /// <typeparam name="T">Shared contract used when the service was registered.</typeparam>
+    /// <param name="provider">Exact plugin ID, or omit for the last registered provider.</param>
+    /// <exception cref="InvalidOperationException">No matching service is registered. Use GetService when the provider is optional.</exception>
+    public T RequireService<T>(string? provider = null)
+        where T : class =>
+        GetService<T>(provider)
+        ?? throw new InvalidOperationException($"Missing service {typeof(T).FullName}");
+
+    /// <summary>Service contracts available in this window.</summary>
+    public IEnumerable<Type> ServiceTypes => plugins.ServiceTypes;
+
+    /// <summary>Look up a service by plugin ID. Omit the ID for the last registered provider. Returns null when missing.</summary>
+    /// <typeparam name="T">Exact type used with PluginBuilder.Service, usually an interface.</typeparam>
+    /// <param name="provider">Optional plugin ID. Use GetCapability when the user chooses the provider.</param>
+    public T? GetService<T>(string? provider = null)
+        where T : class => plugins.GetService<T>(provider);
+
+    /// <summary>All providers of this contract, keyed by plugin ID.</summary>
+    /// <typeparam name="T">Shared type to look up.</typeparam>
+    /// <returns>A snapshot keyed by provider ID, empty if no providers published this type.</returns>
+    public IReadOnlyDictionary<string, T> GetServices<T>()
+        where T : class => plugins.GetServices<T>();
+
+    /// <summary>Resolve a declared capability against the provider selected for this window.</summary>
+    /// <typeparam name="T">Service interface promised by the capability, such as ISnappingService.</typeparam>
+    /// <param name="consumer">Your plugin ID from PluginBuilder.Id.</param>
+    /// <param name="capability">Identifier used in RequiresCapability or OptionalCapability, such as atlas.snapping.</param>
+    /// <returns>The selected provider’s service, or null when unavailable, undeclared or unpublished.</returns>
+    public T? GetCapability<T>(string consumer, string capability)
+        where T : class =>
+        store.Entries.FirstOrDefault(e => e.Id == consumer)?.Capabilities.GetValueOrDefault(capability)
+            is { Active: true } provider
+            ? GetService<T>(provider.Id)
+            : null;
+
+    /// <summary>Check for an installed graphics pass by ID.</summary>
+    /// <param name="id">Pass ID from RenderPass. This checks registration, not whether shaders linked successfully.</param>
+    public bool HasRenderPass(string id) => Map.Pipeline.Passes.ContainsKey(id);
+
+    /// <summary>Observe cancellation when the current document is replaced or the window closes.</summary>
+    public CancellationToken DocumentLifetime => plugins.Lifetime;
+
+    /// <summary>Wait for completion. Returns false for missing, failed or cancelled commands.</summary>
+    /// <param name="id">Registered command ID. Use HasCommand to check before calling.</param>
+    /// <param name="token">Optional caller cancellation. Commands must observe cancellation themselves.</param>
+    /// <returns>True when the command chain returns normally, including when a wrapper deliberately skips the action.</returns>
+    public Task<bool> RunAsync(string id, CancellationToken token = default) =>
+        plugins.RunAsync(id, this, token);
+
+    // Keep the dispatcher responsive while asynchronous hooks finish at synchronous window boundaries.
+    static void CompleteLifecycle(Task task)
+    {
+        if (!task.IsCompleted)
+        {
+            var frame = new Avalonia.Threading.DispatcherFrame();
+            task.GetAwaiter()
+                .OnCompleted(() => Avalonia.Threading.Dispatcher.UIThread.Post(() => frame.Continue = false));
+            Avalonia.Threading.Dispatcher.UIThread.PushFrame(frame);
+        }
+        task.GetAwaiter().GetResult();
+    }
+
+    void DocumentUpdated(DocumentChange change) => plugins.Changed(this, change);
 
     /// <summary>Creates a new editor window. Plugins normally use the window passed to their callbacks.</summary>
     public Editor()
@@ -269,7 +400,7 @@ public partial class Editor : Window
         FontSize = UiMetrics.BodyFont;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        Tiles = new(Cam, Redraw, Program.Log);
+        Tiles = new(Cam, Redraw, PluginHost.Log);
 
         overlay = new Overlay(
             Map,
@@ -286,7 +417,7 @@ public partial class Editor : Window
         overlay.Names = Map.Nodes = false;
         local = true;
         void Redraw() => overlay?.InvalidateVisual();
-        Map.Log = Program.Log;
+        Map.Log = PluginHost.Log;
         Map.Error = error => ToolTip.SetTip(gpu, error);
         Map.Updated = () =>
         {
@@ -294,12 +425,14 @@ public partial class Editor : Window
             ToolTip.SetTip(gpu, Map.Device);
         };
         var dataRoot = Path.GetDirectoryName(MapView.FilePath)!;
-        store = configuration ?? new PluginStore(dataRoot, Program.Args.Contains("--smoke"));
-        foreach (var entry in store.Entries)
-            if (entry.Bundled || !Program.Args.Contains("--safe-mode"))
-                plugins.Activate(entry, dataRoot);
+        Preferences = new(
+            PluginHost.Args.Contains("--smoke") ? null : Path.Combine(dataRoot, "preferences.json")
+        );
+        store = configuration ?? new PluginStore(dataRoot, PluginHost.Args.Contains("--smoke"));
+        plugins.Start(store.Entries, dataRoot, PluginHost.Args.Contains("--safe-mode"));
+        Doc.Changed += DocumentUpdated;
         Map.Pipeline = plugins.Graphics();
-        plugins.Notify(EditorEvent.Starting, this);
+        CompleteLifecycle(plugins.InitializeAsync(this, () => Map.Pipeline = plugins.Graphics()));
         var logo = Row(8, Icon("brand", Mint, 27), T("AtlasForge", UiMetrics.TitleFont, Palette.Text, true));
         logo.Margin = new(0, 0, 15, 0);
         var left = Row(4, logo);
@@ -442,11 +575,12 @@ public partial class Editor : Window
         overlay.PointerReleased += Release;
         overlay.PointerCaptureLost += (_, _) =>
         {
+            InvokeTool(tool => tool.CaptureLost(this));
             plugins.Notify(EditorEvent.PointerCaptureLost, this);
             Drag = null;
             overlay.InvalidateVisual();
         };
-        overlay.PointerWheelChanged += (_, e) => plugins.Input(this, e);
+        overlay.PointerWheelChanged += (_, e) => RouteInput(e);
         AddHandler(KeyDownEvent, Keys, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Closing += (_, e) =>
         {
@@ -465,7 +599,10 @@ public partial class Editor : Window
         };
         Closed += (_, _) =>
         {
-            plugins.Notify(EditorEvent.Closed, this);
+            DeactivateTool();
+            Doc.Changed -= DocumentUpdated;
+            plugins.EndLifetime(false);
+            CompleteLifecycle(plugins.ShutdownAsync(this));
             timer.Stop();
             SaveView();
             loader?.Reset(false);
@@ -491,7 +628,7 @@ public partial class Editor : Window
                 View(false);
             }
             else
-                StartMap(Program.Args.Contains("--world"));
+                StartMap(PluginHost.Args.Contains("--world"));
             plugins.Notify(EditorEvent.Opened, this);
         };
         plugins.Notify(EditorEvent.Ready, this);
@@ -516,6 +653,8 @@ public partial class Editor : Window
     /// <param name="token">Stops further batches when the download is canceled or the document changes.</param>
     public async Task MergeAsync(List<Feature> items, CancellationToken token)
     {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, DocumentLifetime);
+        token = linked.Token;
         // Bound time on the UI thread even when a dense cell contains tens of thousands of objects.
         var stamp = System.Diagnostics.Stopwatch.GetTimestamp();
         foreach (var group in items.Chunk(UiMetrics.MergeBatchSize))
@@ -542,7 +681,7 @@ public partial class Editor : Window
 
     /// <summary>Restores the last saved view or shows the world on first launch.</summary>
     /// <param name="forceWorld">Skip the saved location and open at world scale.</param>
-    void StartMap(bool forceWorld)
+    internal void StartMap(bool forceWorld)
     {
         if (!forceWorld && viewPath != null && MapView.Read(viewPath) is { } saved)
         {
@@ -558,12 +697,12 @@ public partial class Editor : Window
     }
 
     /// <summary>Writes the pending startup location, if any.</summary>
-    void SaveView()
+    internal void SaveView()
     {
         if (pendingView == null || viewPath == null)
             return;
         if (!pendingView.Save(viewPath))
-            Program.Log("Could not save the startup location");
+            PluginHost.Log("Could not save the startup location");
         pendingView = null;
     }
 
@@ -591,6 +730,8 @@ public partial class Editor : Window
         bool browse = Cam.UseTiles(local || !OverviewEnabled);
         if (browse != Cam.Overview)
         {
+            if (browse && ActiveTool != null)
+                ResetTool(Tool.Select);
             Cam.Overview = browse;
             Hover = null;
             Drag = null;

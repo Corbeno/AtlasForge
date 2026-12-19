@@ -26,8 +26,8 @@ sealed class TagForm : StackPanel
     readonly TextBlock warning = Note("");
     readonly StackPanel fields = Col(6);
     readonly HashSet<string> extras = new();
-    PresetCatalog? catalog;
-    TagPreset? preset;
+    readonly IFieldSource? catalog;
+    (string Id, string Name)? preset;
     string geometry = "";
     bool syncing;
 
@@ -38,15 +38,20 @@ sealed class TagForm : StackPanel
     public bool Dirty =>
         Error != null || Draft.Count != feature.Tags.Count || Draft.Any(p => feature.Get(p.Key) != p.Value);
 
+    readonly Shortcut tagEnter;
+
     public TagForm(
+        Shortcut tagEnter,
+        Shortcut? presetKey,
         Document document,
         Feature feature,
-        PresetCatalog? catalog,
+        IFieldSource? catalog,
         Action? openPreset,
         Action<TagForm> apply,
         string info
     )
     {
+        this.tagEnter = tagEnter;
         this.document = document;
         this.feature = feature;
         this.apply = apply;
@@ -54,7 +59,10 @@ sealed class TagForm : StackPanel
         Spacing = 7;
 
         Children.Add(Section("Feature type"));
-        choose = Btn("", openPreset ?? (() => { }), "tag", Keybinds.Preset);
+        choose =
+            presetKey == null
+                ? Btn("", openPreset ?? (() => { }), "tag", "Choose a preset")
+                : Btn("", openPreset ?? (() => { }), "tag", presetKey);
         choose.IsVisible = openPreset != null;
         choose.HorizontalAlignment = choose.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         choose.Padding = new(12, 11);
@@ -128,7 +136,8 @@ sealed class TagForm : StackPanel
                 apply(this);
         };
         DetachedFromVisualTree += (_, _) => pendingEdit?.Dispose();
-        SetCatalog(catalog);
+        this.catalog = catalog;
+        RefreshFields();
     }
 
     void ScheduleEdit()
@@ -148,23 +157,22 @@ sealed class TagForm : StackPanel
         ToolTip.SetTip(details, info);
     }
 
-    public void SetCatalog(PresetCatalog? value)
+    public void RefreshFields()
     {
-        catalog = value;
-        choose.IsEnabled = catalog != null;
+        choose.IsEnabled = catalog?.Ready == true;
         UpdateType();
         BuildFields();
     }
 
     void UpdateType()
     {
-        geometry = PresetCatalog.Geometry(document, feature with { Tags = Draft });
+        geometry = document.Geometry(feature with { Tags = Draft });
         preset = catalog?.Match(geometry, Draft);
         type.Text =
             !choose.IsVisible ? geometry
-            : catalog == null ? "Loading presets…"
-            : preset == null || preset.Id == "area" ? "Choose a preset"
-            : preset.Name;
+            : catalog?.Ready != true ? "Loading presets…"
+            : preset == null || preset.Value.Id == "area" ? "Choose a preset"
+            : preset.Value.Name;
         count.Text = $"TAGS  ({Draft.Count})";
     }
 
@@ -230,7 +238,7 @@ sealed class TagForm : StackPanel
             KeyDownEvent,
             (_, e) =>
             {
-                if (Keybinds.TagEnter.Matches(e))
+                if (tagEnter.Matches(e))
                 {
                     e.Handled = true;
                     apply(this);
@@ -245,41 +253,17 @@ sealed class TagForm : StackPanel
     {
         fields.Children.Clear();
         Inputs.Clear();
-        var available = new Dictionary<string, FormField>();
-        if (catalog != null)
-        {
-            if (preset != null)
-                foreach (var row in FormField.For(catalog, preset, geometry, Draft))
-                    available.TryAdd(row.Key, row);
-            foreach (
-                string id in new[]
-                {
-                    "building",
-                    "opening_hours",
-                    "phone",
-                    "website",
-                    "email",
-                    "operator",
-                    "description",
-                }
-            )
-                if (
-                    catalog.Fields.TryGetValue(id, out var field)
-                    && field.Supports(geometry)
-                    && field.Key != ""
-                )
-                    available.TryAdd(field.Key, new(field, field.Key, field.Label, true, false));
-        }
-        void Add(string key, string label, string placeholder, FormField? row = null)
+        var available = catalog?.Fields(geometry, Draft) ?? new();
+        void Add(string key, string label, string placeholder, SuggestedField? row = null)
         {
             var input = Input(key, placeholder);
             var caption = T(label, UiMetrics.BodyFont, Muted, true);
             ToolTip.SetTip(caption, key);
-            fields.Children.Add(Col(3, caption, row == null ? input : FieldControls.WithOptions(row, input)));
+            fields.Children.Add(Col(3, caption, row == null ? input : row.Build(input)));
         }
         Add("name", "Name", "Common name (if any)");
-        void AddRow(FormField row) =>
-            Add(row.Key, row.Label, row.Field.Hint != "" ? row.Field.Hint : "Unknown", row);
+        void AddRow(SuggestedField row) =>
+            Add(row.Key, row.Label, row.Hint != "" ? row.Hint : "Unknown", row);
         if (Draft.ContainsKey("building") && available.TryGetValue("building", out var building))
             AddRow(building);
 
@@ -310,7 +294,7 @@ sealed class TagForm : StackPanel
                 continue;
             if (Draft.ContainsKey(row.Key) || extras.Contains(row.Key))
                 AddRow(row);
-            else if (suggested < 4 && !row.Extra && row.Field.Eligible(Draft) && row.Field.Region == "")
+            else if (suggested < 4 && row.Suggested)
             {
                 suggested++;
                 AddRow(row);
@@ -321,31 +305,20 @@ sealed class TagForm : StackPanel
         if (more.Length == 0)
             return;
         Button add = null!;
-        add = Btn(
-            "Add field",
-            () =>
-                FieldControls.Choose(
-                    add,
-                    more,
-                    row => row.ToString(),
-                    row =>
-                    {
-                        extras.Add(row.Key);
-                        BuildFields();
-                        var input = Inputs[row.Key];
-                        Dispatcher.UIThread.Post(
-                            () =>
-                            {
-                                input.Focus();
-                                input.BringIntoView();
-                            },
-                            DispatcherPriority.Loaded
-                        );
-                    }
-                ),
-            "plus",
-            flat: true
-        );
+        add = Btn("Add field", () => catalog!.Choose(add, more, row =>
+                {
+                    extras.Add(row.Key);
+                    BuildFields();
+                    var input = Inputs[row.Key];
+                    Dispatcher.UIThread.Post(
+                        () =>
+                        {
+                            input.Focus();
+                            input.BringIntoView();
+                        },
+                        DispatcherPriority.Loaded
+                    );
+                }), "plus", flat: true);
         add.MinHeight = 28;
         add.Padding = new(5, 3);
         fields.Children.Add(add);

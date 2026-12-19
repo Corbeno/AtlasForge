@@ -12,12 +12,12 @@ public class DocumentTests
     {
         doc.Merge([a, b, way with { Action = "modify" }]);
         Assert.Empty(doc.UnsavedChanges);
-        doc.Commit([way with { Tags = new() { ["name"] = "First" } }]);
+        doc.Commit([way with { Tags = new Dictionary<string, string>() { ["name"] = "First" } }]);
         doc.Commit([
             way with
             {
                 Nodes = [2, 1],
-                Tags = new() { ["name"] = "Last", ["highway"] = "track" },
+                Tags = new Dictionary<string, string>() { ["name"] = "Last", ["highway"] = "track" },
             },
         ]);
         var change = new Change(Assert.Single(doc.UnsavedChanges));
@@ -33,7 +33,7 @@ public class DocumentTests
             },
             change.Lines()
         );
-        doc.Commit([way with { Nodes = [1, 2], Tags = new(way.Tags) }]);
+        doc.Commit([way with { Nodes = [1, 2], Tags = new Dictionary<string, string>(way.Tags) }]);
         Assert.False(doc.Dirty);
         Assert.Single(doc.Snapshot(true));
     }
@@ -62,7 +62,10 @@ public class DocumentTests
     public void ReviewTracksCreationsAndDeletionsAcrossSaveAndHistory()
     {
         doc.Merge([a]);
-        var node = doc.Node(new(200, 200)) with { Tags = new() { ["name"] = "Cafe" } };
+        var node = doc.Node(new(200, 200)) with
+        {
+            Tags = new Dictionary<string, string>() { ["name"] = "Cafe" },
+        };
         doc.Commit([node]);
         doc.Commit([], doc.Find(node.Key));
         Assert.Empty(doc.UnsavedChanges);
@@ -89,7 +92,7 @@ public class DocumentTests
         var moved = a with
         {
             Position = new(500, 200),
-            Tags = new() { ["name"] = "Cafe" },
+            Tags = new Dictionary<string, string>() { ["name"] = "Cafe" },
         };
         doc.Commit([moved]);
         var change = new Change(Assert.Single(doc.UnsavedChanges));
@@ -167,7 +170,16 @@ public class DocumentTests
     {
         var other = way with { Key = new(Kind.Way, 4), Nodes = [2, 1, 2] };
         doc.Merge([a, b, way, other]);
-        doc.Commit([b with { Tags = new() { ["name"] = "Crossing" } }, way with { Tags = new() }]);
+        doc.Commit([
+            b with
+            {
+                Tags = new Dictionary<string, string>() { ["name"] = "Crossing" },
+            },
+            way with
+            {
+                Tags = new Dictionary<string, string>(),
+            },
+        ]);
         var previews = new ChangeGeometry(doc).Previews().ToArray();
         Assert.Equal(2, previews.Length);
         Assert.All(previews, preview =>
@@ -206,7 +218,16 @@ public class DocumentTests
         var c = a with { Key = Key.N(4), Position = new(126, 90) };
         var ring = way with { Nodes = [2, 1, 4, 2] };
         doc.Merge([a, b, c, ring]);
-        doc.Commit([a with { Position = new(130, 80) }, b with { Tags = new() { ["name"] = "Gate" } }]);
+        doc.Commit([
+            a with
+            {
+                Position = new(130, 80),
+            },
+            b with
+            {
+                Tags = new Dictionary<string, string>() { ["name"] = "Gate" },
+            },
+        ]);
         var group = Assert.Single(new ChangeGeometry(doc).Groups());
         Assert.Equal(ring.Key, group.Feature.Key);
         Assert.Equal("Nodes edited", group.Action);
@@ -214,7 +235,7 @@ public class DocumentTests
         Assert.Equal("+ name=Gate", group.NodeEdits[0].Preview());
         Assert.Equal("Moved", group.NodeEdits[1].Action);
         Assert.Equal(2, doc.UnsavedChanges.Count);
-        doc.Commit([ring with { Tags = new() { ["name"] = "Court" } }]);
+        doc.Commit([ring with { Tags = new Dictionary<string, string>() { ["name"] = "Court" } }]);
         var updated = Assert.Single(new ChangeGeometry(doc).Groups());
         Assert.Contains("+ name=Court", updated.Preview());
         Assert.Equal(2, updated.NodeEdits.Length);
@@ -246,10 +267,10 @@ public class DocumentTests
     public void RevertRestoresOnlyTheChosenRowWithItsSavedExportState()
     {
         doc.Merge([a, b]);
-        doc.Commit([a with { Tags = new() { ["name"] = "Saved" } }]);
+        doc.Commit([a with { Tags = new Dictionary<string, string>() { ["name"] = "Saved" } }]);
         doc.MarkSaved(doc.UnsavedChanges.ToArray());
         doc.Commit([a with { Position = new(234, 345) }]);
-        doc.Commit([a with { Tags = new() { ["name"] = "Latest" } }]);
+        doc.Commit([a with { Tags = new Dictionary<string, string>() { ["name"] = "Latest" } }]);
         doc.Commit([b with { Position = new(220, 330) }]);
         var other = doc.Find(b.Key);
         new ChangeGeometry(doc).Groups().Single(c => c.Feature.Key == a.Key).Revert(doc);
@@ -278,7 +299,7 @@ public class DocumentTests
             },
             way with
             {
-                Tags = new(),
+                Tags = new Dictionary<string, string>(),
             },
         ]);
         var group = Assert.Single(new ChangeGeometry(doc).Groups());
@@ -305,17 +326,20 @@ public class DocumentTests
             way with
             {
                 Nodes = [1, node.Key.Id, 2],
-                Tags = new() { ["name"] = "Lane" },
+                Tags = new Dictionary<string, string>() { ["name"] = "Lane" },
             },
         ]);
         Assert.Single(Assert.Single(new ChangeGeometry(doc).Groups()).NodeEdits).Revert(doc);
         Assert.Null(doc.Find(node.Key));
-        Assert.Equal(way.Nodes, doc.Find(way.Key)!.Nodes);
+        Assert.Equal<long>(way.Nodes, doc.Find(way.Key)!.Nodes);
         Assert.Equal("Lane", doc.Find(way.Key)!.Get("name"));
         Assert.Single(doc.Snapshot(true));
         doc.History(false);
         doc.MarkSaved(doc.UnsavedChanges.ToArray());
-        doc.Commit([way with { Tags = new() { ["name"] = "Lane" } }], doc.Find(node.Key));
+        doc.Commit(
+            [way with { Tags = new Dictionary<string, string>() { ["name"] = "Lane" } }],
+            doc.Find(node.Key)
+        );
         doc.Revert([node.Key]);
         Assert.False(doc.Dirty);
         Assert.Equal(new long[] { 1, node.Key.Id, 2 }, doc.Find(way.Key)!.Nodes);
@@ -388,7 +412,7 @@ public class DocumentTests
     public void DragInvalidatesBothCellsAndSurvivesOverlappingDownloads()
     {
         doc.Merge([a, b, way]);
-        doc.Index.Dirty.Clear();
+        doc.Index.TakeDirty();
         var moved = a with { Position = new(400, 200) };
         doc.Commit([moved]);
         doc.Merge([a, way]);
@@ -407,7 +431,7 @@ public class DocumentTests
     {
         doc.Merge([a, b, way]);
         Assert.Throws<InvalidOperationException>(() => doc.Commit([], a));
-        Assert.Empty(doc.Undo);
+        Assert.Equal(0, doc.UndoCount);
         Assert.False(doc.Dirty);
     }
 
@@ -439,18 +463,18 @@ public class DocumentTests
         Assert.Empty(doc.Items);
         Assert.Empty(doc.Index.Shapes);
         doc.Commit([doc.Node(new(20, 20))]);
-        Assert.Empty(doc.Redo);
+        Assert.Equal(0, doc.RedoCount);
     }
 
     [Fact]
     public void OsmXmlPreservesEscapedTagsAndNodeReferences()
     {
-        doc.Merge([a, b, way with { Tags = new() { ["name"] = "A & B <Park>" } }]);
+        doc.Merge([a, b, way with { Tags = new Dictionary<string, string>() { ["name"] = "A & B <Park>" } }]);
         using var xml = new MemoryStream();
         Osm.Write(xml, doc.Snapshot(false), false);
         xml.Position = 0;
         var loaded = Osm.Read(xml).Single(f => f.Key == way.Key);
         Assert.Equal("A & B <Park>", loaded.Get("name"));
-        Assert.Equal(way.Nodes, loaded.Nodes);
+        Assert.Equal<long>(way.Nodes, loaded.Nodes);
     }
 }
