@@ -13,7 +13,7 @@ internal static class TagText
                 .Select(p => Escape(p.Key).Replace("=", "\\=") + "=" + Escape(p.Value))
         );
 
-    static string Escape(string value) =>
+    internal static string Escape(string value) =>
         value.Replace("\\", "\\\\").Replace("\r", "\\r").Replace("\n", "\\n");
 
     static string Read(string line, ref int index, bool key)

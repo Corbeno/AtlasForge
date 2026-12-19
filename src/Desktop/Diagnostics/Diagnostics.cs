@@ -357,6 +357,114 @@ partial class Editor
                 var node = window.Doc.Node(window.Camera.Center);
                 window.Commit([node], node.Key);
                 window.Select(null);
+                if (id == "changes")
+                {
+                    window.Commit(
+                        [window.Doc.Node(window.Camera.Center) with { Tags = new() { ["name"] = "Cafe" } }],
+                        null
+                    );
+                    window.UpdateLayout();
+                    var open = window
+                        .GetVisualDescendants()
+                        .OfType<Button>()
+                        .Single(b => b.Content is TextBlock { Text: "Changes (2)" });
+                    open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    window.UpdateLayout();
+                    var review = window.SidePanel ?? throw new Exception("Missing changes panel");
+                    var list = review.GetVisualDescendants().OfType<ListBox>().Single();
+                    var layer = window.GetVisualDescendants().OfType<ChangeOverlay>().Single();
+                    var cafe = list.GetVisualDescendants()
+                        .OfType<Button>()
+                        .Single(b =>
+                            b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "+ name=Cafe")
+                        );
+                    var camera = window.Camera;
+                    camera.Zoom = 18;
+                    camera.Center = node.Position + new Point(0, camera.Size.Height * 0.4 / camera.Scale);
+                    window.View();
+                    cafe.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    if (
+                        list.ItemCount != 2
+                        || window.Selected is not { } selected
+                        || window.Doc.Find(selected)?.Get("name") != "Cafe"
+                        || (list.SelectedItem as Change)?.Feature.Key != selected
+                        || layer.ShowAll
+                        || Math.Abs(camera.Screen(node.Position).X - layer.Bounds.Width / 2) > 1
+                        || Math.Abs(camera.Screen(node.Position).Y - layer.Bounds.Height / 2) > 1
+                    )
+                        throw new Exception("Change did not center in the visible map");
+                    review.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
+                    if (!layer.ShowAll || !layer.IsVisible || layer.IsHitTestVisible)
+                        throw new Exception("Map change overlay did not activate");
+                    window.Select(node.Key);
+                    if ((list.SelectedItem as Change)?.Feature.Key != node.Key)
+                        throw new Exception("Changes panel did not follow map selection");
+                    camera.Zoom = 18;
+                    var center =
+                        node.Position
+                        + new Point(
+                            camera.Size.Width / 2 - layer.Bounds.Width * 0.4,
+                            layer.Bounds.Height * 0.1
+                        ) / camera.Scale;
+                    camera.Center = center;
+                    window.View();
+                    cafe.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    if (window.Selected != selected || camera.Center != center || camera.Zoom != 18)
+                        throw new Exception(
+                            "Selecting a central change moved the camera or missed the feature"
+                        );
+                    var way = window.Doc.Way([node.Key.Id, selected.Id], false);
+                    window.Commit([way], way.Key);
+                    window.UpdateLayout();
+                    if (list.ItemCount != 1)
+                        throw new Exception("Expected one collapsed way");
+                    void ToggleNodes(string tip)
+                    {
+                        var button = list.GetVisualDescendants()
+                            .OfType<Button>()
+                            .Single(b => Equals(ToolTip.GetTip(b), tip));
+                        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                        window.UpdateLayout();
+                    }
+                    ToggleNodes("Expand node edits");
+                    if (list.ItemCount != 3 || window.Selected != way.Key || camera.Center != center)
+                        throw new Exception("Expanding a way should reveal its two nodes without navigating");
+                    list.GetVisualDescendants()
+                        .OfType<Button>()
+                        .Single(b =>
+                            b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "+ name=Cafe")
+                        )
+                        .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    if (window.Selected != selected)
+                        throw new Exception("Child row did not select the edited node");
+                    window.RefreshDocument();
+                    window.UpdateLayout();
+                    if (list.ItemCount != 3)
+                        throw new Exception("Refreshing the document collapsed the way");
+                    ToggleNodes("Collapse node edits");
+                    if (list.ItemCount != 1 || window.Selected != selected)
+                        throw new Exception("Collapsing the way changed the map selection");
+                    var revert = list.GetVisualDescendants()
+                        .OfType<Button>()
+                        .Single(b => Equals(ToolTip.GetTip(b), $"Revert {way.Key} and its node edits"));
+                    revert.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    if (list.ItemCount != 0 || window.Doc.Items.Count != 0 || window.Selected != null)
+                        throw new Exception("Reverting the way left unsaved features or a stale selection");
+                    window.Doc.History(false);
+                    window.RefreshDocument();
+                    if (list.ItemCount != 1 || window.Doc.Items.Count != 3)
+                        throw new Exception("Undo did not restore the grouped edit");
+                    Program.Log(
+                        "Grouped way expansion, node selection, refresh, collapse, revert and undo passed."
+                    );
+                    window.MarkSaved(window.Doc.UnsavedChanges.ToArray(), "Saved");
+                    if (list.ItemCount != 0)
+                        throw new Exception("Saved items remained in the panel");
+                    open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    if (layer.IsVisible || window.SidePanel != null)
+                        throw new Exception("Changes panel did not close");
+                    Program.Log("Changes panel, tag preview, map focus, overlay toggle and save passed.");
+                }
                 window.Replace(new Document(), "Isolated", false);
                 if ((window.Map.Imagery != null) != (id == "imagery") || window.Downloads.Live)
                     throw new Exception($"Unexpected layer or network activity with {id} enabled");
@@ -620,6 +728,33 @@ partial class Editor
         }
     }
 
+    // Sample the diff alone. The inserted vertex must remain transparent while its edge is painted.
+    unsafe void CheckDiffHandles()
+    {
+        var layer = new ChangeOverlay(this) { ShowAll = true };
+        layer.Measure(Cam.Size);
+        layer.Arrange(new Rect(Cam.Size));
+        layer.Rebuild(new ChangeGeometry(Doc));
+        using var image = new RenderTargetBitmap(new(420, 380));
+        image.Render(layer);
+        uint Pixel(int x)
+        {
+            uint pixel = 0;
+            image.CopyPixels(new PixelRect(x, 350, 1, 1), (IntPtr)(&pixel), 4, 4);
+            return pixel;
+        }
+        if (Pixel(300) != 0 || Pixel(250) == 0)
+            throw new Exception("Diff strokes must leave vertex handles visible");
+        var way = Doc.Items.Values.Single(f => f.Nodes.Length == 3);
+        var selection = Selection;
+        Select(way.Key);
+        image.Render(layer);
+        if (Pixel(250) != 0)
+            throw new Exception("Diff covered the normal way selection");
+        SelectMany(selection);
+        Program.Log("Diff pixel check passed for vertex, edge and selected way.");
+    }
+
     /// <summary>Simulates pointer and keyboard actions to check drawing, tag editing and navigation.</summary>
     async Task Exercise()
     {
@@ -775,6 +910,7 @@ partial class Editor
         Test(Doc.Items.Values.Any(f => f.Nodes.Length == 2), "Undo insertion");
         Run(Keybinds.Redo.Id);
         Test(Doc.Items.Values.Any(f => f.Nodes.Length == 3), "Redo insertion");
+        CheckDiffHandles();
         Click(new(300, 350), right: true);
         Test(featureMenu?.IsOpen == true, "Right-click opens vertex menu");
         var splitItem = featureMenu!

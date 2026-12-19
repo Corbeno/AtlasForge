@@ -58,6 +58,18 @@ public partial class Editor : Window
 
     /// <summary>Inspector panel shown when a node or way is selected in editing mode.</summary>
     readonly Border sidebar;
+    readonly Grid pane = new() { RowDefinitions = new("Auto,*,Auto") };
+
+    /// <summary>Show a plugin control in the resizable right sidebar. Set null to restore the selection inspector.</summary>
+    public Control? SidePanel
+    {
+        get => sidebar.Child == pane ? null : sidebar.Child;
+        set
+        {
+            sidebar.Child = value ?? pane;
+            UpdateInspectorVisibility();
+        }
+    }
 
     /// <summary>Drag handle between the map controls and the inspector.</summary>
     readonly GridSplitter splitter;
@@ -177,14 +189,15 @@ public partial class Editor : Window
         }
     }
 
-    /// <summary>Record the saved revision and file name. Later edits remain unsaved.</summary>
-    /// <param name="revision">The value of Doc.State when the saved snapshot was taken.</param>
+    /// <summary>Record the saved changes and file name. Later edits remain unsaved.</summary>
+    /// <param name="changes">A copy of Doc.UnsavedChanges when the saved snapshot was taken.</param>
     /// <param name="name">File name to show in the window title.</param>
-    public void MarkSaved(long revision, string name)
+    public void MarkSaved(Edit[] changes, string name)
     {
-        Doc.Saved = revision;
+        Doc.MarkSaved(changes);
         documentName = name;
         Counts();
+        plugins.Notify(EditorEvent.DocumentSaved, this);
     }
 
     /// <summary>True when the editor treats the map as local data. Check Downloads.Live separately for network state.</summary>
@@ -341,7 +354,6 @@ public partial class Editor : Window
             ToolTip.SetTip(shaderBanner, error);
         };
 #endif
-        var pane = new Grid { RowDefinitions = new("Auto,*,Auto") };
         var title = Columns(
             "*,Auto",
             T("OpenStreetMap feature", 16, Palette.Text, true),
@@ -604,10 +616,11 @@ public partial class Editor : Window
     void UpdateInspectorVisibility()
     {
         bool visible =
-            plugins.Has(UiSlot.Inspector)
-            && !Cam.Overview
-            && Selected is { Type: Kind.Node or Kind.Way } key
-            && Doc.Find(key) != null;
+            SidePanel != null
+            || plugins.Has(UiSlot.Inspector)
+                && !Cam.Overview
+                && Selected is { Type: Kind.Node or Kind.Way } key
+                && Doc.Find(key) != null;
         if (visible == sidebar.IsVisible)
             return;
         var column = body.ColumnDefinitions[2];

@@ -19,7 +19,7 @@ AtlasForge remembers the center and zoom of the last place you viewed, including
 
 ## Plugins
 
-Open **Settings → Plugins** to toggle bundled or imported features. Restart AtlasForge to apply the changes. The base window, map surface, document and plugin settings remain available with all ten bundled plugins off. Geometry editing provides selection for the tag inspector and presets. Leave OSM files enabled to save edits.
+Open **Settings → Plugins** to toggle bundled or imported features. Restart AtlasForge to apply the changes. The base window, map surface, document and plugin settings remain available with all eleven bundled plugins off. Geometry editing provides selection for the tag inspector and presets. Leave OSM files enabled to save edits.
 
 Choose **Choose DLL** to import a local plugin, or paste an HTTPS Git repository URL and click **Import Git repo**. Git must be on your PATH for repository imports. The default branch must have one compiled plugin DLL at its root. AtlasForge reads that file without checking out or building the project. There is no catalog or automatic update check.
 
@@ -145,6 +145,16 @@ Right-click a highlighted feature to act on the whole selection. The menu shows 
 These defaults follow [iD’s geometry shortcuts](https://github.com/openstreetmap/iD/blob/develop/data/shortcuts.json). To square a building, select its outline and press **Q**. Squaring fits perpendicular axes to the whole way. It leaves individual nodes, already squared outlines and shapes that would fold or overlap unchanged. Check shared walls after reshaping. Undo restores the entire operation.
 
 Splitting an area divides its boundary into open ways and moves the tags to a multipolygon relation. Combining separate or nested areas also creates a multipolygon, with nested rings treated as holes. The map displays the member ways. Inspect the relation in another editor before uploading. Conflicting tags, crossing boundaries and unsupported relation changes can prevent operations.
+
+## Review unsaved changes
+
+Click **Changes** in the bottom bar to open the resizable right panel. The list shows each unsaved feature with a tag preview. Hover over a row for details. Moved nodes are marked **Moved**. Click a row to select the node or way. In editing mode, the camera stays put when the feature’s center is within the middle third of the visible map on both axes. Otherwise the map recenters on the feature. Deleted objects have no current selection, so clicking one centers its last saved location. Close the panel to return to the tag inspector.
+
+Click the **Revert** arrow on the right of a row to undo its unsaved changes since opening or saving. This removes an addition, restores a deletion or resets a modified feature. Revert a way to include its grouped node edits, or expand it to revert one node. A shared node affects all ways that use it. Reverting a way keeps new nodes still needed by other features. If removing a vertex would leave an invalid way, revert the way as a group. **Ctrl+Z** undoes a revert in one step.
+
+Turn on **Show all changes on map** to compare edits while you pan and zoom. Mint marks additions and gold marks changes. Dashed orange marks show deleted features and previous geometry. Edited vertices highlight their ways. When every vertex shifts by the same amount, one dashed line connects the old and new centers of the way. When you reshape a way, each moved vertex gets its own line. Standalone points keep their circles and individual movement lines. The overlay is visible while the panel is open.
+
+Use the arrow beside a way to expand its node edits. Clicking the way or an individual node selects it. Standalone points appear in the main list. Shared vertices appear under each affected way, and the total counts each edited object once. A way shown only to group node edits adds nothing to that count. Finish a drawing to include it. Undo and redo update the count. **Save** resets the comparison and **Export** leaves it intact.
 
 ## Data and limits
 

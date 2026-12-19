@@ -67,6 +67,9 @@ public enum EditorEvent
     /// <summary>An edit, undo, redo or download updated the current document. Read Editor.Doc for the result.</summary>
     DocumentChanged,
 
+    /// <summary>A full save updated the baseline for unsaved changes.</summary>
+    DocumentSaved,
+
     /// <summary>The editor refreshed its selection. Editor.Selected is null when nothing is selected.</summary>
     SelectionChanged,
 

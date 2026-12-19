@@ -54,6 +54,7 @@ public class PluginTests : IDisposable
 
     [Theory]
     [InlineData("files", UiSlot.HeaderLeft, "Open")]
+    [InlineData("changes", UiSlot.Status, null)]
     [InlineData("live", UiSlot.HeaderRight, "Live")]
     [InlineData("navigation", UiSlot.Map, "World")]
     [InlineData("editing", UiSlot.Tools, "Point")]

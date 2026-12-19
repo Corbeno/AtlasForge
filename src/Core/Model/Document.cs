@@ -2,7 +2,12 @@ using Avalonia;
 
 namespace AtlasForge.Core;
 
-public record Edit(Feature? Before, Feature? After);
+public record Edit(Feature? Before, Feature? After)
+{
+    // Unsaved changes expose deletions as missing features. Keep the export records for history.
+    internal Feature? DeletedBefore { get; init; }
+    internal Feature? DeletedAfter { get; init; }
+}
 
 public record Step(Edit[] Edits, long From, long To);
 
@@ -17,9 +22,55 @@ public class Document
     long next = -1;
     long revision;
     public long State;
-    public long Saved;
+    readonly Dictionary<Key, Edit> unsaved = new();
     public int Changes;
-    public bool Dirty => Saved != State;
+    public bool Dirty => unsaved.Count != 0;
+
+    /// <summary>Net map edits since loading or saving. A missing side means creation or deletion.</summary>
+    public IReadOnlyCollection<Edit> UnsavedChanges => unsaved.Values;
+
+    /// <summary>Use the edits captured alongside a successful full snapshot as the new baseline.</summary>
+    public void MarkSaved(Edit[] snapshotChanges)
+    {
+        // Only these keys changed baseline. Edits made while writing the file still count.
+        foreach (var edit in snapshotChanges)
+        {
+            var key = (edit.After ?? edit.Before!).Key;
+            Track(key, edit.After ?? edit.DeletedAfter, Stored(key));
+        }
+    }
+
+    Feature? Stored(Key key) => Find(key) ?? Removed.GetValueOrDefault(key);
+
+    static Feature? Live(Feature? feature) => feature?.Action == "delete" ? null : feature;
+
+    void Track(Key key, Feature? before, Feature? after)
+    {
+        var original = Live(before);
+        var current = Live(after);
+        if (SameContent(original, current))
+            unsaved.Remove(key);
+        else
+            unsaved[key] = new(original, current)
+            {
+                DeletedBefore = original == null ? before : null,
+                DeletedAfter = current == null ? after : null,
+            };
+    }
+
+    // Action describes the export queue, which survives a workspace save.
+    static bool SameContent(Feature? a, Feature? b) =>
+        ReferenceEquals(a, b)
+        || (
+            a != null
+            && b != null
+            && a.Version == b.Version
+            && a.Position == b.Position
+            && a.Nodes.AsSpan().SequenceEqual(b.Nodes)
+            && a.Members.AsSpan().SequenceEqual(b.Members)
+            && a.Tags.Count == b.Tags.Count
+            && a.Tags.All(pair => b.Tags.GetValueOrDefault(pair.Key) == pair.Value)
+        );
 
     public long Allocate() => next--;
 
@@ -126,12 +177,106 @@ public class Document
             )
         )
             throw new InvalidOperationException("This object is still referenced.");
+        Record(edits);
+    }
+
+    void Record(List<Edit> edits)
+    {
         if (edits.Count == 0)
             return;
         var step = new Step(edits.ToArray(), State, ++revision);
         Apply(step, true);
         Undo.Push(step);
         Redo.Clear();
+    }
+
+    /// <summary>Restore unsaved objects to their saved state together in one undoable step.</summary>
+    public void Revert(IEnumerable<Key> keys)
+    {
+        var restore = new Dictionary<Key, Feature?>();
+        var pending = new Queue<Key>(keys);
+        while (pending.TryDequeue(out var key))
+        {
+            if (restore.ContainsKey(key) || !unsaved.TryGetValue(key, out var edit))
+                continue;
+            restore.Add(key, edit.Before ?? edit.DeletedBefore);
+            // Restoring a deleted way or relation may require restoring its deleted members.
+            if (edit.Before is not { } original)
+                continue;
+            foreach (var id in original.Nodes)
+                if (Find(Key.N(id)) == null)
+                    pending.Enqueue(Key.N(id));
+            foreach (var member in original.Members ?? [])
+                if (Find(member.Ref) == null)
+                    pending.Enqueue(member.Ref);
+        }
+
+        // Reinsert individually restored vertices when only deletions changed the node order.
+        var restoredNodes = restore
+            .Where(pair => pair.Key.Type == Kind.Node && pair.Value != null && Find(pair.Key) == null)
+            .Select(pair => pair.Key.Id)
+            .ToHashSet();
+        if (restoredNodes.Count > 0)
+        {
+            foreach (var (key, edit) in unsaved)
+            {
+                if (
+                    key.Type != Kind.Way
+                    || restore.ContainsKey(key)
+                    || edit.Before is not { } saved
+                    || edit.After is not { } way
+                    || !saved.Nodes.Any(restoredNodes.Contains)
+                )
+                    continue;
+                bool Deleted(long id) => unsaved.TryGetValue(Key.N(id), out var node) && node.After == null;
+                if (!saved.Nodes.Where(id => !Deleted(id)).SequenceEqual(way.Nodes))
+                    continue;
+                var updated = way with
+                {
+                    Nodes = saved.Nodes.Where(id => restoredNodes.Contains(id) || !Deleted(id)).ToArray(),
+                };
+                restore[key] = SameContent(saved, updated) ? saved : updated;
+            }
+        }
+
+        // Plan all reference changes before touching the document.
+        var removed = restore.Where(pair => Live(pair.Value) == null).Select(pair => pair.Key).ToHashSet();
+        foreach (var parent in removed.SelectMany(Users).Distinct())
+        {
+            if (restore.ContainsKey(parent))
+                continue;
+            if (parent.Type != Kind.Way || Find(parent) is not { } way)
+                throw new InvalidOperationException(
+                    $"Revert {parent} first. It still references this object."
+                );
+            var ids = way.Nodes.Where(id => !removed.Contains(Key.N(id))).ToList();
+            if (way.Closed && ids.Count > 0 && ids[0] != ids[^1])
+                ids.Add(ids[0]);
+            if (
+                ids.Distinct().Count() < (way.Closed || (ids.Count > 0 && ids[0] == ids[^1]) ? 3 : 2)
+                || ids.Zip(ids.Skip(1)).Any(p => p.First == p.Second)
+            )
+                throw new InvalidOperationException(
+                    $"Revert {parent} as a group. Removing this vertex would leave an invalid way."
+                );
+            var updated = way with { Nodes = ids.ToArray() };
+            // Removing an inserted vertex may also undo the way's only edit.
+            var saved = unsaved.GetValueOrDefault(parent)?.Before;
+            restore[parent] = SameContent(saved, updated) ? saved : updated;
+        }
+        foreach (var feature in restore.Values)
+            if (
+                Live(feature) is { } item
+                && (
+                    item.Nodes.Any(id => removed.Contains(Key.N(id)))
+                    || item.Members?.Any(m => removed.Contains(m.Ref)) == true
+                )
+            )
+                throw new InvalidOperationException(
+                    $"The saved version of {item.Key} still uses this object."
+                );
+
+        Record(restore.Select(pair => new Edit(Stored(pair.Key), pair.Value)).ToList());
     }
 
     public void History(bool forward)
@@ -149,6 +294,10 @@ public class Document
         {
             var k = (e.Before ?? e.After)!.Key;
             var f = forward ? e.After : e.Before;
+            var baseline = unsaved.TryGetValue(k, out var prior)
+                ? prior.Before ?? prior.DeletedBefore
+                : Stored(k);
+            Track(k, baseline, f);
             if (Items.Remove(k, out var old))
             {
                 Link(old, false);

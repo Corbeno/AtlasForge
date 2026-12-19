@@ -152,12 +152,12 @@ internal sealed class FilesPlugin : IAtlasPlugin
             );
             if (file?.TryGetLocalPath() is not string path)
                 return;
-            var state = editor.Doc.State;
+            var changes = diff ? [] : editor.Doc.UnsavedChanges.ToArray();
             var snapshot = editor.Doc.Snapshot(diff);
             await Task.Run(() => Osm.Save(path, snapshot, diff));
             if (!diff)
             {
-                editor.MarkSaved(state, Path.GetFileName(path));
+                editor.MarkSaved(changes, Path.GetFileName(path));
             }
         }
         catch (Exception e)

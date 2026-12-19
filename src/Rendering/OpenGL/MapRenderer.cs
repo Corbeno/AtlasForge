@@ -15,7 +15,19 @@ public sealed partial class MapRenderer : OpenGlControlBase
     public long Revision { get; private set; }
     public Action<string>? Error;
     public Action? Updated;
-    public bool Nodes = true;
+    bool nodes = true;
+    public event Action? NodesChanged;
+    public bool Nodes
+    {
+        get => nodes;
+        set
+        {
+            if (nodes == value)
+                return;
+            nodes = value;
+            NodesChanged?.Invoke();
+        }
+    }
     public string? Device;
     public int Visible;
     public int Draws;

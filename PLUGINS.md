@@ -133,6 +133,7 @@ Use `editor.CommandButton(title, icon, shortcut)` to make a button that runs the
 | `Opened` | Use the initial camera position. Map data may still be loading. |
 | `ViewChanged` | Reposition an overlay after a pan, zoom or resize. Keep this fast. |
 | `DocumentReplaced` | Drop references to the old document. The selection may still be changing. |
+| `DocumentSaved` | Refresh after a successful full save changes the comparison baseline. |
 | `DocumentChanged` | Read updated data after edits, undo, redo or downloads. |
 | `SelectionChanged` | Read `Selected`, which can be null. |
 | `ToolChanged` | Read `Mode` after the editor sets a tool. |
@@ -158,6 +159,7 @@ Use the [Editor](src/Desktop/UI/Editor.cs) passed to your callback. It is an Ava
 | `DragAt` | Preview position of that node in map coordinates. Only use it while `Drag` has a value. |
 | `Camera` | Map center, size and zoom. Call `View()` after moving it. Use `View(false)` for a temporary view. |
 | `Map` | Map renderer. A custom `BuildMesh` function runs on multiple worker threads. Keep UI work out of it. |
+| `SidePanel` | Set a control to replace the inspector in the resizable right sidebar. Apply pending edits before opening. Set null to restore the inspector. |
 | `Surface` | Overlay that receives pointer events. Use `args.GetPosition(editor.Surface)` for a pointer event. |
 | `OverviewTiles` | Overview tile manager. `Ready` counts loaded tiles and `Total` counts visible tiles. |
 | `Downloads` | OSM data loader. Read `Downloads.Live` and `Downloads.Error` when `Downloads.LiveChanged` fires. Unsubscribe in `Closed`. |
@@ -176,6 +178,8 @@ Use the [Editor](src/Desktop/UI/Editor.cs) passed to your callback. It is an Ava
 
 Use `editor.Commit(items, focus, delete)` to make one undoable edit. Pass the new or changed features in `items`. Set `focus` to the key to select afterward, or null to clear selection. The optional `delete` argument removes one unreferenced feature.
 
+Use `editor.Doc.Revert(keys)` to restore the saved versions of specific unsaved objects in one undoable step. Include edited vertices explicitly to restore their positions and tags. The document restores missing dependencies deleted since the last save and adjusts parent ways when removing inserted vertices. An unsafe removal throws `InvalidOperationException` before anything changes. Call `editor.RefreshDocument()` and refresh the selection with surviving keys afterward.
+
 For multiple removals, call `editor.Doc.CommitBatch(updates, deletions)` with each affected feature once. Include the updated parents of any deleted node or way. AtlasForge rejects dangling references before modifying the document. Follow the batch with `editor.RefreshDocument()` and `editor.SelectMany(keys)` to refresh the map and selection.
 
 `editor.Replace(doc, name, download)` replaces the entire document without asking to save. Check `Unsaved` first. Use a short display name and set `download` to false for local files.
@@ -188,7 +192,7 @@ A form with unfinished edits can implement `IEditBuffer`. Return true from `HasP
 
 - Use `RefreshDocument()` after changing `Doc` directly when you need to keep the current input and caret. Use `RefreshInspector()` to rebuild the selection panel and discard its current controls.
 - Use `MergeAsync(items, token)` for incoming map data. The editor merges small batches and refreshes the map. Call it on the UI thread.
-- Use `RunBusy(operation)` for a file task that must finish before the window can close. If another task is busy, the new task is skipped. Call `MarkSaved(revision, name)` after writing a full snapshot. Pass the revision captured before writing.
+- Use `RunBusy(operation)` for a file task that must finish before the window can close. If another task is busy, the new task is skipped. Capture `var changes = editor.Doc.UnsavedChanges.ToArray()` alongside the full snapshot before writing it. Call `editor.MarkSaved(changes, name)` only after a successful full save. `UnsavedChanges` contains one `Edit` per changed object, with null `Before` for additions and null `After` for deletions. `Doc.Changes` counts pending export actions separately.
 - Use `await editor.MayDiscard()` before replacing a document. For a custom confirmation, `await editor.Ask(title, message, ok, cancel)` returns true only when the user confirms. Use `await editor.Alert(title, message)` for an error with a single OK button.
 
 ## Draw on the GPU
@@ -259,6 +263,7 @@ The editor supplies the window, map surface, document, selection, settings shell
 | Plugin | Responsibilities |
 | --- | --- |
 | [Files](src/Desktop/Plugins/Bundled/Files/FilesPlugin.cs) | File pickers, startup file, OSM read, save and export |
+| [Changes](src/Desktop/Plugins/Bundled/Changes/ChangesPlugin.cs) | `changes.review` status button, right panel and `changes.overlay` map diff |
 | [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs) | Download switch, tile requests and editable data requests |
 | [Navigation](src/Desktop/Plugins/Bundled/Navigation/NavigationPlugin.cs) | Pan, zoom, world view and overview gestures |
 | [Editing](src/Desktop/Plugins/Bundled/Editing/EditingPlugin.cs) | Drawing, snapping, dragging, deletion, undo and redo |

@@ -30,6 +30,7 @@ internal static class BundledPlugins
         return
         [
             new("files", "OSM files", () => new FilesPlugin()),
+            new("changes", "Unsaved changes", () => new ChangesPlugin()),
             new("live", "Live map downloads", () => new LivePlugin()),
             new("navigation", "Map navigation", () => new NavigationPlugin()),
             new("editing", "Geometry editor", () => new EditingPlugin(preferences)),
