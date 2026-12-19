@@ -24,7 +24,7 @@ static class Program
     {
         if (args.Length < 3)
             throw new ArgumentException("Usage: --plugin ID COMMAND [arguments]");
-        var root = Path.GetDirectoryName(MapView.FilePath)!;
+        var root = PluginHost.DataRoot;
         var store = new PluginStore(root);
         var registry = new PluginRegistry();
         registry.Start(store.Entries, root, args.Contains("--safe-mode"), args[1]);
@@ -134,7 +134,9 @@ static partial class Checks
         watch.Restart();
         var meshes = doc
             .Index.Cells.AsParallel()
-            .Select(cell => Mesh.Build(cell, doc.Index.CellShapes(cell)))
+            .Select(cell =>
+                Mesh.Build(cell, doc.Index.CellShapes(cell), s => Cartography.Default(s, default))
+            )
             .ToArray();
         Program.Log(
             $"Built {meshes.Length} batches, {meshes.Sum(m => m.Lines.Length)} instances, {meshes.Sum(m => m.Fills.Length) / 3} triangles in {watch.ElapsedMilliseconds} ms"
@@ -145,11 +147,16 @@ static partial class Checks
     {
         var scratch = Directory.CreateTempSubdirectory("AtlasForge-imports-");
         Environment.SetEnvironmentVariable("ATLASFORGE_DATA", scratch.FullName);
-        var root = Path.GetDirectoryName(MapView.FilePath)!;
+        var root = PluginHost.DataRoot;
         var installer = new PluginStore(root, includeBundled: false);
         foreach (var name in BundledPlugins.Names)
         {
-            using var dll = File.OpenRead(BundledPlugins.PathFor(name));
+            var directory = Program.Args.Contains("--sdk-plugins")
+                ? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "public-plugins"))
+                : null;
+            using var dll = File.OpenRead(
+                directory == null ? BundledPlugins.PathFor(name) : Path.Combine(directory, name + ".dll")
+            );
             var entry = installer.Install(dll);
             installer.Entries.Add(entry);
             if (entry.Enabled || installer.Toggle(entry, true) != null)

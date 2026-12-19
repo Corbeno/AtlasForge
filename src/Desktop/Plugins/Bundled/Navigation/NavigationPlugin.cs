@@ -11,6 +11,46 @@ namespace AtlasForge;
 /// <summary>Registers map movement commands, pointer navigation and overview controls.</summary>
 public sealed class NavigationPlugin : IAtlasPlugin
 {
+    /// <summary>File that stores the startup location. Null disables reading and saving it.</summary>
+    internal string? viewPath = PluginHost.Args.Contains("--smoke") ? null : MapView.FilePath;
+
+    /// <summary>Latest camera position waiting to be saved. Null when no write is pending.</summary>
+    MapView? pendingView;
+
+    /// <summary>Earliest Environment.TickCount64 value at which the timer should save the pending view.</summary>
+    long saveAfter;
+
+    /// <summary>Restores the last saved view or shows the world on first launch.</summary>
+    /// <param name="forceWorld">Skip the saved location and open at world scale.</param>
+    internal void StartMap(bool forceWorld, bool refresh = true)
+    {
+        if (!forceWorld && viewPath != null && MapView.Read(viewPath) is { } saved)
+        {
+            editor.Camera.Center = saved.Center();
+            editor.Camera.Zoom = saved.Zoom;
+        }
+        else
+        {
+            editor.Camera.Center = Mercator.Project(0, 0);
+            editor.Camera.Zoom = 0;
+        }
+        if (refresh)
+            editor.View(false);
+    }
+
+    /// <summary>Writes the pending startup location, if any.</summary>
+    internal void SaveView()
+    {
+        if (pendingView == null || viewPath == null)
+            return;
+        if (!pendingView.Save(viewPath))
+            PluginHost.Log("Could not save the startup location");
+        pendingView = null;
+    }
+
+    readonly TextBlock zoom = T("", UiMetrics.SmallFont, Palette.Text, true);
+    readonly TextBlock coords = T("", UiMetrics.SmallFont, Palette.Muted);
+    Scale scale = null!;
     readonly NavigationKeys bindings = new();
     const KeyModifiers JumpToEdit = KeyModifiers.Shift;
 
@@ -21,7 +61,49 @@ public sealed class NavigationPlugin : IAtlasPlugin
     /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
-        p.On(EditorEvent.Starting, e => editor = e);
+        p.On(EditorEvent.Starting, e =>
+        {
+            editor = e;
+            scale = new(e);
+        });
+        p.Overlay("navigation.scale", 500, (e, dc) => scale.Draw(dc, e.Camera));
+        p.Add("navigation.coordinates", UiSlot.Status, _ => coords, 40);
+        p.Add("navigation.zoom", UiSlot.Status, _ => zoom, 50);
+        p.Input(
+            (e, args) =>
+            {
+                if (args is PointerEventArgs pointer && pointer.RoutedEvent == InputElement.PointerMovedEvent)
+                    coords.Text = Mercator.Format(Mercator.Clamp(e.Camera.World(e.Mouse)));
+            },
+            1000
+        );
+        p.On(EditorEvent.Opening, e =>
+        {
+            if (e.IsLocal)
+                e.Camera.Zoom = MapDefaults.DetailZoom;
+            else
+                StartMap(PluginHost.Args.Contains("--world"), false);
+        });
+        p.On(EditorEvent.ViewChanged, e =>
+        {
+            zoom.Text = $"Z {e.Camera.Zoom:F1}";
+            coords.Text = Mercator.Format(e.Camera.Center);
+        });
+        p.On(EditorEvent.RememberView, e =>
+        {
+            if (viewPath != null && !e.IsLocal && e.Camera.Zoom > e.Camera.WorldZoom)
+            {
+                pendingView = MapView.From(e.Camera);
+                saveAfter = Environment.TickCount64 + UiMetrics.ViewSaveDelayMs;
+            }
+        });
+        p.On(EditorEvent.Tick, _ =>
+        {
+            if (pendingView != null && Environment.TickCount64 >= saveAfter)
+                SaveView();
+        });
+        p.On(EditorEvent.Restarting, _ => SaveView());
+        p.On(EditorEvent.Closed, _ => SaveView());
         p.Command(bindings.World, _ => WorldMap());
         p.Command(bindings.ZoomIn, _ => Zoom(1));
         p.Command(bindings.ZoomOut, _ => Zoom(-1));

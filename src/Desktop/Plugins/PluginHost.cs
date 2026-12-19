@@ -3,6 +3,14 @@ namespace AtlasForge;
 /// <summary>Host startup options and diagnostics available to plugins.</summary>
 public static class PluginHost
 {
+    /// <summary>Root of the current AtlasForge profile. Use PluginBuilder.DataDirectory for plugin-specific files.</summary>
+    public static string DataRoot =>
+        Path.Combine(
+            Environment.GetEnvironmentVariable("ATLASFORGE_DATA")
+                ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AtlasForge"
+        );
+
     /// <summary>Version used to check RequiresApi declarations.</summary>
     public static Version ApiVersion { get; } =
         Version.Parse(typeof(PluginHost).Assembly.GetName().Version!.ToString(3));

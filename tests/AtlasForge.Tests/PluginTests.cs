@@ -191,7 +191,7 @@ public class PluginTests : IDisposable
     [InlineData("editing", UiSlot.Tools, "Point")]
     [InlineData("tags", UiSlot.Inspector, "Discard")]
     [InlineData("presets", UiSlot.Settings, "Preset")]
-    [InlineData("shortcuts", UiSlot.Settings, null)]
+    [InlineData("shortcuts", UiSlot.Settings, "CloseSettings")]
     [InlineData("imagery", UiSlot.ViewMenu, null)]
     [InlineData("display", UiSlot.ViewMenu, null)]
     public void BundledPluginsRegisterIndependently(string id, UiSlot slot, string? command)

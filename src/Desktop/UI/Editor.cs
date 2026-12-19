@@ -10,22 +10,6 @@ using Palette = AtlasForge.Theme;
 
 namespace AtlasForge;
 
-/// <summary>Built-in map tools. Use Editor.SetMode to switch tools.</summary>
-public enum Tool
-{
-    /// <summary>Select features or drag an existing node.</summary>
-    Select,
-
-    /// <summary>Place one node at the next click.</summary>
-    Point,
-
-    /// <summary>Draw a path by clicking successive nodes.</summary>
-    Way,
-
-    /// <summary>Draw a closed shape with at least three distinct nodes.</summary>
-    Area,
-}
-
 /// <summary>One AtlasForge window, including its map, document, tools and settings.</summary>
 /// <remarks>
 /// Use the editor passed to your plugin callback on the UI thread.
@@ -38,17 +22,14 @@ public partial class Editor : Window
     /// <summary>Draws the map. Set BuildMesh during Starting to change how features are drawn.</summary>
     public readonly MapRenderer Map = new();
 
+    /// <summary>Capture active style rules once before scheduling mesh work. Invoke the returned function per shape.</summary>
+    public Func<Shape, FeatureStyle> StyleResolver() => plugins.StyleResolver();
+
     /// <summary>Current map data and undo history. Use Commit for edits and Replace to load another document.</summary>
     public Document Doc { get; private set; } = new();
 
     /// <summary>Draws labels, selection and draft geometry above the map. Receives map pointer events.</summary>
     readonly Overlay overlay;
-
-    /// <summary>Fetches editable OSM features for the visible area and merges them into the document on demand.</summary>
-    internal Downloader? loader;
-
-    /// <summary>Loads the map images used when zoomed out beyond the editing range.</summary>
-    internal readonly Overview Tiles;
 
     /// <summary>Holds plugin tools above the map while editing.</summary>
     internal readonly Border toolbar;
@@ -56,19 +37,24 @@ public partial class Editor : Window
     /// <summary>Positions map controls and the inspector without shifting the map itself.</summary>
     readonly Grid body;
 
-    /// <summary>Inspector panel shown when a node or way is selected in editing mode.</summary>
+    /// <summary>Resizable host for the active panel or inspector.</summary>
     internal readonly Border sidebar;
     readonly Grid pane = new() { RowDefinitions = new("Auto,*,Auto") };
 
-    /// <summary>Show a plugin control in the resizable right sidebar. Set null to restore the selection inspector.</summary>
-    public Control? SidePanel
+    readonly List<(Func<Editor, bool> Visible, Control Content)> panels = [];
+    readonly TextBlock inspectorTitle = T("", 16, Palette.Text, true);
+    bool hasActions;
+
+    /// <summary>The visible full sidebar panel, or null when hidden or showing the selection inspector.</summary>
+    public Control? SidePanel => sidebar.Child == pane ? null : sidebar.Child;
+
+    /// <summary>Recheck panel visibility after your plugin opens or closes a sidebar panel.</summary>
+    public void RefreshPanels()
     {
-        get => sidebar.Child == pane ? null : sidebar.Child;
-        set
-        {
-            sidebar.Child = value ?? pane;
-            UpdateInspectorVisibility();
-        }
+        var chosen = panels.FirstOrDefault(p => p.Visible(this)).Content;
+        if (SidePanel != chosen)
+            sidebar.Child = chosen ?? pane;
+        UpdateInspectorVisibility();
     }
 
     /// <summary>Drag handle between the map controls and the inspector.</summary>
@@ -83,15 +69,6 @@ public partial class Editor : Window
     /// <summary>Keeps the scroll position until the selected feature changes.</summary>
     readonly ScrollViewer inspectorScroll;
 
-    /// <summary>File that stores the startup location. Null disables reading and saving it.</summary>
-    internal string? viewPath = PluginHost.Args.Contains("--smoke") ? null : MapView.FilePath;
-
-    /// <summary>Latest camera position waiting to be saved. Null when no write is pending.</summary>
-    MapView? pendingView;
-
-    /// <summary>Earliest Environment.TickCount64 value at which the timer should save the pending view.</summary>
-    long saveAfter;
-
     /// <summary>True after the window opens. Earlier resize events must wait for the initial camera setup.</summary>
     bool started;
 
@@ -104,19 +81,6 @@ public partial class Editor : Window
     /// <summary>Holds controls that plugins build for the current selection.</summary>
     readonly StackPanel inspector = Col(14);
 
-    /// <summary>Number of shapes in the current map index.</summary>
-    readonly TextBlock stats = T("", UiMetrics.SmallFont, Muted);
-
-    /// <summary>Current zoom level shown in the status bar.</summary>
-    readonly TextBlock zoom = T("", UiMetrics.SmallFont, Text, true);
-
-    /// <summary>Shows the map center after a view change and the pointer location as it moves.</summary>
-    readonly TextBlock coords = T("", UiMetrics.SmallFont, Muted);
-
-    /// <summary>Shows draw calls while editing and tile progress in overview mode.</summary>
-    readonly TextBlock gpu = T("GPU", UiMetrics.SmallFont, Muted);
-
-    /// <summary>Updates rendering statistics and saves the camera after movement stops.</summary>
     readonly DispatcherTimer timer = new()
     {
         Interval = TimeSpan.FromMilliseconds(UiMetrics.StatusIntervalMs),
@@ -158,14 +122,14 @@ public partial class Editor : Window
     /// <param name="pageId">ID passed to PluginBuilder.Settings. Use plugins for the plugin manager.</param>
     public void OpenSettings(string pageId) => ShowSettings(pageId);
 
-    /// <summary>Overview tile manager. Ready counts loaded tiles and Total counts visible tiles.</summary>
-    public Overview OverviewTiles => Tiles;
+    /// <summary>Current overview provider, if registered.</summary>
+    public ITileSource? TileSource => GetService<ITileSource>();
 
     /// <summary>Map overlay that receives pointer events. Use it as the reference for pointer coordinates.</summary>
     public Overlay Surface => overlay;
 
-    /// <summary>Live OSM data loader. Check Downloads.Live to see whether downloads are enabled.</summary>
-    public Downloader Downloads => loader ??= new(Cam, MergeAsync) { Live = false };
+    /// <summary>Active editable map provider, if registered.</summary>
+    public IDataSource? DataSource => GetService<IDataSource>();
 
     /// <summary>Map position and zoom. Set Center with Mercator.Project(latitude, longitude), then call View().</summary>
     public Camera Camera => Cam;
@@ -201,15 +165,12 @@ public partial class Editor : Window
         plugins.Notify(EditorEvent.DocumentSaved, this);
     }
 
-    /// <summary>True when the editor treats the map as local data. Check Downloads.Live separately for network state.</summary>
+    /// <summary>True when the editor treats the map as local data. Check DataSource.Online separately for network state.</summary>
     public bool IsLocal
     {
         get => local;
         set => local = value;
     }
-
-    /// <summary>Allow overview tiles below editing zoom when a plugin supplies them.</summary>
-    public bool OverviewEnabled { get; set; }
 
     /// <summary>The View menu button. Use it to show when a layer is active.</summary>
     public Button ViewButton => viewButton;
@@ -228,9 +189,17 @@ public partial class Editor : Window
     /// <param name="id">Case-sensitive shortcut ID.</param>
     public Shortcut? GetShortcut(string id) => Shortcuts.FirstOrDefault(s => s.Id == id);
 
+    /// <summary>Find plugin-owned artwork by ID. Returns null if unavailable.</summary>
+    public UiIcon? GetIcon(string id) => plugins.GetIcon(id);
+
     /// <summary>Check whether this shortcut is registered in this window.</summary>
     /// <param name="shortcut">Shortcut instance to look for in the current command bindings.</param>
     public bool HasShortcut(Shortcut shortcut) => plugins.HasShortcut(shortcut);
+
+    /// <summary>Dispatch commands in a custom shortcut context. Call in your key handler and assign the result to Handled.</summary>
+    public bool DispatchShortcut(ShortcutScope scope, KeyEventArgs key) =>
+        !(scope.ProtectTyping && new Chord(key.Key, key.KeyModifiers).IsTypingKey)
+        && plugins.Shortcut(this, key, scope);
 
     /// <summary>Ask plugins to apply unfinished edits. Stop the current action if any plugin returns false.</summary>
     public bool ApplyPendingEdits() => plugins.CheckEdits(true);
@@ -400,31 +369,14 @@ public partial class Editor : Window
         FontSize = UiMetrics.BodyFont;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        Tiles = new(Cam, Redraw, PluginHost.Log);
+        overlay = new Overlay { Focusable = true, ClipToBounds = true };
 
-        overlay = new Overlay(
-            Map,
-            Tiles,
-            () => new(Doc, Selection, Hover, Drag, DragAt, Mouse, Draft, Mode == Tool.Area),
-            Mint,
-            Palette.Text,
-            Deep
-        )
-        {
-            Focusable = true,
-            ClipToBounds = true,
-        };
-        overlay.Names = Map.Nodes = false;
         local = true;
-        void Redraw() => overlay?.InvalidateVisual();
+
         Map.Log = PluginHost.Log;
-        Map.Error = error => ToolTip.SetTip(gpu, error);
-        Map.Updated = () =>
-        {
-            overlay.InvalidateVisual();
-            ToolTip.SetTip(gpu, Map.Device);
-        };
-        var dataRoot = Path.GetDirectoryName(MapView.FilePath)!;
+        Map.Error = PluginHost.Log;
+        Map.Updated = overlay.InvalidateVisual;
+        var dataRoot = PluginHost.DataRoot;
         Preferences = new(
             PluginHost.Args.Contains("--smoke") ? null : Path.Combine(dataRoot, "preferences.json")
         );
@@ -433,6 +385,13 @@ public partial class Editor : Window
         Doc.Changed += DocumentUpdated;
         Map.Pipeline = plugins.Graphics();
         CompleteLifecycle(plugins.InitializeAsync(this, () => Map.Pipeline = plugins.Graphics()));
+        var drawOverlays = plugins.DrawOverlays(this);
+        overlay.Draw = dc =>
+        {
+            if (Camera.Overview)
+                plugins.WithSource<ITileSource>(s => s.Draw(this, dc));
+            drawOverlays(dc);
+        };
         var logo = Row(8, Icon("brand", Mint, 27), T("AtlasForge", UiMetrics.TitleFont, Palette.Text, true));
         logo.Margin = new(0, 0, 15, 0);
         var left = Row(4, logo);
@@ -489,7 +448,7 @@ public partial class Editor : Window
 #endif
         var title = Columns(
             "*,Auto",
-            T("OpenStreetMap feature", 16, Palette.Text, true),
+            inspectorTitle,
             Btn(
                 "",
                 () =>
@@ -514,6 +473,7 @@ public partial class Editor : Window
         pane.Children.Add(inspectorScroll);
         var buttons = Row(4);
         plugins.Populate(UiSlot.InspectorActions, buttons, this);
+        hasActions = buttons.Children.Count > 0;
         buttons.HorizontalAlignment = HorizontalAlignment.Right;
         var actions = new Border
         {
@@ -548,8 +508,10 @@ public partial class Editor : Window
         mapArea.Children.Add(overlay);
         mapArea.Children.Add(body);
         body.ColumnDefinitions[0].MinWidth = 620;
-        UpdateInspectorVisibility();
-        var indicators = Row(12, stats, Rule(true), gpu, Rule(true), coords, zoom);
+        foreach (var (item, control) in plugins.Build(UiSlot.Sidebar, this))
+            panels.Add((plugins.Visibility(item), control));
+        RefreshPanels();
+        var indicators = Row(12);
         plugins.Populate(UiSlot.Status, indicators, this);
         indicators.HorizontalAlignment = HorizontalAlignment.Right;
         var bottom = new Border
@@ -577,7 +539,6 @@ public partial class Editor : Window
         {
             InvokeTool(tool => tool.CaptureLost(this));
             plugins.Notify(EditorEvent.PointerCaptureLost, this);
-            Drag = null;
             overlay.InvalidateVisual();
         };
         overlay.PointerWheelChanged += (_, e) => RouteInput(e);
@@ -604,31 +565,15 @@ public partial class Editor : Window
             plugins.EndLifetime(false);
             CompleteLifecycle(plugins.ShutdownAsync(this));
             timer.Stop();
-            SaveView();
-            loader?.Reset(false);
-            Tiles.Dispose();
         };
-        timer.Tick += (_, _) =>
-        {
-            if (pendingView != null && Environment.TickCount64 >= saveAfter)
-                SaveView();
-            gpu.Text =
-                Cam.Overview ? $"Map  ·  {Tiles.Ready}/{Tiles.Total}"
-                : Map.Device == null ? "GPU starting"
-                : $"GPU  ·  {Map.Draws} draws";
-        };
+        timer.Tick += (_, _) => plugins.Notify(EditorEvent.Tick, this);
         Opened += (_, _) =>
         {
             started = true;
             timer.Start();
-            SetMode(Tool.Select);
-            if (local)
-            {
-                Cam.Zoom = MapDefaults.DetailZoom;
-                View(false);
-            }
-            else
-                StartMap(PluginHost.Args.Contains("--world"));
+            ResetTool();
+            plugins.Notify(EditorEvent.Opening, this);
+            View(false);
             plugins.Notify(EditorEvent.Opened, this);
         };
         plugins.Notify(EditorEvent.Ready, this);
@@ -636,13 +581,13 @@ public partial class Editor : Window
 
     /// <summary>Creates a button that looks up the command on each click so plugin overrides work.</summary>
     /// <param name="title">Button text. Use an empty string for an icon alone.</param>
-    /// <param name="icon">Bundled icon name without the file extension.</param>
+    /// <param name="icon">Shared icon name or a handle from PluginBuilder.Icon.</param>
     /// <param name="shortcut">Supplies the command ID and the tooltip.</param>
     /// <param name="accent">Highlight the button as a primary action.</param>
     /// <param name="flat">Remove the normal button background.</param>
     public Button CommandButton(
         string title,
-        string icon,
+        UiIcon icon,
         Shortcut shortcut,
         bool accent = false,
         bool flat = false
@@ -672,38 +617,10 @@ public partial class Editor : Window
         plugins.Notify(EditorEvent.DocumentChanged, this);
     }
 
-    /// <summary>Refreshes the title and object counts after a document change.</summary>
+    /// <summary>Refreshes the title after a document change.</summary>
     void Counts()
     {
-        stats.Text = $"{Doc.Index.Shapes.Count:N0} objects";
         Title = $"{(Doc.Dirty ? "* " : "")}{documentName}  —  AtlasForge";
-    }
-
-    /// <summary>Restores the last saved view or shows the world on first launch.</summary>
-    /// <param name="forceWorld">Skip the saved location and open at world scale.</param>
-    internal void StartMap(bool forceWorld)
-    {
-        if (!forceWorld && viewPath != null && MapView.Read(viewPath) is { } saved)
-        {
-            Cam.Center = saved.Center();
-            Cam.Zoom = saved.Zoom;
-        }
-        else
-        {
-            Cam.Center = Mercator.Project(0, 0);
-            Cam.Zoom = 0;
-        }
-        View(false);
-    }
-
-    /// <summary>Writes the pending startup location, if any.</summary>
-    internal void SaveView()
-    {
-        if (pendingView == null || viewPath == null)
-            return;
-        if (!pendingView.Save(viewPath))
-            PluginHost.Log("Could not save the startup location");
-        pendingView = null;
     }
 
     /// <summary>Applies camera changes and refreshes the map. Call this after setting Center or Zoom.</summary>
@@ -721,47 +638,42 @@ public partial class Editor : Window
         if (Cam.Size.Width <= 0 || Cam.Size.Height <= 0)
             return;
         Cam.Constrain();
-        // Panning updates memory only. Flush once after motion settles, or when closing.
-        if (remember && viewPath != null && !local && Cam.Zoom > Cam.WorldZoom)
-        {
-            pendingView = MapView.From(Cam);
-            saveAfter = Environment.TickCount64 + UiMetrics.ViewSaveDelayMs;
-        }
-        bool browse = Cam.UseTiles(local || !OverviewEnabled);
+        if (remember)
+            plugins.Notify(EditorEvent.RememberView, this);
+        bool browse = false;
+        if (!local)
+            plugins.WithSource<ITileSource>(s => browse = s.UseOverview(Cam));
         if (browse != Cam.Overview)
         {
             if (browse && ActiveTool != null)
-                ResetTool(Tool.Select);
+                ResetTool(null, false);
             Cam.Overview = browse;
             Hover = null;
-            Drag = null;
 
             toolbar.IsVisible = !browse;
 
-            UpdateInspectorVisibility();
-            overlay.Cursor = new(
-                browse ? StandardCursorType.Hand
-                : Mode == Tool.Select ? StandardCursorType.Arrow
-                : StandardCursorType.Cross
-            );
+            RefreshPanels();
+            overlay.Cursor = new(browse ? StandardCursorType.Hand : StandardCursorType.Arrow);
+            if (!browse && ActiveTool == null)
+                ResetTool();
             plugins.Notify(EditorEvent.OverviewChanged, this);
         }
+        plugins.WithSource<IDataSource>(s => s.ViewChanged(this));
+        plugins.WithSource<ITileSource>(s => s.ViewChanged(this));
         plugins.Notify(EditorEvent.ViewChanged, this);
         Map.RequestNextFrameRendering();
         overlay.InvalidateVisual();
-        zoom.Text = $"Z {Cam.Zoom:F1}";
-        coords.Text = Mercator.Format(Cam.Center);
     }
 
-    /// <summary>Shows the inspector for an existing node or way and restores its previous width.</summary>
+    /// <summary>Shows the active panel or inspector and restores its previous width.</summary>
     void UpdateInspectorVisibility()
     {
         bool visible =
             SidePanel != null
-            || plugins.Has(UiSlot.Inspector)
-                && !Cam.Overview
-                && Selected is { Type: Kind.Node or Kind.Way } key
-                && Doc.Find(key) != null;
+            || !Cam.Overview
+                && (
+                    inspector.Children.Count > 0 || hasActions && Selected is { } key && Doc.Find(key) != null
+                );
         if (visible == sidebar.IsVisible)
             return;
         var column = body.ColumnDefinitions[2];

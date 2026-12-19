@@ -18,7 +18,9 @@ public sealed class ChangesPlugin : IAtlasPlugin
     readonly HashSet<Key> expanded = new();
     readonly AvaloniaList<Change> rows = new();
     readonly ListBox list = new() { Background = Theme.Base, BorderThickness = new(0) };
+    bool reviewing;
     readonly Grid panel = new() { RowDefinitions = new("Auto,*,Auto") };
+    IVertexDisplay? vertices;
     ChangeOverlay overlay = null!;
     ChangeGeometry? geometry;
     Editor editor = null!;
@@ -38,9 +40,12 @@ public sealed class ChangesPlugin : IAtlasPlugin
                 IsVisible = false,
                 ZIndex = -1,
             };
-            e.Map.NodesChanged += overlay.InvalidateVisual;
+            vertices = e.GetService<IVertexDisplay>();
+            if (vertices != null)
+                vertices.Changed += overlay.InvalidateVisual;
             BuildPanel();
         });
+        p.Panel("changes.panel", _ => reviewing, _ => panel);
         p.Add("changes.overlay", UiSlot.Map, _ => overlay);
         p.Add("changes.review", UiSlot.Status, e =>
         {
@@ -59,9 +64,13 @@ public sealed class ChangesPlugin : IAtlasPlugin
             expanded.Clear();
             Update(e);
         });
-        p.On(EditorEvent.Closed, e => e.Map.NodesChanged -= overlay.InvalidateVisual);
+        p.On(EditorEvent.Closed, _ =>
+        {
+            if (vertices != null)
+                vertices.Changed -= overlay.InvalidateVisual;
+        });
         p.On(EditorEvent.SelectionChanged, SyncSelection);
-        p.Input((e, _) => overlay.UpdatePointer(e.Hover, e.Drag, e.DragAt));
+        p.Input((e, _) => overlay.UpdatePointer(e.Hover, e.PendingOperation));
         p.On(EditorEvent.ViewChanged, _ =>
         {
             if (overlay.IsVisible)
@@ -71,10 +80,10 @@ public sealed class ChangesPlugin : IAtlasPlugin
 
     void TogglePanel()
     {
-        if (editor.SidePanel == panel)
-            editor.SidePanel = null;
-        else if (editor.ApplyPendingEdits())
-            editor.SidePanel = panel;
+        if (!reviewing && !editor.ApplyPendingEdits())
+            return;
+        reviewing = !reviewing;
+        editor.RefreshPanels();
     }
 
     void BuildPanel()
@@ -256,9 +265,12 @@ public sealed class ChangesPlugin : IAtlasPlugin
     {
         if (editor.IsBusy || !editor.ApplyPendingEdits())
             return;
-        if (editor.Draft.Count > 0)
+        if (editor.PendingOperation != null)
         {
-            await editor.Alert("Drawing in progress", "Finish or cancel the drawing before reverting edits.");
+            await editor.Alert(
+                "Operation in progress",
+                "Finish or cancel the operation before reverting edits."
+            );
             return;
         }
         try

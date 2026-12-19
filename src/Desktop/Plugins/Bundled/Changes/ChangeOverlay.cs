@@ -179,14 +179,13 @@ internal sealed record ChangePreview(
 internal sealed class ChangeOverlay(Editor editor) : Control
 {
     readonly Camera camera = editor.Camera;
-    (Shape? Hover, Feature? Drag, Point Position) pointer;
+    Shape? previousHover;
 
-    public void UpdatePointer(Shape? hover, Feature? drag, Point position)
+    public void UpdatePointer(Shape? hover, IPendingOperation? operation)
     {
-        if (!IsVisible || pointer == (hover, drag, position))
-            return;
-        pointer = (hover, drag, position);
-        InvalidateVisual();
+        if (IsVisible && (previousHover != hover || operation != null))
+            InvalidateVisual();
+        previousHover = hover;
     }
 
     internal static readonly IBrush Modified = new SolidColorBrush(Color.Parse("#FFC857"));
@@ -258,7 +257,7 @@ internal sealed class ChangeOverlay(Editor editor) : Control
                 bool vertices = RenderMetrics.IsVisibleAtZoom(
                     StrokeLayer.Vertex,
                     camera.Zoom,
-                    editor.Map.Nodes
+                    editor.GetService<IVertexDisplay>()?.Nodes == true
                 );
                 foreach (var node in editor.Doc.Index.Enclosed(view))
                     if (node.Key.Type == Kind.Node && (vertices || node.Tags.Count > 0))
@@ -270,10 +269,8 @@ internal sealed class ChangeOverlay(Editor editor) : Control
                         Protect(point, 6);
             if (editor.Hover is { Data.Key.Type: Kind.Node } hover)
                 Protect(hover.Data.Position, 5);
-            if (editor.Drag != null)
-                Protect(editor.DragAt, 6);
-            foreach (var node in editor.Draft)
-                Protect(node.Position, 6);
+            foreach (var point in editor.PendingOperation?.PreviewPoints ?? [])
+                Protect(point, 6);
         }
         return any
             ? new CombinedGeometry(

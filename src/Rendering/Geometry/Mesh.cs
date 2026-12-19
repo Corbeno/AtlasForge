@@ -95,29 +95,11 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
     /// <summary>Convert a 0xRRGGBB color to the opaque packed format used by Fill and Stroke.</summary>
     public static uint Rgb(uint hex) => 0xff000000u | ((hex & 255) << 16) | (hex & 0xff00) | (hex >> 16);
 
-    static uint Land(Feature f)
-    {
-        if (f.Get("building") is not ("" or "no") || f.Tags.ContainsKey("building:part"))
-            return MapColors.BuildingFill;
-        if (f.Get("natural") == "water" || f.Tags.ContainsKey("water") || f.Tags.ContainsKey("waterway"))
-            return MapColors.WaterFill;
-        if (
-            f.Get("natural") is "wood" or "grassland" or "scrub"
-            || f.Get("landuse") is "grass" or "forest" or "meadow" or "recreation_ground"
-            || f.Tags.ContainsKey("leisure")
-        )
-            return MapColors.GreenFill;
-        if (f.Get("amenity") == "parking")
-            return MapColors.ParkingFill;
-        if (f.Get("landuse") == "residential")
-            return MapColors.ResidentialFill;
-        return MapColors.AreaFill;
-    }
-
-    /// <summary>Build the default map geometry for one cell. Safe to call on worker threads from a custom BuildMesh callback.</summary>
+    /// <summary>Build styled map geometry for one cell. Safe to call on worker threads from a custom BuildMesh callback.</summary>
     /// <param name="cell">The origin for local vertex positions.</param>
     /// <param name="features">Shapes assigned to this cell, including any that extend beyond its edges.</param>
-    public static Mesh Build(Cell cell, Shape[] features)
+    /// <param name="styleFor">Thread-safe style resolver for each shape.</param>
+    public static Mesh Build(Cell cell, Shape[] features, Func<Shape, FeatureStyle> styleFor)
     {
         var origin = cell.Origin;
         var layers = Enumerable.Range(0, Layers).Select(_ => new List<Stroke>()).ToArray();
@@ -143,50 +125,23 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
         {
             var f = s.Data;
             var pts = s.Points;
-            var highway = f.Get("highway");
+            var paint = styleFor(s);
             bounds = bounds.Union(s.Box.Inflate(0.1));
-            if (f.Get("name") is { Length: > 0 } name)
-                labels.Add(
-                    new(
-                        f.Key,
-                        Label.Anchor(s),
-                        name,
-                        highway != "" ? 0
-                            : f.Area ? 1
-                            : 2
-                    )
-                );
+            if (paint.Label is { Length: > 0 } name)
+                labels.Add(new(f.Key, Label.Anchor(s), name, paint.Priority));
             if (pts.Length == 1)
             {
                 if (f.Tags.Count == 0)
-                    Line(
-                        StrokeLayer.Vertex,
-                        pts[0],
-                        pts[0],
-                        s.Shared ? RenderMetrics.SharedVertexWidth : RenderMetrics.VertexWidth,
-                        s.Shared ? MapColors.SharedVertex : MapColors.Vertex,
-                        -1
-                    );
+                    Line(StrokeLayer.Vertex, pts[0], pts[0], paint.Size, paint.Point, -1);
                 else
                 {
-                    Line(
-                        StrokeLayer.TaggedPoint,
-                        pts[0],
-                        pts[0],
-                        f.Tags.ContainsKey("amenity") || f.Tags.ContainsKey("shop")
-                            ? RenderMetrics.AmenityWidth
-                            : RenderMetrics.PointWidth,
-                        f.Get("natural") == "tree" ? MapColors.Tree
-                            : f.Tags.ContainsKey("amenity") ? MapColors.Amenity
-                            : MapColors.Point,
-                        -2
-                    );
+                    Line(StrokeLayer.TaggedPoint, pts[0], pts[0], paint.Size, paint.Point, -2);
                 }
                 continue;
             }
             if (f.Area)
-                Triangulate(pts, origin, Rgb(Land(f)), fills);
-            var style = PenStyle.For(f);
+                Triangulate(pts, origin, Rgb(paint.Fill), fills);
+            var style = paint.Stroke;
             float distance = 0;
             for (int i = 1; i < pts.Length; i++)
             {

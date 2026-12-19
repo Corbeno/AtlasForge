@@ -63,7 +63,7 @@ public class RenderingTests
         var way = new Feature(new(Kind.Way, 1), 1, default, [1, 2, 3], new() { ["highway"] = "path" });
         Point[] points = [new(100, 100), new(103, 104), new(103, 114)];
         var shape = new Shape(way, [.. points], Shape.Extent(points));
-        var mesh = Mesh.Build(shape.Bucket, [shape]);
+        var mesh = Mesh.Build(shape.Bucket, [shape], s => Cartography.Default(s, default));
         Assert.Equal(new float[] { 0, 5 }, mesh.Lines.Where(l => l.Dash > 0).Select(l => l.Distance));
         Assert.Equal(mesh.Lines.Length, mesh.Starts[^1]);
         Assert.Equal(Mesh.Layers + 1, mesh.Starts.Length);
@@ -80,7 +80,9 @@ public class RenderingTests
             new() { ["building"] = "yes" }
         );
         Point[] p = [new(0, 0), new(8, 0), new(8, 3), new(3, 3), new(3, 8), new(0, 8), new(0, 0)];
-        var mesh = Mesh.Build(default, [new Shape(area, [.. p], Shape.Extent(p))]);
+        var mesh = Mesh.Build(default, [new Shape(area, [.. p], Shape.Extent(p))], s =>
+            Cartography.Default(s, default)
+        );
         double sum = 0;
         foreach (var triangle in mesh.Fills.Chunk(3))
         {

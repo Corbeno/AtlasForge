@@ -10,7 +10,7 @@ internal sealed class TagsKeys
         nameof(TagEnter),
         "Tag fields",
         "Apply tags from a field",
-        ShortcutScope.Tags,
+        ShortcutScope.TextInput,
         [new(K.Enter)]
     );
 
@@ -19,7 +19,7 @@ internal sealed class TagsKeys
         nameof(Discard),
         "Tag fields",
         "Discard pending tag edits",
-        ShortcutScope.Tags,
+        ShortcutScope.TextInput,
         [new(K.Escape)]
     );
 }

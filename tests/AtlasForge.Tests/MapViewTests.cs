@@ -26,7 +26,7 @@ public class MapViewTests
         camera.Constrain();
         Assert.Equal(camera.WorldZoom, camera.Zoom);
         Assert.Equal(Mercator.Project(0, 0), camera.Center);
-        Assert.True(camera.UseTiles(false));
+        Assert.True(new LivePlugin().UseOverview(camera));
         var tiles = Raster.Visible(camera.View, 2).ToArray();
         Assert.Equal(16, tiles.Length);
         Assert.Equal(16, tiles.Distinct().Count());
@@ -38,7 +38,7 @@ public class MapViewTests
     [InlineData(19, false, false)]
     [InlineData(9, true, false)]
     public void TileSwitchHonorsLocalFilesAndEditingBoundary(double zoom, bool file, bool tiles) =>
-        Assert.Equal(tiles, new Camera { Zoom = zoom }.UseTiles(file));
+        Assert.Equal(tiles, !file && new LivePlugin().UseOverview(new Camera { Zoom = zoom }));
 
     [Theory]
     [InlineData(-33.87, 151.21, 12.75)]

@@ -33,7 +33,13 @@ public sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
             e.RefreshInspector();
             e.Surface.Focus();
         });
-        p.Add("tags", UiSlot.Inspector, _ => TagInspector(), 10);
+        p.Inspector(
+            "tags",
+            "OpenStreetMap feature",
+            e => e.Selected is { Type: Kind.Node or Kind.Way } key && e.Doc.Find(key) != null,
+            _ => TagInspector(),
+            10
+        );
     }
 
     /// <summary>Tag editor for the selected feature. Null when no form is open.</summary>

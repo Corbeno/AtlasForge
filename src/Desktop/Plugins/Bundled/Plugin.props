@@ -1,16 +1,28 @@
 <Project>
     <PropertyGroup>
+        <RestoreAdditionalProjectSources Condition="'$(AtlasForgeSdkFeed)' != ''"
+            >$(AtlasForgeSdkFeed)</RestoreAdditionalProjectSources>
+        <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <AssemblyName>AtlasForge.Bundled.$(MSBuildProjectName)</AssemblyName>
     </PropertyGroup>
     <ItemGroup>
-        <ProjectReference Include="../../../AtlasForge.PluginApi.csproj" />
+        <ProjectReference
+            Condition="'$(AtlasForgeSdkFeed)' == ''"
+            Include="../../../AtlasForge.PluginApi.csproj"
+        />
+        <PackageReference
+            Condition="'$(AtlasForgeSdkFeed)' != ''"
+            Include="AtlasForge.PluginApi"
+            Version="1.0.0"
+        />
         <Compile Include="../../../Imports.cs" Link="Imports.cs" />
         <EmbeddedResource
             Include="Shaders/*.*"
             LogicalName="AtlasForge.Shaders.%(Filename)%(Extension)"
             Watch="false"
         />
+        <EmbeddedResource Include="Icons/*.svg" LogicalName="AtlasForge.Icons.%(Filename)%(Extension)" />
         <InternalsVisibleTo Include="AtlasForge.Tests" />
         <InternalsVisibleTo Include="AtlasForge" />
     </ItemGroup>

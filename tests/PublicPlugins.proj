@@ -1,0 +1,24 @@
+<Project DefaultTargets="Build">
+    <!-- Build the same sources against the packed SDK with isolated outputs. -->
+    <PropertyGroup>
+        <Root>$(MSBuildThisFileDirectory)..</Root>
+        <Feed>$(Root)/bin/sdk</Feed>
+        <PluginOutput>$(Root)/bin/public-plugins</PluginOutput>
+        <NuGetPackageRoot Condition="'$(NuGetPackageRoot)' == ''">$(NUGET_PACKAGES)</NuGetPackageRoot>
+        <NuGetPackageRoot Condition="'$(NuGetPackageRoot)' == '' and '$(UserProfile)' != ''">$(UserProfile)/.nuget/packages</NuGetPackageRoot>
+        <NuGetPackageRoot Condition="'$(NuGetPackageRoot)' == ''">$(HOME)/.nuget/packages</NuGetPackageRoot>
+        <PackageCache>$(PluginOutput)/packages/$([System.Guid]::NewGuid())</PackageCache>
+    </PropertyGroup>
+    <ItemGroup>
+        <Plugin Include="$(Root)/src/Desktop/Plugins/Bundled/*/*.csproj" />
+    </ItemGroup>
+    <Target Name="Build">
+        <Error Condition="'@(Plugin->Count())' != '11'" Text="Expected all 11 plugin projects." />
+        <MSBuild Projects="@(Plugin)" Targets="Restore;Build"
+            Properties="Configuration=Release;AtlasForgeSdkFeed=$(Feed);ArtifactsPath=$(PluginOutput)/artifacts;RestorePackagesPath=$(PackageCache);RestoreFallbackFolders=$(NuGetPackageRoot)" />
+        <ItemGroup>
+            <Built Include="@(Plugin->'$(PluginOutput)/artifacts/bin/%(Filename)/release/AtlasForge.Bundled.%(Filename).dll')" />
+        </ItemGroup>
+        <Copy SourceFiles="@(Built)" DestinationFolder="$(PluginOutput)" />
+    </Target>
+</Project>

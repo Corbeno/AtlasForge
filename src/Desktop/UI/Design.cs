@@ -107,15 +107,15 @@ public static class Ui
             Margin = vertical ? new(5, 0) : new(0, 3),
         };
 
-    /// <summary>Creates a square icon from the bundled artwork.</summary>
-    /// <param name="name">File name from assets/icons without .svg, for example home.</param>
+    /// <summary>Creates a square icon from shared or plugin artwork.</summary>
+    /// <param name="name">Shared name such as home, or an icon returned by PluginBuilder.Icon.</param>
     /// <param name="color">Stroke brush. Defaults to Theme.Text.</param>
     /// <param name="size">Width and height in device-independent pixels.</param>
-    public static Control Icon(string name, IBrush? color = null, int size = UiMetrics.IconSize)
+    public static Control Icon(UiIcon name, IBrush? color = null, int size = UiMetrics.IconSize)
     {
         var path = new Path
         {
-            Data = IconAssets.Geometry(name),
+            Data = name.Geometry(),
             Stroke = color ?? Text,
             StrokeThickness = UiMetrics.IconStroke,
             StrokeLineCap = PenLineCap.Round,
@@ -135,14 +135,14 @@ public static class Ui
     /// <summary>Creates a button whose tooltip tracks the current shortcut.</summary>
     /// <param name="label">Button text. Use an empty string for an icon-only button.</param>
     /// <param name="action">Action to run on click.</param>
-    /// <param name="icon">Icon name from assets/icons without the .svg extension.</param>
+    /// <param name="icon">Shared icon name or handle from PluginBuilder.Icon.</param>
     /// <param name="shortcut">Binding to display. Register the action separately with PluginBuilder.Command.</param>
     /// <param name="accent">Use the mint background for a primary action.</param>
     /// <param name="flat">Hide the normal background unless accent is true.</param>
     public static Button Btn(
         string label,
         Action action,
-        string icon,
+        UiIcon icon,
         Shortcut shortcut,
         bool accent = false,
         bool flat = false
@@ -159,14 +159,14 @@ public static class Ui
     /// <summary>Creates a button with optional text, icon and tooltip.</summary>
     /// <param name="label">Button text. Use an empty string for an icon-only button.</param>
     /// <param name="action">Action to run on click, or null to attach your own handler.</param>
-    /// <param name="icon">Bundled icon name, or null for text only.</param>
+    /// <param name="icon">Shared icon name, plugin icon, or null for text only.</param>
     /// <param name="tip">Optional tooltip text.</param>
     /// <param name="accent">Use the mint background for a primary action.</param>
     /// <param name="flat">Hide the normal background unless accent is true.</param>
     public static Button Btn(
         string label,
         Action? action,
-        string? icon = null,
+        UiIcon? icon = null,
         string? tip = null,
         bool accent = false,
         bool flat = false

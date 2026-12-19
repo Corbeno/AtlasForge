@@ -14,6 +14,13 @@ partial class Editor
 
     internal readonly Dictionary<string, int> pageIndices = new();
 
+    /// <summary>Keep Escape available in Settings when no plugin manages the close key.</summary>
+    public bool UseDefaultSettingsEscape { get; set; } = true;
+    Window? openSettings;
+
+    /// <summary>Close the current settings window if it is open.</summary>
+    public void CloseSettings() => openSettings?.Close();
+
     async void ShowSettings(string? pageId = null) => await SettingsDialog(pageId).ShowDialog(this);
 
     /// <summary>Hosts the shared settings pages. Done offers a restart once for plugin changes made here.</summary>
@@ -58,20 +65,28 @@ partial class Editor
             KeyDownEvent,
             (_, e) =>
             {
+                if (e.Source is TextBox && new Chord(e.Key, e.KeyModifiers).IsTypingKey)
+                    return;
+                e.Handled = plugins.Shortcut(this, e, ShortcutScope.Settings);
                 if (
-                    GetShortcut("CloseSettings")?.Matches(e)
-                    ?? (e.Key == Avalonia.Input.Key.Escape && e.KeyModifiers == KeyModifiers.None)
+                    !e.Handled
+                    && UseDefaultSettingsEscape
+                    && e.Key == Avalonia.Input.Key.Escape
+                    && e.KeyModifiers == KeyModifiers.None
                 )
                 {
                     e.Handled = true;
                     dialog.Close();
                 }
-                else if (e.Source is not TextBox || !new Chord(e.Key, e.KeyModifiers).IsTypingKey)
-                    e.Handled = plugins.Shortcut(this, e, ShortcutScope.Settings);
             },
             Avalonia.Interactivity.RoutingStrategies.Tunnel
         );
-        dialog.Closed += (_, _) => layout.Children.Remove(settings);
+        openSettings = dialog;
+        dialog.Closed += (_, _) =>
+        {
+            openSettings = null;
+            layout.Children.Remove(settings);
+        };
         return dialog;
     }
 
@@ -80,8 +95,8 @@ partial class Editor
     {
         var pages = plugins
             .Build(UiSlot.Settings, this)
-            .Select(x => (x.Item.PageId, Name: x.Item.Title, x.Item.Icon, Content: x.Content))
-            .Append((PageId: "plugins", Name: "Plugins", Icon: "layers", Content: PluginSettings()));
+            .Select(x => (x.Item.PageId, Name: x.Item.Title, Icon: x.Item.Icon!, Content: x.Content))
+            .Append((PageId: "plugins", Name: "Plugins", Icon: (UiIcon)"layers", Content: PluginSettings()));
         var panel = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         var views = new List<Control>();
         foreach (var page in pages)

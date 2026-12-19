@@ -16,86 +16,14 @@ public readonly record struct PenStyle(
     float Outer = 0,
     float Dash = 0,
     bool Arterial = false
-)
-{
-    /// <summary>Choose a line style from the feature's tags and area status.</summary>
-    public static PenStyle For(Feature f)
-    {
-        if (f.Area)
-        {
-            if (f.Tags.ContainsKey("building") || f.Tags.ContainsKey("building:part"))
-                return StrokeStyles.Building;
-            if (f.Get("natural") == "water" || f.Tags.ContainsKey("water"))
-                return StrokeStyles.WaterArea;
-            if (f.Tags.ContainsKey("leisure") || f.Tags.ContainsKey("landuse"))
-                return StrokeStyles.GreenArea;
-            return StrokeStyles.OtherArea;
-        }
-        var h = f.Get("highway");
-        bool link = h.EndsWith("_link", StringComparison.Ordinal);
-        if (link)
-            h = h[..^5];
-        PenStyle Major(uint color) =>
-            new(
-                color,
-                link ? RenderMetrics.LinkWidth : RenderMetrics.MajorWidth,
-                MapColors.MajorCasing,
-                link ? RenderMetrics.LinkCasing : RenderMetrics.MajorCasing,
-                0,
-                true
-            );
-        if (h.Length != 0)
-            return h switch
-            {
-                "motorway" => Major(MapColors.Motorway),
-                "trunk" => Major(MapColors.Trunk),
-                "primary" => Major(MapColors.Primary),
-                "secondary" => Major(MapColors.Secondary),
-                "tertiary" => Major(MapColors.Tertiary),
-                "residential" => StrokeStyles.Residential,
-                "unclassified" => StrokeStyles.Unclassified,
-                "living_street" => StrokeStyles.LivingStreet,
-                "pedestrian" => StrokeStyles.Pedestrian,
-                "service" => f.Get("service") switch
-                {
-                    "driveway" => StrokeStyles.Driveway,
-                    "parking_aisle" => StrokeStyles.ParkingAisle,
-                    "emergency_access" => StrokeStyles.EmergencyAccess,
-                    "" => StrokeStyles.Service,
-                    _ => StrokeStyles.OtherService,
-                },
-                "track" => StrokeStyles.Track,
-                "footway" when f.Get("footway") == "crossing" => StrokeStyles.Path(
-                    MapColors.Footway,
-                    MapColors.Unclassified
-                ),
-                "footway" => StrokeStyles.Path(
-                    f.Get("footway") == "sidewalk" ? MapColors.Sidewalk : MapColors.Footway,
-                    MapColors.Road
-                ),
-                "path"
-                or "cycleway"
-                    when f.Get("foot") == "designated"
-                        && (h == "cycleway" || f.Get("bicycle") == "designated") => StrokeStyles.Path(
-                    MapColors.SharedPath,
-                    MapColors.Road
-                ),
-                "cycleway" => StrokeStyles.Path(MapColors.Cycleway, MapColors.Road),
-                "path" => StrokeStyles.Path(MapColors.Footway, MapColors.Unclassified),
-                "bridleway" => StrokeStyles.Path(MapColors.Bridleway, MapColors.Road),
-                "steps" => StrokeStyles.Steps,
-                "corridor" => StrokeStyles.Corridor,
-                "construction" or "proposed" => StrokeStyles.Construction,
-                _ => StrokeStyles.OtherHighway,
-            };
-        if (f.Tags.ContainsKey("railway"))
-            return f.Get("railway") == "subway" ? StrokeStyles.Subway : StrokeStyles.Rail;
-        if (f.Tags.ContainsKey("waterway"))
-            return f.Get("waterway") == "river" ? StrokeStyles.River : StrokeStyles.Stream;
-        if (f.Tags.ContainsKey("barrier"))
-            return StrokeStyles.Barrier;
-        if (f.Tags.Count == 0)
-            return StrokeStyles.UntaggedWay;
-        return StrokeStyles.OtherWay;
-    }
-}
+);
+
+/// <summary>Cartography for one shape. Colors are 0xRRGGBB. Null Label omits text.</summary>
+public readonly record struct FeatureStyle(
+    PenStyle Stroke,
+    uint Fill,
+    uint Point,
+    float Size,
+    string? Label,
+    int Priority
+);

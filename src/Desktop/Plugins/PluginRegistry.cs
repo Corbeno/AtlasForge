@@ -9,6 +9,83 @@ internal sealed class PluginRegistry
     readonly Dictionary<Type, Dictionary<string, object>> services = new();
     readonly List<(int Priority, PluginEntry Owner, Action<Editor, RoutedEventArgs> Run)> inputs = [];
     readonly Dictionary<string, (PluginEntry Owner, IEditorTool Tool)> tools = new();
+    public string? DefaultTool => active.Select(a => a.Plugin.DefaultTool).LastOrDefault(id => id != null);
+
+    internal IEnumerable<(PluginEntry Owner, string Id, T Item)> Resolve<T>(
+        Func<PluginBuilder, Dictionary<string, T?>> select
+    )
+        where T : struct
+    {
+        var winners = new Dictionary<string, (PluginEntry Owner, string Id, T Item)>();
+        foreach (var entry in active)
+        foreach (var (id, item) in select(entry.Plugin))
+            if (item is { } value)
+                winners[id] = (entry.Owner, id, value);
+            else
+                winners.Remove(id);
+        return winners.Values;
+    }
+
+    internal void WithSource<T>(Action<T> run)
+        where T : class
+    {
+        if (!services.TryGetValue(typeof(T), out var entries) || entries.Count == 0)
+            return;
+        var (id, source) = entries.Last();
+        try
+        {
+            run((T)source);
+        }
+        catch (Exception ex)
+        {
+            active.First(a => a.Owner.Id == id).Owner.Fail(ex);
+        }
+    }
+
+    public Func<Shape, FeatureStyle> StyleResolver()
+    {
+        var rules = Resolve(p => p.Styles).OrderBy(r => r.Item.Order).ToArray();
+        return shape =>
+        {
+            FeatureStyle style = default;
+            foreach (var rule in rules)
+                try
+                {
+                    style = rule.Item.Apply(shape, style);
+                }
+                catch (Exception ex)
+                {
+                    rule.Owner.Fail(ex);
+                }
+            return style;
+        };
+    }
+
+    public Action<Avalonia.Media.DrawingContext> DrawOverlays(Editor editor)
+    {
+        var layers = Resolve(p => p.Overlays).OrderBy(x => x.Item.Order).ToArray();
+        return dc =>
+        {
+            foreach (var layer in layers)
+            {
+                try
+                {
+                    layer.Item.Draw(editor, dc);
+                }
+                catch (Exception ex)
+                {
+                    layer.Owner.Fail(ex);
+                }
+            }
+        };
+    }
+
+    public UiIcon? GetIcon(string id) =>
+        active.Select(a => a.Plugin.Icons.GetValueOrDefault(id)).LastOrDefault(i => i != null);
+
+    internal bool OwnsAssembly(System.Reflection.Assembly assembly) =>
+        active.Any(a => a.Instance.GetType().Assembly == assembly);
+
     public IEnumerable<string> ToolIds => tools.Keys;
 
     public (PluginEntry Owner, IEditorTool Tool)? Tool(string id) =>
@@ -135,14 +212,9 @@ internal sealed class PluginRegistry
             if (
                 string.IsNullOrWhiteSpace(shortcut.Section)
                 || string.IsNullOrWhiteSpace(shortcut.Name)
-                || shortcut.Scope == 0
-                || (shortcut.Scope & ~(ShortcutScope.Editor | ShortcutScope.Settings | ShortcutScope.Presets))
-                    != 0
+                || shortcut.Scope == null
                 || shortcut.Defaults.Count == 0
-                || shortcut.Defaults.Any(k =>
-                    !k.IsValid
-                    || (k.IsTypingKey && shortcut.Scope is ShortcutScope.Tags or ShortcutScope.Presets)
-                )
+                || shortcut.Defaults.Any(k => !k.IsValid || (k.IsTypingKey && shortcut.Scope.ProtectTyping))
                 || shortcut.Defaults.Distinct().Count() != shortcut.Defaults.Count
             )
                 throw new ArgumentException($"Invalid shortcut '{shortcut.Id}'.");
@@ -362,7 +434,7 @@ internal sealed class PluginRegistry
             yield return (
                 id,
                 item,
-                binding != null && binding.Scope.HasFlag(ShortcutScope.Editing) ? binding.Keys : ""
+                binding != null && binding.Scope.Overlaps(ShortcutScope.Editing) ? binding.Keys : ""
             );
         }
     }
@@ -376,8 +448,16 @@ internal sealed class PluginRegistry
             Control? control = null;
             try
             {
+                if (
+                    slot == UiSlot.Inspector
+                    && !(
+                        item.Visible?.Invoke(editor)
+                        ?? (editor.Selected is { } key && editor.Doc.Find(key) != null)
+                    )
+                )
+                    continue;
                 if (slot == UiSlot.Settings)
-                    IconAssets.Geometry(item.Icon);
+                    item.Icon!.Geometry();
                 control = item.Build(editor);
                 if (control == null || control.Parent != null || control is Window)
                     throw new InvalidOperationException("Return a new, unattached control.");
@@ -389,6 +469,23 @@ internal sealed class PluginRegistry
             }
             yield return (item, control);
         }
+    }
+
+    public Func<Editor, bool> Visibility(Contribution item)
+    {
+        var owner = controls.Values.First(c => ReferenceEquals(c.Item, item)).Owner;
+        return e =>
+        {
+            try
+            {
+                return item.Visible!(e);
+            }
+            catch (Exception ex)
+            {
+                owner.Fail(ex);
+                return false;
+            }
+        };
     }
 
     public void Populate(UiSlot slot, Panel panel, Editor editor)
@@ -504,10 +601,12 @@ internal sealed class PluginRegistry
         }
     }
 
-    public void Input(Editor editor, RoutedEventArgs args)
+    public void Input(Editor editor, RoutedEventArgs args, bool? beforeTool = null)
     {
-        foreach (var (_, owner, run) in inputs)
+        foreach (var (priority, owner, run) in inputs)
         {
+            if (beforeTool.HasValue && (priority > 0) != beforeTool.Value)
+                continue;
             if (args.Handled)
                 return;
             try
@@ -524,7 +623,7 @@ internal sealed class PluginRegistry
     public bool Shortcut(Editor editor, KeyEventArgs key, ShortcutScope scope)
     {
         foreach (var (id, command) in commands.Reverse())
-            if (command.Item.Shortcut is { } binding && (scope & binding.Scope) != 0 && binding.Matches(key))
+            if (command.Item.Shortcut is { } binding && scope.Overlaps(binding.Scope) && binding.Matches(key))
                 return Run(id, editor);
         return false;
     }

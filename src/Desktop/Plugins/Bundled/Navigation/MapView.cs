@@ -17,13 +17,7 @@ public sealed record MapView(double Latitude, double Longitude, double Zoom)
         new(Mercator.Lat(camera.Center.Y), Mercator.Lon(camera.Center.X), camera.Zoom);
 
     /// <summary>Full path to the editor's remembered view in the local data directory.</summary>
-    public static string FilePath =>
-        Path.Combine(
-            Environment.GetEnvironmentVariable("ATLASFORGE_DATA")
-                ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "AtlasForge",
-            "view.json"
-        );
+    public static string FilePath => Path.Combine(PluginHost.DataRoot, "view.json");
 
     /// <summary>Read a saved view. Returns null for a missing, unreadable or invalid file.</summary>
     public static MapView? Read(string path)

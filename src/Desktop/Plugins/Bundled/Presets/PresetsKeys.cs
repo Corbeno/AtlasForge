@@ -5,6 +5,8 @@ namespace AtlasForge;
 
 internal sealed class PresetsKeys
 {
+    static readonly ShortcutScope Picker = ShortcutScope.Named("presets.picker", true);
+
     /// <summary>Open the preset picker for the selected feature.</summary>
     public readonly Shortcut Preset = new(
         nameof(Preset),
@@ -19,7 +21,7 @@ internal sealed class PresetsKeys
         nameof(Find),
         "Preset picker",
         "Focus preset search",
-        ShortcutScope.Presets,
+        Picker,
         [new(K.F, KeyModifiers.Control)]
     );
 
@@ -28,7 +30,7 @@ internal sealed class PresetsKeys
         nameof(Accept),
         "Preset picker",
         "Apply preset",
-        ShortcutScope.Presets,
+        Picker,
         [new(K.Enter, KeyModifiers.Control)]
     );
 
@@ -37,7 +39,7 @@ internal sealed class PresetsKeys
         nameof(Previous),
         "Preset picker",
         "Previous search result",
-        ShortcutScope.Presets,
+        Picker,
         [new(K.Up)]
     );
 
@@ -46,7 +48,7 @@ internal sealed class PresetsKeys
         nameof(Next),
         "Preset picker",
         "Next search result",
-        ShortcutScope.Presets,
+        Picker,
         [new(K.Down)]
     );
 
@@ -55,7 +57,7 @@ internal sealed class PresetsKeys
         nameof(Choose),
         "Preset picker",
         "Focus form or choose first option",
-        ShortcutScope.Presets,
+        Picker,
         [new(K.Enter)]
     );
 
@@ -64,7 +66,7 @@ internal sealed class PresetsKeys
         nameof(ClosePicker),
         "Preset picker",
         "Cancel preset",
-        ShortcutScope.Presets,
+        Picker,
         [new(K.Escape)]
     );
 }

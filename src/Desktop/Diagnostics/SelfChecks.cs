@@ -131,10 +131,10 @@ static partial class Checks
             "Change export"
         );
         Require(d.Index.Shapes[a.Key].Shared, "Shared node style");
-        var purpose = PenStyle.For(way);
+        var purpose = Cartography.For(way);
         Require(purpose.Dash > 0 && purpose.Outer > purpose.Width, "Path casing and dash");
         Require(
-            PenStyle
+            Cartography
                 .For(way with { Tags = new Dictionary<string, string>() { { "highway", "primary" } } })
                 .Color == 0xf99806,
             "iD primary palette"

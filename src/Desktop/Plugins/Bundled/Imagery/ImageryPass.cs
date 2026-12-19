@@ -4,7 +4,7 @@ using Silk.NET.OpenGLES;
 
 namespace AtlasForge;
 
-internal sealed class ImageryPass : IRenderPass
+internal sealed class ImageryPass(Func<ImageryLayer> getLayer) : IRenderPass
 {
     readonly Dictionary<Raster, (Bitmap Source, uint Texture)> textures = new();
 
@@ -69,7 +69,7 @@ internal sealed class ImageryPass : IRenderPass
     public void Draw(RenderFrame frame)
     {
         var camera = frame.Map.Camera;
-        if (camera.Overview || frame.Map.Imagery is not { Active: true } layer)
+        if (camera.Overview || getLayer() is not { Active: true } layer)
             return;
         var gl = frame.Gl;
         uint imageryProgram = frame.Programs["imagery"];

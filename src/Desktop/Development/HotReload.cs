@@ -36,9 +36,9 @@ partial class Editor
         // Styles and anchors are baked into meshes. Use the normal background build and
         // keep the previous GPU buffers visible until their replacements are ready.
         if (
-            Changed(typeof(Mesh))
+            types?.Any(t => plugins.OwnsAssembly(t.Assembly)) == true
+            || Changed(typeof(Mesh))
             || Changed(typeof(PenStyle))
-            || Changed(typeof(StrokeStyles))
             || Changed(typeof(Label))
             || Changed(typeof(Feature))
             || Changed(typeof(Shape))
@@ -52,7 +52,7 @@ partial class Editor
             if (!HasPendingEdits && !inspector.IsKeyboardFocusWithin)
                 RefreshInspector();
         }
-        overlay.RefreshAfterUpdate();
+        overlay.InvalidateVisual();
         Map.RequestNextFrameRendering();
     }
 }

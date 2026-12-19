@@ -2,7 +2,7 @@ using Silk.NET.OpenGLES;
 
 namespace AtlasForge;
 
-internal sealed class FillPass() : VectorPass<Fill>("fill")
+internal sealed class FillPass(Func<bool> background) : VectorPass<Fill>("fill")
 {
     protected override Fill[] Vertices(Mesh mesh) => mesh.Fills;
 
@@ -11,7 +11,7 @@ internal sealed class FillPass() : VectorPass<Fill>("fill")
         gl.EnableVertexAttribArray(0);
         gl.EnableVertexAttribArray(1);
         int loc = Begin(fillProgram);
-        gl.Uniform1(gl.GetUniformLocation(fillProgram, "opacity"), map.Imagery?.Active == true ? 0.2f : 1f);
+        gl.Uniform1(gl.GetUniformLocation(fillProgram, "opacity"), background() ? 0.2f : 1f);
         foreach (var (c, g) in draw)
         {
             if (g.Buffer == 0)

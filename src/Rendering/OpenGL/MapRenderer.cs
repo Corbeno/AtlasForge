@@ -25,23 +25,6 @@ public sealed partial class MapRenderer : OpenGlControlBase
 
     /// <summary>Host callback after a scene update. Preserve the editor's handler.</summary>
     public Action? Updated;
-    bool nodes = true;
-
-    /// <summary>Raised when the vertex display setting changes.</summary>
-    public event Action? NodesChanged;
-
-    /// <summary>Allow untagged vertices at close zoom levels. Tagged points use a separate layer.</summary>
-    public bool Nodes
-    {
-        get => nodes;
-        set
-        {
-            if (nodes == value)
-                return;
-            nodes = value;
-            NodesChanged?.Invoke();
-        }
-    }
 
     /// <summary>Graphics device description, or null before initialization.</summary>
     public string? Device;
@@ -63,9 +46,6 @@ public sealed partial class MapRenderer : OpenGlControlBase
 
     /// <summary>Frame diagnostics receive physical width, height, GL error and a pixel reader. Only read pixels during the callback.</summary>
     public Action<int, int, uint, Func<byte[]>>? FrameTest;
-
-    /// <summary>Optional imagery source. The plugin supplying it owns its lifetime.</summary>
-    public ImageryLayer? Imagery { get; set; }
 
     /// <summary>Set up passes before the map is shown. Use PluginBuilder for plugin registrations.</summary>
     public RenderPipeline Pipeline { get; set; } = new();

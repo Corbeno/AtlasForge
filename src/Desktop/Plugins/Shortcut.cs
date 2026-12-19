@@ -4,30 +4,52 @@ using K = Avalonia.Input.Key;
 
 namespace AtlasForge;
 
-/// <summary>Where a shortcut applies. Combine scopes with the bitwise OR operator.</summary>
-[Flags]
-public enum ShortcutScope
+/// <summary>Where a shortcut applies. Use a built-in scope or create a named context for your own window.</summary>
+public sealed record ShortcutScope
 {
-    /// <summary>The map is in editing mode and a text box does not have focus.</summary>
-    Editing = 1,
+    readonly int mask;
 
-    /// <summary>The map shows the zoomed-out tile overview.</summary>
-    Overview = 2,
+    /// <summary>Stable name used to compare custom contexts across plugins.</summary>
+    public string Id { get; }
 
-    /// <summary>An editor text box has focus. Ordinary typing keys stay in the text box.</summary>
-    Tags = 4,
+    /// <summary>Whether unmodified typing keys are reserved for text fields.</summary>
+    public bool ProtectTyping { get; }
 
-    /// <summary>Used by the preset picker. The picker handles its own shortcuts.</summary>
-    Presets = 8,
+    private ShortcutScope(string id, int mask, bool protect = false)
+    {
+        Id = id;
+        this.mask = mask;
+        ProtectTyping = protect;
+    }
 
-    /// <summary>Used by the settings dialog. The dialog handles its own shortcuts.</summary>
-    Settings = 16,
+    /// <summary>Create a context for a dialog or tool. Use a plugin-prefixed ID and reuse the scope for all its keys.</summary>
+    public static ShortcutScope Named(string id, bool protectTyping = false)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        return new(id, 0, protectTyping);
+    }
 
-    /// <summary>Both editing and overview modes, outside text boxes.</summary>
-    Map = Editing | Overview,
+    /// <summary>True if these contexts can receive the same key press.</summary>
+    public bool Overlaps(ShortcutScope other) =>
+        mask == 0 ? other.mask == 0 && Id == other.Id : (mask & other.mask) != 0;
 
-    /// <summary>The main window, including text boxes. Excludes separate dialogs.</summary>
-    Editor = Map | Tags,
+    /// <summary>Editable map.</summary>
+    public static readonly ShortcutScope Editing = new("editing", 1);
+
+    /// <summary>Zoomed out map.</summary>
+    public static readonly ShortcutScope Overview = new("overview", 2);
+
+    /// <summary>Main editor text fields.</summary>
+    public static readonly ShortcutScope TextInput = new("text", 4, true);
+
+    /// <summary>Settings dialog.</summary>
+    public static readonly ShortcutScope Settings = new("settings", 8);
+
+    /// <summary>Either map mode.</summary>
+    public static readonly ShortcutScope Map = new("map", 3);
+
+    /// <summary>Main window, including text fields except for ordinary typing.</summary>
+    public static readonly ShortcutScope Editor = new("editor", 7);
 }
 
 /// <summary>One key combination, such as Ctrl+S.</summary>

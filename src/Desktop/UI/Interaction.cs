@@ -6,9 +6,6 @@ namespace AtlasForge;
 
 partial class Editor
 {
-    /// <summary>Current map tool. Call SetMode to update the toolbar and drawing state together.</summary>
-    public Tool Mode { get; private set; }
-
     /// <summary>ID of the selected feature, or null. Use Doc.Find to read it and Select to change it.</summary>
     public Key? Selected => Selection.Count == 0 ? null : Selection[^1];
 
@@ -18,20 +15,15 @@ partial class Editor
     /// <summary>Feature under the pointer or the current snap target. Null when there is no target.</summary>
     public Shape? Hover;
 
-    /// <summary>Node being dragged, or null. Its saved position stays unchanged until release.</summary>
-    public Feature? Drag;
-
-    /// <summary>Preview position of the dragged node in world coordinates. Only meaningful while Drag is set.</summary>
-    public Point DragAt;
-
     /// <summary>Last pointer position relative to the map overlay. Use Camera.World(Mouse) for map coordinates.</summary>
     public Point Mouse;
 
-    /// <summary>Nodes in the unfinished way or area, in drawing order. New nodes may not yet exist in Doc.</summary>
-    public readonly List<Feature> Draft = new();
+    /// <summary>Unfinished work belonging to the active tool, if any.</summary>
+    public IPendingOperation? PendingOperation =>
+        activeTool?.Tool is IPendingOperation { IsPending: true } op ? op : null;
 
     /// <summary>True if there are unsaved edits, an unfinished drawing or pending plugin changes.</summary>
-    public bool Unsaved => Doc.Dirty || Draft.Count != 0 || HasPendingEdits;
+    public bool Unsaved => Doc.Dirty || PendingOperation != null || HasPendingEdits;
 
     /// <summary>Map surface position where the current pointer gesture began.</summary>
     public Point PressPosition { get; private set; }
@@ -39,25 +31,13 @@ partial class Editor
     /// <summary>True after the pointer moves past the click threshold. Reset on each press.</summary>
     public bool HasDragged { get; private set; }
 
-    /// <summary>Switches tools and clears the selection and draft. Invalid pending edits block the switch.</summary>
-    /// <param name="mode">Tool to activate. Use Tool.Select to leave drawing mode.</param>
-    public void SetMode(Tool mode)
-    {
-        if (!ApplyPendingEdits())
-            return;
-        ResetTool(mode);
-    }
-
-    // Replacing a document already discarded the previous edits. Never apply them to the new map.
-    void ResetTool(Tool mode, string? id = null)
+    void ResetTool(string? id = null, bool useDefault = true)
     {
         DeactivateTool();
-        Mode = mode;
-        Draft.Clear();
-        Drag = null;
+        if (useDefault && !Camera.Overview)
+            id ??= plugins.DefaultTool;
         Hover = null;
-        overlay.Cursor = new(mode == Tool.Select ? StandardCursorType.Arrow : StandardCursorType.Cross);
-
+        overlay.Cursor = new(StandardCursorType.Arrow);
         Select(null);
         if (id != null && plugins.Tool(id) is { } entry)
         {
@@ -132,7 +112,6 @@ partial class Editor
     internal void Move(object? sender, PointerEventArgs e)
     {
         Mouse = e.GetPosition(overlay);
-        coords.Text = Mercator.Format(Mercator.Clamp(Cam.World(Mouse)));
         if ((Mouse - PressPosition).ToVector().Length > UiMetrics.DragThreshold)
             HasDragged = true;
         RouteInput(e);
@@ -156,7 +135,7 @@ partial class Editor
         if (e.Handled || e.Source is TextBox && new Chord(e.Key, e.KeyModifiers).IsTypingKey)
             return;
         var scope =
-            e.Source is TextBox ? ShortcutScope.Tags
+            e.Source is TextBox ? ShortcutScope.TextInput
             : Cam.Overview ? ShortcutScope.Overview
             : ShortcutScope.Editing;
         e.Handled = plugins.Shortcut(this, e, scope);

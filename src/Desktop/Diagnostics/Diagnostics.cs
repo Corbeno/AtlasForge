@@ -11,6 +11,9 @@ namespace AtlasForge;
 
 partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
 {
+    Downloader Downloads => Required<LivePlugin>().Downloads;
+    Overview Tiles => Required<LivePlugin>().Tiles;
+
     (bool, bool, bool) ReadPreferences()
     {
         var saved = new PluginPreferences(Preferences.Path);
@@ -125,7 +128,10 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         {
             if (
                 Required<ImageryPlugin>().showImagery
-                && (Map.Imagery!.Total == 0 || Map.Imagery!.Ready < Map.Imagery!.Total)
+                && (
+                    Required<ImageryPlugin>().imagery.Total == 0
+                    || Required<ImageryPlugin>().imagery.Ready < Required<ImageryPlugin>().imagery.Total
+                )
             )
                 return;
             if (Map.Draws == 0 || online && Downloads.Loaded.Count < 4)
@@ -133,7 +139,9 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             if (online && Downloads.Live)
             {
                 if (Required<ImageryPlugin>().showImagery)
-                    Program.Log($"Imagery {Map.Imagery!.Ready}/{Map.Imagery!.Total}");
+                    Program.Log(
+                        $"Imagery {Required<ImageryPlugin>().imagery.Ready}/{Required<ImageryPlugin>().imagery.Total}"
+                    );
                 Run("Live");
                 Program.Log($"Live · {Downloads.Loaded.Count} tiles, {Doc.Items.Count} features");
             }
@@ -252,7 +260,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                     || point.Keys != (reset ? "1 / N" : "J / N")
                 )
                     throw new Exception("Shortcut persistence failed");
-                if (ToolTip.GetTip(Required<EditingPlugin>().modes[(int)Tool.Point]) as string != point.Tip)
+                if (ToolTip.GetTip(Required<EditingPlugin>().modes[1]) as string != point.Tip)
                     throw new Exception("Shortcut tooltip did not refresh");
             }
             Program.Log("Keybind conflict, change, reload and reset passed.");
@@ -294,10 +302,10 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         var labels = toggles.Single(c => c.Content as string == "Labels");
         var nodes = toggles.Single(c => c.Content as string == "Nodes");
         labels.IsChecked = false;
-        if (Surface.Names || !Map.Nodes)
+        if (Required<DisplayPlugin>().labelsLayer.Names || !Required<DisplayPlugin>().Nodes)
             throw new Exception("Labels should only hide map text");
         nodes.IsChecked = false;
-        if (Map.Nodes || !Preferences.Get("Snap", true))
+        if (Required<DisplayPlugin>().Nodes || !Preferences.Get("Snap", true))
             throw new Exception("Hiding nodes should preserve snapping");
         if (ReadPreferences() != (false, false, true))
             throw new Exception("Display toggles were not saved");
@@ -305,7 +313,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         options.Last().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         await Task.Delay(100);
         if (
-            !Map.Imagery!.Active
+            !Required<ImageryPlugin>().imagery.Active
             || !Required<ImageryPlugin>().offsetReadout.IsEffectivelyVisible
             || Map.Bounds != canvas
         )
@@ -320,14 +328,19 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         await Task.Delay(100);
         if (!Required<ImageryPlugin>().showImagery || !viewMenu.IsOpen)
             throw new Exception("Reopening View lost the satellite selection");
-        if (labels.IsChecked != false || nodes.IsChecked != false || Surface.Names || Map.Nodes)
+        if (
+            labels.IsChecked != false
+            || nodes.IsChecked != false
+            || Required<DisplayPlugin>().labelsLayer.Names
+            || Required<DisplayPlugin>().Nodes
+        )
             throw new Exception("Reopening View lost map display settings");
         labels.IsChecked = nodes.IsChecked = true;
-        if (!Surface.Names || !Map.Nodes)
+        if (!Required<DisplayPlugin>().labelsLayer.Names || !Required<DisplayPlugin>().Nodes)
             throw new Exception("Restoring labels and nodes failed");
         options.First().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         if (
-            Map.Imagery!.Active
+            Required<ImageryPlugin>().imagery.Active
             || Required<ImageryPlugin>().imageryCredit.IsVisible
             || Required<ImageryPlugin>().offsetReadout.IsEffectivelyVisible
         )
@@ -524,7 +537,10 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                     Program.Log("Changes panel, tag preview, map focus, overlay toggle and save passed.");
                 }
                 window.Replace(new Document(), "Isolated", false);
-                if ((window.Map.Imagery != null) != (id == "imagery") || window.Downloads.Live)
+                if (
+                    (window.GetService<IBackgroundLayer>() != null) != (id == "imagery")
+                    || window.DataSource?.Online == true
+                )
                     throw new Exception($"Unexpected layer or network activity with {id} enabled");
                 if (isolated.Entries.Single(e => e.Enabled).Error is string error)
                     throw new Exception($"Isolated plugin {id}: {error}");
@@ -578,9 +594,9 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         {
             if (
                 shell.Commands.Any()
-                || shell.loader != null
+                || shell.DataSource != null
                 || shell.sections.Items.Count != 1
-                || shell.Map.Imagery != null
+                || shell.GetService<IBackgroundLayer>() != null
             )
                 throw new Exception("Base window loaded disabled plugins");
             if (!probe.Initialized)
@@ -589,9 +605,13 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                 throw new Exception("Cannot activate plugin tool");
             shell.RouteInput(new KeyEventArgs { Key = Avalonia.Input.Key.F7 });
             shell.RouteInput(new KeyEventArgs { Key = Avalonia.Input.Key.Escape });
+            if (shell.ActiveTool != "probe")
+                throw new Exception("The tool did not control its own Escape handling.");
+            shell.CancelTool();
+            shell.FinishTool();
             if (
                 shell.ActiveTool != null
-                || !probe.Calls.SequenceEqual(["activate", "input", "cancel", "exit"])
+                || !probe.Calls.SequenceEqual(["activate", "input", "input", "cancel", "exit"])
             )
                 throw new Exception("Plugin tool lifecycle failed");
             var pending = shell.AnalyzeAsync(
@@ -610,7 +630,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             if (!lifetime.IsCancellationRequested || shell.ActiveTool != null || probe.Calls.Last() != "exit")
                 throw new Exception("Plugin state survived replacement");
             Program.Log("Plugin tools, background analysis and document cancellation passed.");
-            shell.SetMode(Tool.Select);
+            shell.FinishTool();
             shell.sections.SelectedIndex = 0;
             async Task CheckDependencies()
             {
@@ -816,7 +836,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                 throw new Exception(message);
         }
         var dir = Directory.CreateTempSubdirectory("AtlasForge-view-");
-        var path = viewPath = Path.Combine(dir.FullName, "view.json");
+        var path = Required<NavigationPlugin>().viewPath = Path.Combine(dir.FullName, "view.json");
         try
         {
             Check(Camera.Overview && Camera.Zoom == Camera.WorldZoom, "First launch must show the world");
@@ -827,7 +847,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             await Task.Delay(1550);
             Check(File.Exists(path), "Settled view was not saved");
             Run("World");
-            StartMap(false);
+            Required<NavigationPlugin>().StartMap(false);
             Check(
                 Camera.Overview && Camera.Zoom == 12.75 && (Camera.Center - target).ToVector().Length < 1e-6,
                 "Restore tiled view"
@@ -837,10 +857,10 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             View();
             var end = Camera.Center;
             Run("World");
-            SaveView();
-            StartMap(true);
+            Required<NavigationPlugin>().SaveView();
+            Required<NavigationPlugin>().StartMap(true);
             Check(Camera.Overview && Camera.Zoom == Camera.WorldZoom, "Forced world startup");
-            StartMap(false);
+            Required<NavigationPlugin>().StartMap(false);
             Check(
                 !Camera.Overview && Camera.Zoom == 18.35 && (Camera.Center - end).ToVector().Length < 1e-6,
                 "Forced world startup preserves the saved view"
@@ -849,9 +869,9 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             Camera.Center = target;
             Camera.Zoom = 17;
             View();
-            SaveView();
+            Required<NavigationPlugin>().SaveView();
             IsLocal = false;
-            StartMap(false);
+            Required<NavigationPlugin>().StartMap(false);
             Check(
                 !Camera.Overview && Camera.Zoom == 18.35 && (Camera.Center - end).ToVector().Length < 1e-6,
                 "Restore edit after local file"
@@ -859,7 +879,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             foreach (var bad in new[] { "broken", "{}", """{"Latitude":99,"Longitude":0,"Zoom":16}""" })
             {
                 File.WriteAllText(path, bad);
-                StartMap(false);
+                Required<NavigationPlugin>().StartMap(false);
                 Check(Camera.Overview && Camera.Zoom == Camera.WorldZoom, "Invalid view fallback");
             }
             Program.Log(
@@ -868,7 +888,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         }
         finally
         {
-            viewPath = null;
+            Required<NavigationPlugin>().viewPath = null;
             File.Delete(path);
             dir.Delete();
         }
@@ -1183,17 +1203,19 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         );
         Run("Undo");
         Test(building.Nodes.All(id => Doc.Index.Shapes.ContainsKey(Key.N(id))), "Undo restores vertices");
-        foreach (var tool in Enum.GetValues<Tool>())
+        foreach (var tool in Drawing.All)
         {
-            SetMode(tool);
-            if (tool is Tool.Way or Tool.Area)
+            ActivateTool(tool);
+            if (tool is Drawing.Way or Drawing.Area)
                 Click(new(100, 100));
-            var draft = Draft.ToArray();
+            if (tool is Drawing.Way or Drawing.Area)
+                Test(PendingOperation is { CanCommit: false } && Unsaved, "Pending tool operation");
+            var draft = Required<EditingPlugin>().Draft.ToArray();
             Click(new(300, 350), drag: new(340, 380), right: true);
             Test(
                 Camera.Center != cameraBeforeBox
-                    && Mode == tool
-                    && Draft.SequenceEqual(draft)
+                    && ActiveTool == tool
+                    && Required<EditingPlugin>().Draft.SequenceEqual(draft)
                     && Doc.State == squaredState
                     && featureMenu == null,
                 $"Pan in {tool}"
@@ -1201,7 +1223,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             Camera.Center = cameraBeforeBox;
             View();
         }
-        SetMode(Tool.Select);
+        FinishTool();
         Program.Log("Box selection, vertex deletion and right drag in every tool passed.");
         int count = Doc.Changes;
         Run("World");

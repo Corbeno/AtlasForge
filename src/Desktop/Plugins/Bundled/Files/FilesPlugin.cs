@@ -13,6 +13,8 @@ public sealed class FilesPlugin : IAtlasPlugin
     /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
+        var save = p.Icon("files.save", GetType().Assembly, "AtlasForge.Icons.save.svg");
+        var export = p.Icon("files.export", GetType().Assembly, "AtlasForge.Icons.export.svg");
         p.On(EditorEvent.Starting, e => editor = e);
         p.CommandAsync(bindings.Open, (_, token) => Open(token));
         p.CommandAsync(bindings.Save, (e, token) => e.RunBusy(() => Save(false, token)));
@@ -24,8 +26,8 @@ public sealed class FilesPlugin : IAtlasPlugin
                 Row(
                     4,
                     e.CommandButton("Open", "open", bindings.Open, flat: true),
-                    e.CommandButton("Save", "save", bindings.Save, flat: true),
-                    e.CommandButton("Export", "export", bindings.Export, flat: true)
+                    e.CommandButton("Save", save, bindings.Save, flat: true),
+                    e.CommandButton("Export", export, bindings.Export, flat: true)
                 ),
             20
         );
@@ -33,7 +35,7 @@ public sealed class FilesPlugin : IAtlasPlugin
         {
             if (PluginHost.Args.FirstOrDefault() is string arg && File.Exists(arg))
             {
-                e.Downloads.Reset(false);
+                e.DataSource?.Reset();
                 e.IsLocal = true;
             }
         });
@@ -132,9 +134,9 @@ public sealed class FilesPlugin : IAtlasPlugin
     {
         if (!editor.ApplyPendingEdits())
             return;
-        if (editor.Draft.Count > 0)
+        if (editor.PendingOperation != null)
         {
-            await editor.Alert("Drawing in progress", "Finish or cancel the drawing before saving.");
+            await editor.Alert("Operation in progress", "Finish or cancel the operation before saving.");
             return;
         }
         if (diff && editor.Doc.Changes == 0)

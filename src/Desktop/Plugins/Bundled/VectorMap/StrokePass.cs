@@ -2,7 +2,7 @@ using Silk.NET.OpenGLES;
 
 namespace AtlasForge;
 
-internal sealed class StrokePass() : VectorPass<Stroke>("line")
+internal sealed class StrokePass(Func<bool> nodes) : VectorPass<Stroke>("line")
 {
     protected override Stroke[] Vertices(Mesh mesh) => mesh.Lines;
 
@@ -17,7 +17,7 @@ internal sealed class StrokePass() : VectorPass<Stroke>("line")
         float weight = (float)Math.Clamp(Math.Pow(Camera.Scale / 4, 0.4), 0.28, 1.1);
         for (int layer = 0; layer < Mesh.Layers; layer++)
         {
-            if (!RenderMetrics.IsVisibleAtZoom((StrokeLayer)layer, Camera.Zoom, map.Nodes))
+            if (!RenderMetrics.IsVisibleAtZoom((StrokeLayer)layer, Camera.Zoom, nodes()))
                 continue;
             foreach (var (c, g) in draw)
             {

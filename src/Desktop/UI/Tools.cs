@@ -20,13 +20,32 @@ public interface IEditorTool
     /// <param name="editor">Window whose map lost pointer capture. The tool can still be selected.</param>
     void CaptureLost(Editor editor) { }
 
-    /// <summary>Discard the operation when the user presses Escape.</summary>
-    /// <param name="editor">Window that received Escape. Deactivate follows as the editor returns to Select.</param>
-    void Cancel(Editor editor) { }
+    /// <summary>Handle a cancellation request, for example from a keyboard command.</summary>
+    /// <param name="editor">By default this exits the tool. Override to cancel one step while keeping the tool active.</param>
+    void Cancel(Editor editor) => editor.FinishTool();
 
     /// <summary>Release state on exit, including document replacement and close.</summary>
     /// <param name="editor">Window leaving this tool. Stop previews and detach any handlers added during activation.</param>
     void Deactivate(Editor editor) { }
+}
+
+/// <summary>Optional tool contract for an unfinished operation. The editor checks it before closing.</summary>
+public interface IPendingOperation
+{
+    /// <summary>Whether leaving the document would lose work.</summary>
+    bool IsPending { get; }
+
+    /// <summary>Whether the operation is ready to apply.</summary>
+    bool CanCommit { get; }
+
+    /// <summary>Apply the completed work to the document.</summary>
+    void Commit();
+
+    /// <summary>Discard this preview without changing the document.</summary>
+    void Cancel();
+
+    /// <summary>World positions that other overlays should leave visible.</summary>
+    IEnumerable<Avalonia.Point> PreviewPoints => [];
 }
 
 partial class Editor
@@ -36,20 +55,33 @@ partial class Editor
     /// <summary>Registered tool IDs for this window.</summary>
     public IEnumerable<string> Tools => plugins.ToolIds;
 
-    /// <summary>Selected plugin tool, or null while a built-in tool is active.</summary>
+    /// <summary>Selected tool ID, or null when no tool is active.</summary>
     public string? ActiveTool { get; private set; }
+
+    /// <summary>Tool receiving input, or null when no tool is active.</summary>
+    public IEditorTool? CurrentTool => activeTool?.Tool;
 
     /// <summary>Enter a registered tool if editing is available and pending input is valid.</summary>
     /// <param name="id">Name passed to PluginBuilder.Tool.</param>
     /// <returns>True if activated. A missing tool, busy editor, overview mode, invalid input or activation error returns false.</returns>
-    /// <remarks>A successful switch clears the selection and draft. Call SetMode(Tool.Select) to leave the tool.</remarks>
+    /// <remarks>A successful switch clears the selection and draft. Call FinishTool() to leave the tool.</remarks>
     public bool ActivateTool(string id)
     {
         if (IsBusy || Camera.Overview || plugins.Tool(id) == null || !ApplyPendingEdits())
             return false;
-        ResetTool(Tool.Select, id);
+        ResetTool(id);
         return ActiveTool == id;
     }
+
+    /// <summary>Return to the default tool, or no tool if none was registered.</summary>
+    public void FinishTool()
+    {
+        if (ApplyPendingEdits())
+            ResetTool();
+    }
+
+    /// <summary>Ask the current tool to cancel. The tool decides whether to exit.</summary>
+    public void CancelTool() => InvokeTool(t => t.Cancel(this));
 
     void DeactivateTool()
     {
@@ -84,18 +116,10 @@ partial class Editor
 
     internal void RouteInput(RoutedEventArgs args)
     {
-        if (activeTool != null && args.Source is not TextBox)
-        {
-            if (args is KeyEventArgs { Key: Avalonia.Input.Key.Escape })
-            {
-                args.Handled = true;
-                InvokeTool(tool => tool.Cancel(this));
-                ResetTool(Tool.Select);
-                return;
-            }
+        plugins.Input(this, args, true);
+        if (!args.Handled && activeTool != null && args.Source is not TextBox && !Camera.Overview)
             InvokeTool(tool => tool.Input(this, args));
-        }
         if (!args.Handled)
-            plugins.Input(this, args);
+            plugins.Input(this, args, false);
     }
 }

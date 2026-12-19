@@ -7,7 +7,7 @@ using Avalonia.Threading;
 
 namespace AtlasForge.Rendering;
 
-/// <summary>Manages the low-zoom raster map. Editor.OverviewTiles is owned by the window.</summary>
+/// <summary>Manages the low-zoom raster map. The Live plugin owns this instance.</summary>
 public sealed class Overview : IDisposable
 {
     readonly Camera camera;

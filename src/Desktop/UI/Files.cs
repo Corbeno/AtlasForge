@@ -74,7 +74,7 @@ partial class Editor
     public void Replace(Document doc, string name, bool download)
     {
         local = !download;
-        loader?.Reset(false);
+        plugins.WithSource<IDataSource>(s => s.Reset());
         Map.Clear();
         DeactivateTool();
         Doc.Changed -= DocumentUpdated;
@@ -83,7 +83,7 @@ partial class Editor
         Doc.Changed += DocumentUpdated;
         documentName = name;
         plugins.Notify(EditorEvent.DocumentReplaced, this);
-        ResetTool(Tool.Select);
+        ResetTool();
         Map.Rebuild(Doc.Index);
         View();
     }

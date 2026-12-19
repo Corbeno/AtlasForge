@@ -7,10 +7,13 @@ partial class Editor
     {
         plugins.Notify(EditorEvent.InspectorClearing, this);
         inspector.Children.Clear();
-        UpdateInspectorVisibility();
-        if (Selected is not { } key || Doc.Find(key) == null)
-            return;
-
-        plugins.Populate(UiSlot.Inspector, inspector, this);
+        inspectorTitle.Text = "Selection";
+        foreach (var (item, control) in plugins.Build(UiSlot.Inspector, this))
+        {
+            if (inspector.Children.Count == 0 && item.Title.Length > 0)
+                inspectorTitle.Text = item.Title;
+            inspector.Children.Add(control);
+        }
+        RefreshPanels();
     }
 }

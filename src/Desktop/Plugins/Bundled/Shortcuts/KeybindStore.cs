@@ -5,7 +5,7 @@ namespace AtlasForge;
 
 internal sealed class KeybindStore(IEnumerable<Shortcut> shortcuts)
 {
-    public static string FilePath => Path.Combine(Path.GetDirectoryName(MapView.FilePath)!, "keybinds.json");
+    public static string FilePath => Path.Combine(PluginHost.DataRoot, "keybinds.json");
     static readonly JsonSerializerOptions json = new()
     {
         WriteIndented = true,
@@ -25,13 +25,13 @@ internal sealed class KeybindStore(IEnumerable<Shortcut> shortcuts)
             {
                 if (!key.IsValid)
                     return "Press a key with optional modifiers.";
-                if (key.IsTypingKey && action.Scope is ShortcutScope.Tags or ShortcutScope.Presets)
+                if (key.IsTypingKey && action.Scope.ProtectTyping)
                     return $"{key} is used for typing in text fields. Add Ctrl or Alt, or choose a different key.";
                 if (!used.TryGetValue(key, out var actions))
                     used[key] = actions = new();
                 // Two plugins may ship the same default. Keep unrelated bindings editable.
                 var conflict = actions.FirstOrDefault(a =>
-                    (a.Scope & action.Scope) != 0
+                    a.Scope.Overlaps(action.Scope)
                     && (a == action || !action.Defaults.Contains(key) || !a.Defaults.Contains(key))
                 );
                 if (conflict != null)

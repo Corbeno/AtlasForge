@@ -26,7 +26,7 @@ partial class Editor
             return;
         try
         {
-            SaveView();
+            plugins.Notify(EditorEvent.Restarting, this);
             var executable = Environment.ProcessPath
                 ?? throw new InvalidOperationException("Could not locate AtlasForge.");
             var start = new ProcessStartInfo(executable) { UseShellExecute = false };

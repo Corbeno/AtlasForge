@@ -8,7 +8,7 @@ using static AtlasForge.Ui;
 namespace AtlasForge;
 
 /// <summary>Connects the satellite layer, credit and alignment gesture to the map.</summary>
-public sealed class ImageryPlugin : IAtlasPlugin
+public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
 {
     const KeyModifiers Align = KeyModifiers.Control;
 
@@ -17,8 +17,9 @@ public sealed class ImageryPlugin : IAtlasPlugin
     /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
+        p.Service<IBackgroundLayer>(this);
         p.EmbeddedShader(GetType().Assembly, "imagery");
-        p.RenderPass("imagery", 100, () => new ImageryPass(), "imagery");
+        p.RenderPass("imagery", 100, () => new ImageryPass(() => imagery), "imagery");
         p.On(EditorEvent.Starting, Start);
         p.Add("imagery", UiSlot.ViewMenu, _ => ImageryControls(), 20);
         p.Add("imagery-credit", UiSlot.Attribution, _ => imageryCredit);
@@ -33,7 +34,7 @@ public sealed class ImageryPlugin : IAtlasPlugin
         p.On(EditorEvent.PointerCaptureLost, _ => dragOffset = null);
         p.On(EditorEvent.Closed, _ => imagery.Dispose());
         p.Gesture("Align imagery", $"{Align} + left drag");
-        p.Input(AlignImagery);
+        p.Input(AlignImagery, priority: 100);
     }
 
     void AlignImagery(Editor host, RoutedEventArgs args)
@@ -71,7 +72,8 @@ public sealed class ImageryPlugin : IAtlasPlugin
     internal readonly TextBlock offsetReadout = T("", UiMetrics.SmallFont, Mint, true);
 
     /// <summary>Loads satellite tiles for the renderer and reports tile progress.</summary>
-    ImageryLayer imagery = null!;
+    internal ImageryLayer imagery = null!;
+    public bool Active => imagery?.Active == true;
 
     /// <summary>Background choices offered in the View menu.</summary>
     internal enum BackgroundMap
@@ -90,7 +92,7 @@ public sealed class ImageryPlugin : IAtlasPlugin
     {
         editor = host;
         imagery = new(editor.Map.RequestNextFrameRendering, text => imageryStatus.Text = text);
-        editor.Map.Imagery = imagery;
+
         imageryCredit.IsVisible = false;
         backgrounds = new(
             "Imagery",
@@ -142,7 +144,7 @@ public sealed class ImageryPlugin : IAtlasPlugin
         imageryStatus.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
         backgrounds.Changed += _ =>
         {
-            localImagery = showImagery && editor.IsLocal && !editor.Downloads.Live;
+            localImagery = showImagery && editor.IsLocal && editor.DataSource?.Online != true;
             adjust.IsVisible = showImagery;
             editor.ViewButton.Background = showImagery ? ActiveTool : Avalonia.Media.Brushes.Transparent;
             SetOffset(offset);
@@ -175,7 +177,12 @@ public sealed class ImageryPlugin : IAtlasPlugin
         if (!active)
             dragOffset = null;
         imageryCredit.IsVisible = active;
-        imagery.Update(editor.Camera, active, editor.IsLocal ? localImagery : editor.Downloads.Live, offset);
+        imagery.Update(
+            editor.Camera,
+            active,
+            editor.IsLocal ? localImagery : editor.DataSource?.Online == true,
+            offset
+        );
         if (showImagery && !active)
             imageryStatus.Text = $"Zoom to {Camera.EditingZoom}";
     }

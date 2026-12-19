@@ -98,16 +98,16 @@ public sealed partial class EditingPlugin
             ?? throw new InvalidOperationException("Missing endpoint.");
         if (preview)
             return;
-        editor.SetMode(Tool.Way);
+        editor.ActivateTool(Drawing.Way);
         extension = way;
         prepend = start;
-        editor.Draft.Add(endpoint);
+        Draft.Add(endpoint);
         RefreshHint();
     }
 
     void Follow()
     {
-        var draft = editor.Draft;
+        var draft = Draft;
         if (draft.Count == 0)
             return;
         var last = draft[^1].Key;

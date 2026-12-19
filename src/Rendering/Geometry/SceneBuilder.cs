@@ -4,8 +4,16 @@ namespace AtlasForge.Rendering;
 
 public sealed partial class MapRenderer
 {
-    /// <summary>Set during Starting to build a mesh from a cell and its shapes. Calls run concurrently on workers. Avoid UI access and use Mesh.Build for default geometry.</summary>
-    public Func<Cell, Shape[], Mesh> BuildMesh { get; set; } = Mesh.Build;
+    /// <summary>Set during Starting to build a mesh from a cell and its shapes. Calls run concurrently on workers. Avoid UI access and use Mesh.Build with a style callback for standard geometry.</summary>
+    public Func<Cell, Shape[], Mesh> BuildMesh { get; set; } =
+        (cell, _) =>
+            new(
+                new Avalonia.Rect(cell.Origin, new Avalonia.Size(Cell.Span, Cell.Span)),
+                [],
+                [],
+                new int[Mesh.Layers + 1],
+                []
+            );
 
     /// <summary>Remove the current meshes, discard pending rebuilds and request a frame. The document stays intact.</summary>
     public void Clear()

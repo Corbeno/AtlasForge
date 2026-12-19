@@ -27,7 +27,8 @@ public sealed class ShortcutsPlugin : IAtlasPlugin
     /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
-        p.RegisterShortcut(CloseSettings);
+        p.Command(CloseSettings, e => e.CloseSettings());
+        p.On(EditorEvent.Ready, e => e.UseDefaultSettingsEscape = false);
         p.On(EditorEvent.Starting, e =>
         {
             editor = e;
@@ -85,7 +86,7 @@ public sealed class ShortcutsPlugin : IAtlasPlugin
                 {
                     var conflict = editor.Shortcuts.FirstOrDefault(other =>
                         other != action
-                        && (other.Scope & action.Scope) != 0
+                        && other.Scope.Overlaps(action.Scope)
                         && other.Gestures.Intersect(action.Gestures).Any()
                     );
                     var name = Note(

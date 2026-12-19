@@ -36,10 +36,13 @@ public enum UiSlot
     /// <summary>Buttons at the bottom of the inspector. Read Editor.Selected when clicked.</summary>
     InspectorActions,
 
+    /// <summary>A full sidebar panel. Use Panel to supply a visibility rule.</summary>
+    Sidebar,
+
     /// <summary>Credit line below the OpenStreetMap credit in the lower right corner.</summary>
     Attribution,
 
-    /// <summary>Right side of the bottom bar, after the map statistics.</summary>
+    /// <summary>Right side of the bottom bar, ordered with other indicators.</summary>
     Status,
 
     /// <summary>A page in the Settings dialog. Register it with PluginBuilder.Settings.</summary>
@@ -51,6 +54,18 @@ public enum EditorEvent
 {
     /// <summary>The map exists. Set up rendering here before AtlasForge builds the window layout.</summary>
     Starting,
+
+    /// <summary>Choose the initial camera before the first view refresh.</summary>
+    Opening,
+
+    /// <summary>The user changed the camera and requested persistence.</summary>
+    RememberView,
+
+    /// <summary>Flush pending preferences before restarting.</summary>
+    Restarting,
+
+    /// <summary>Periodic UI refresh while the editor is open.</summary>
+    Tick,
 
     /// <summary>The window layout and settings pages are ready. You can now change their appearance.</summary>
     Ready,
@@ -73,7 +88,7 @@ public enum EditorEvent
     /// <summary>The editor refreshed its selection. Editor.Selected is null when nothing is selected.</summary>
     SelectionChanged,
 
-    /// <summary>The tool changed and the draft was cleared. Check Editor.ActiveTool first, then Editor.Mode for built-in tools.</summary>
+    /// <summary>The active tool changed. Read Editor.ActiveTool for its ID.</summary>
     ToolChanged,
 
     /// <summary>Stop timers and unsubscribe from events. Runs on close and during cleanup if startup failed.</summary>
@@ -148,6 +163,21 @@ public delegate Task CommandMiddleware(Editor editor, Func<Task> next, Cancellat
 /// <summary>Registers controls, commands and callbacks for this plugin. Give each new item a unique ID.</summary>
 public sealed class PluginBuilder
 {
+    internal readonly Dictionary<
+        string,
+        (int Order, Action<Editor, Avalonia.Media.DrawingContext> Draw)?
+    > Overlays = new();
+
+    /// <summary>Draw above the GPU map in logical pixels. Lower orders draw first. Call Surface.InvalidateVisual after state changes.</summary>
+    /// <param name="id">Stable overlay name. Reuse an ID to replace an earlier layer.</param>
+    /// <param name="order">For example, 350 draws between the selection and draft overlays.</param>
+    /// <param name="draw">Use the current editor and drawing context only during this callback.</param>
+    public void Overlay(string id, int order, Action<Editor, Avalonia.Media.DrawingContext> draw) =>
+        Overlays[id] = (order, draw);
+
+    /// <summary>Remove an earlier overlay by ID.</summary>
+    public void RemoveOverlay(string id) => Overlays[id] = null;
+
     readonly Action<Exception> failed;
 
     /// <summary>Read an embedded shader stage by file name.</summary>
@@ -238,16 +268,58 @@ public sealed class PluginBuilder
     /// <param name="id">Exact pass ID, for example fill. This has no effect on later registrations.</param>
     public void RemoveRenderPass(string id) => Passes[id] = null;
 
+    /// <summary>Supply editable data. The last registration wins. Use Closed to release resources.</summary>
+    public void DataSource(IDataSource source) => Service<IDataSource>(source);
+
+    /// <summary>Supply the overview map and its zoom policy.</summary>
+    public void TileSource(ITileSource source) => Service<ITileSource>(source);
+
+    internal readonly Dictionary<string, (int Order, Func<Shape, FeatureStyle, FeatureStyle> Apply)?> Styles =
+        new();
+
+    /// <summary>Transform the current style on a mesh worker. Higher orders run later. Return the incoming style for unrelated shapes.</summary>
+    /// <param name="id">Stable rule name. Reuse an ID to replace an earlier rule.</param>
+    /// <param name="order">VectorMap applies its defaults at zero. Use a larger number to customize them.</param>
+    /// <param name="apply">Receives the shape and the result of previous rules. Keep UI access out of this callback.</param>
+    public void MapStyle(string id, int order, Func<Shape, FeatureStyle, FeatureStyle> apply) =>
+        Styles[id] = (order, apply);
+
+    /// <summary>Remove an earlier style rule by ID.</summary>
+    public void RemoveMapStyle(string id) => Styles[id] = null;
+
+    internal readonly Dictionary<string, UiIcon> Icons = new();
+
+    /// <summary>Register a single-path SVG from a readable stream and return a handle for standard controls. You own the stream.</summary>
+    public UiIcon Icon(string id, Stream svg)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        var icon = new UiIcon(id, IconAssets.ReadPath(svg));
+        Icons.Add(id, icon);
+        return icon;
+    }
+
+    /// <summary>Register an embedded SVG resource from a plugin assembly. The resource name includes the extension.</summary>
+    public UiIcon Icon(string id, System.Reflection.Assembly assembly, string resource)
+    {
+        using var stream = assembly.GetManifestResourceStream(resource)
+            ?? throw new FileNotFoundException(resource);
+        return Icon(id, stream);
+    }
+
+    internal string? DefaultTool;
     internal readonly Dictionary<string, IEditorTool> Tools = new();
     internal readonly List<Action<Editor, DocumentChange>> Changes = new();
 
     /// <summary>Register a primary map tool for this window. Use Editor.ActivateTool to select it.</summary>
     /// <param name="id">Unique ID for Editor.ActivateTool, such as plugin.Id + ".inspect".</param>
     /// <param name="tool">Instance to receive input while selected. Register a button or command separately to activate it.</param>
-    public void Tool(string id, IEditorTool tool)
+    /// <param name="isDefault">Activate this tool at startup and after FinishTool. The last default wins.</param>
+    public void Tool(string id, IEditorTool tool, bool isDefault = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         Tools[id] = tool ?? throw new ArgumentNullException(nameof(tool));
+        if (isDefault)
+            DefaultTool = id;
     }
 
     /// <summary>Observe each committed batch, including history and downloads, before the UI refresh.</summary>
@@ -334,24 +406,46 @@ public sealed class PluginBuilder
     /// <param name="order">Lower numbers appear first within the slot. The default is 100.</param>
     public void Add(string id, UiSlot slot, Func<Editor, Control> build, int order = 100)
     {
-        if (slot == UiSlot.Settings)
-            throw new ArgumentException("Use Settings to supply a page title.");
+        if (slot is UiSlot.Settings or UiSlot.Sidebar)
+            throw new ArgumentException("Use Settings or Panel for this slot.");
         Controls[id] = new(slot, build, order);
     }
+
+    /// <summary>Contribute a section of the inspector. The first visible section provides the heading.</summary>
+    /// <param name="id">Stable section ID.</param>
+    /// <param name="title">Heading shown above the inspector.</param>
+    /// <param name="visible">Return true when the section applies to this selection or window state.</param>
+    /// <param name="build">Build fresh content whenever the inspector refreshes.</param>
+    /// <param name="order">Lower numbers appear first.</param>
+    public void Inspector(
+        string id,
+        string title,
+        Func<Editor, bool> visible,
+        Func<Editor, Control> build,
+        int order = 100
+    ) => Controls[id] = new(UiSlot.Inspector, build, order, title, Visible: visible);
+
+    /// <summary>Register a full sidebar panel. The first visible panel by order replaces the selection inspector.</summary>
+    /// <param name="id">Stable panel ID.</param>
+    /// <param name="visible">Return true to request the sidebar. Call RefreshPanels after changing plugin state.</param>
+    /// <param name="build">Create the panel once for this window, including its own title and close button.</param>
+    /// <param name="order">Lower numbers take priority.</param>
+    public void Panel(string id, Func<Editor, bool> visible, Func<Editor, Control> build, int order = 100) =>
+        Controls[id] = new(UiSlot.Sidebar, build, order, Visible: visible);
 
     /// <summary>Adds a page to the Settings dialog. The editor reuses the page when Settings reopens.</summary>
     /// <param name="id">A unique control ID, or an existing page ID to replace.</param>
     /// <param name="title">Page name shown in the sidebar and above the content.</param>
     /// <param name="build">Return a new control for the page body. AtlasForge supplies the title and scrolling.</param>
     /// <param name="order">Lower numbers appear first. The plugin manager always comes last.</param>
-    /// <param name="icon">Name of an icon in assets/icons without the .svg extension. Defaults to settings.</param>
+    /// <param name="icon">Shared icon name or a handle from Icon. Defaults to settings.</param>
     public void Settings(
         string id,
         string title,
         Func<Editor, Control> build,
         int order = 100,
-        string icon = "settings"
-    ) => Controls[id] = new(UiSlot.Settings, build, order, title, icon, id);
+        UiIcon? icon = null
+    ) => Controls[id] = new(UiSlot.Settings, build, order, title, icon ?? (UiIcon)"settings", id);
 
     /// <summary>Removes a control or settings page. Its commands stay available.</summary>
     /// <param name="id">Exact ID used in Add or Settings.</param>
@@ -387,7 +481,7 @@ public sealed class PluginBuilder
 
     /// <summary>Handles map pointer events and editor key presses. Higher priorities run first. Later plugins win ties.</summary>
     /// <param name="run">Check the event type before using it. Set Handled to true to stop further plugin input handlers.</param>
-    /// <param name="priority">Higher priorities run first. Ties use reverse plugin order.</param>
+    /// <param name="priority">Positive priorities run before the active tool. Zero and negative priorities run after it. Ties use reverse plugin order.</param>
     public void Input(Action<Editor, RoutedEventArgs> run, int priority = 0) => Inputs.Add((priority, run));
 }
 
@@ -398,8 +492,9 @@ internal record Contribution(
     Func<Editor, Control> Build,
     int Order,
     string Title = "",
-    string Icon = "",
-    string PageId = ""
+    UiIcon? Icon = null,
+    string PageId = "",
+    Func<Editor, bool>? Visible = null
 );
 
 internal record EditorCommand(Func<Editor, CancellationToken, Task> Run, Shortcut? Shortcut);

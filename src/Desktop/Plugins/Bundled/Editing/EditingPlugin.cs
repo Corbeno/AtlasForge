@@ -13,6 +13,60 @@ namespace AtlasForge;
 /// <summary>Registers drawing tools, editing commands and pointer gestures.</summary>
 public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
 {
+    internal readonly List<Feature> Draft = [];
+    Feature? Drag;
+    Point DragAt;
+    bool OwnsTool => editor.CurrentTool is DrawingTool;
+
+    sealed class DrawingTool(EditingPlugin owner, string id) : IEditorTool, IPendingOperation
+    {
+        public void Activate(Editor editor) =>
+            editor.Surface.Cursor = new(
+                id == Drawing.Select ? StandardCursorType.Arrow : StandardCursorType.Cross
+            );
+
+        public void Input(Editor editor, RoutedEventArgs args) => owner.EditPointer(args);
+
+        public void CaptureLost(Editor editor) => owner.Drag = null;
+
+        public void Deactivate(Editor editor)
+        {
+            owner.Drag = null;
+            owner.Draft.Clear();
+            owner.StopPreview();
+        }
+
+        public void Cancel(Editor editor) => Cancel();
+
+        public void Cancel()
+        {
+            if (owner.transform != null)
+                owner.StopPreview();
+            else
+                owner.editor.FinishTool();
+        }
+
+        public bool IsPending => owner.Draft.Count > 0 || owner.Drag != null || owner.transform != null;
+        public bool CanCommit =>
+            owner.transform != null
+            || owner.Draft.DistinctBy(n => n.Key).Count() >= (id == Drawing.Area ? 3 : 2);
+
+        public void Commit()
+        {
+            if (CanCommit)
+            {
+                if (owner.transform != null)
+                    owner.AcceptTransform();
+                else
+                    owner.Finish();
+            }
+        }
+
+        public IEnumerable<Point> PreviewPoints =>
+            owner.Draft.Select(n => n.Position).Concat(owner.Drag == null ? [] : new[] { owner.DragAt });
+    }
+
+    UiIcon selectIcon = null!;
     readonly EditingKeys bindings = new();
     const KeyModifiers PickWay = KeyModifiers.Alt;
     const KeyModifiers BypassSnap = KeyModifiers.Alt;
@@ -20,7 +74,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
     Editor editor = null!;
     bool snap => editor.Preferences.Get("Snap", true);
     bool extendSelection;
-    internal readonly Button[] modes = new Button[Enum.GetValues<Tool>().Length];
+    internal readonly Button[] modes = new Button[Drawing.All.Length];
     Button? undo;
     Button? redo;
     Button finish = null!;
@@ -33,10 +87,17 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
     public void Configure(PluginBuilder p)
     {
         pluginId = p.Id;
+        selectIcon = p.Icon("editing.select", GetType().Assembly, "AtlasForge.Icons.select.svg");
+        var trash = p.Icon("editing.delete", GetType().Assembly, "AtlasForge.Icons.trash.svg");
         p.Service<ISnappingService>(this);
+        p.Overlay("editing.selection", 300, DrawSelection);
+        p.Overlay("editing.draft", 400, DrawDraft);
         p.On(EditorEvent.Starting, e => editor = e);
-        foreach (var tool in Enum.GetValues<Tool>())
-            p.Command(bindings.ForTool(tool), e => e.SetMode(tool));
+        foreach (var tool in Drawing.All)
+        {
+            p.Tool(tool, new DrawingTool(this, tool), tool == Drawing.Select);
+            p.Command(bindings.ForTool(tool), e => e.ActivateTool(tool));
+        }
         p.Command(bindings.Undo, _ => History(false));
         p.Command(bindings.Redo, _ => History(true));
         Operations(p);
@@ -47,23 +108,17 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
             else
                 Finish();
         });
-        p.Command(bindings.Cancel, e =>
-        {
-            if (transform != null)
-                StopPreview();
-            else
-                e.SetMode(Tool.Select);
-        });
+        p.Command(bindings.Cancel, e => e.CancelTool());
         p.Command(bindings.RemoveLast, e =>
         {
-            if (e.Draft.Count > 0)
+            if (Draft.Count > 0)
             {
-                if (extension != null && e.Draft.Count == 1)
+                if (extension != null && Draft.Count == 1)
                 {
-                    e.SetMode(Tool.Select);
+                    e.ActivateTool(Drawing.Select);
                     return;
                 }
-                e.Draft.RemoveAt(e.Draft.Count - 1);
+                Draft.RemoveAt(Draft.Count - 1);
                 RefreshHint();
             }
         });
@@ -82,7 +137,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         p.Add("drawing", UiSlot.Tools, _ => DrawingTools(), 10);
         p.Add("hint", UiSlot.Map, _ => DrawingHint());
         p.Add("delete", UiSlot.InspectorActions, e =>
-            e.CommandButton("Delete", "trash", bindings.Delete, flat: true)
+            e.CommandButton("Delete", trash, bindings.Delete, flat: true)
         );
         p.Settings("editing", "Editing", _ => EditingSettings(), 10);
         p.On(EditorEvent.DocumentChanged, UpdateHistory);
@@ -90,7 +145,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         p.On(EditorEvent.ToolChanged, e =>
         {
             extension = null;
-            UpdateTool(e.Mode);
+            UpdateTool(e.ActiveTool);
         });
         p.On(EditorEvent.OverviewChanged, _ => StopPreview());
         p.On(EditorEvent.Ready, _ => bindings.RemoveLast.PropertyChanged += ShortcutChanged);
@@ -99,7 +154,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         p.Gesture("Pick way through node", $"{PickWay} + click");
         p.Gesture("Finish drawing", "Double-click");
         p.Gesture("Bypass snapping", $"{BypassSnap} + click");
-        p.Input((_, args) => EditPointer(args));
     }
 
     void ShortcutChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args) =>
@@ -119,14 +173,14 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
     {
         if (!editor.ApplyPendingEdits())
             return;
-        if (editor.Draft.Count > 0)
+        if (Draft.Count > 0)
         {
-            if (extension != null && editor.Draft.Count == 1)
+            if (extension != null && Draft.Count == 1)
             {
-                editor.SetMode(Tool.Select);
+                editor.ActivateTool(Drawing.Select);
                 return;
             }
-            editor.Draft.RemoveAt(editor.Draft.Count - 1);
+            Draft.RemoveAt(Draft.Count - 1);
             RefreshHint();
             return;
         }
@@ -137,22 +191,22 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
 
     void Place(KeyModifiers mods, int clicks)
     {
-        if (editor.Mode == Tool.Point)
+        if (editor.ActiveTool == Drawing.Point)
         {
             var node = editor.Doc.Node(editor.Camera.World(editor.Mouse));
-            editor.SetMode(Tool.Select);
+            editor.ActivateTool(Drawing.Select);
             editor.Commit([node], node.Key, origin: pluginId);
             return;
         }
-        if (clicks >= 2 && editor.Draft.Count > 0)
+        if (clicks >= 2 && Draft.Count > 0)
         {
             Finish();
             return;
         }
         if (
             extension == null
-            && editor.Draft.Count >= 3
-            && (editor.Mouse - editor.Camera.Screen(editor.Draft[0].Position)).ToVector().Length < 10
+            && Draft.Count >= 3
+            && (editor.Mouse - editor.Camera.Screen(Draft[0].Position)).ToVector().Length < 10
         )
         {
             Finish(true);
@@ -160,20 +214,20 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         }
         var hit = SnapAt(editor.Mouse, mods);
         var n = hit?.Data ?? editor.Doc.Node(editor.Camera.World(editor.Mouse));
-        if (editor.Draft.LastOrDefault()?.Key == n.Key && editor.Draft.Count >= 2)
+        if (Draft.LastOrDefault()?.Key == n.Key && Draft.Count >= 2)
         {
             Finish();
             return;
         }
-        if (editor.Draft.LastOrDefault()?.Key != n.Key)
-            editor.Draft.Add(n);
+        if (Draft.LastOrDefault()?.Key != n.Key)
+            Draft.Add(n);
         RefreshHint();
     }
 
     /// <summary>Routes a map gesture to selection, node dragging or drawing in editing mode.</summary>
     void EditPointer(RoutedEventArgs args)
     {
-        if (editor.Camera.Overview || editor.ActiveTool != null)
+        if (editor.Camera.Overview || !OwnsTool)
             return;
         if (args is PointerReleasedEventArgs release)
         {
@@ -181,7 +235,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
             {
                 if (
                     !editor.HasDragged
-                    && editor.Mode == Tool.Select
+                    && editor.ActiveTool == Drawing.Select
                     && transform == null
                     && editor.ApplyPendingEdits()
                 )
@@ -235,7 +289,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         e.Handled = true;
         if (!editor.ApplyPendingEdits())
             return;
-        if (editor.Mode != Tool.Select)
+        if (editor.ActiveTool != Drawing.Select)
         {
             Place(e.KeyModifiers, e.ClickCount);
             return;
@@ -253,9 +307,9 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         extendSelection = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         if (!extendSelection && shape?.Data.Key.Type == Kind.Node)
         {
-            editor.Drag = shape.Data;
-            editor.DragAt = editor.Drag.Position;
-            editor.Select(editor.Drag.Key);
+            Drag = shape.Data;
+            DragAt = Drag.Position;
+            editor.Select(Drag.Key);
         }
         else
         {
@@ -305,24 +359,24 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
     /// <summary>Previews a dragged node or highlights the feature under the pointer.</summary>
     void HoverOrDrag(PointerEventArgs e, Point delta)
     {
-        if (editor.Drag != null)
+        if (Drag != null)
         {
             if (editor.HasDragged)
-                editor.DragAt = Mercator.Clamp(editor.Drag.Position + delta / editor.Camera.Scale);
+                DragAt = Mercator.Clamp(Drag.Position + delta / editor.Camera.Scale);
             editor.Surface.InvalidateVisual();
             return;
         }
         var previous = editor.Hover;
         editor.Hover =
-            editor.Mode == Tool.Select
+            editor.ActiveTool == Drawing.Select
                 ? editor.Doc.Index.Pick(
                     editor.Camera.World(editor.Mouse),
                     UiMetrics.PickRadius / editor.Camera.Scale,
                     waysOnly: e.KeyModifiers.HasFlag(PickWay)
                 )
-            : editor.Mode == Tool.Point ? null
+            : editor.ActiveTool == Drawing.Point ? null
             : SnapAt(editor.Mouse, e.KeyModifiers);
-        if (editor.Hover != previous || editor.Draft.Count > 0)
+        if (editor.Hover != previous || Draft.Count > 0)
             editor.Surface.InvalidateVisual();
     }
 
@@ -365,11 +419,11 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
             }
             return;
         }
-        if (editor.Drag is { } n)
+        if (Drag is { } n)
         {
-            editor.Drag = null;
+            Drag = null;
             if (editor.HasDragged)
-                editor.Commit([n with { Position = editor.DragAt }], n.Key, origin: pluginId);
+                editor.Commit([n with { Position = DragAt }], n.Key, origin: pluginId);
         }
     }
 
@@ -410,10 +464,10 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
     /// <param name="close">Join the last node to the first even for a way. Areas always close.</param>
     void Finish(bool close)
     {
-        if (editor.Mode is not (Tool.Way or Tool.Area))
+        if (editor.ActiveTool is not (Drawing.Way or Drawing.Area))
             return;
-        var ids = editor.Draft.Select(n => n.Key.Id).ToList();
-        bool area = editor.Mode == Tool.Area;
+        var ids = Draft.Select(n => n.Key.Id).ToList();
+        bool area = editor.ActiveTool == Drawing.Area;
         if (ids.Distinct().Count() < (area || close ? 3 : 2))
         {
             hint.Text = "Add more distinct nodes";
@@ -430,22 +484,22 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
                         ? [.. ids.AsEnumerable().Reverse().SkipLast(1), .. extension.Nodes]
                         : [.. extension.Nodes, .. ids.Skip(1)],
                 };
-        var additions = editor
-            .Draft.Where(n => !editor.Doc.Items.ContainsKey(n.Key))
+        var additions = Draft
+            .Where(n => !editor.Doc.Items.ContainsKey(n.Key))
             .DistinctBy(n => n.Key)
             .Append(way)
             .ToArray();
-        editor.SetMode(Tool.Select);
+        editor.ActivateTool(Drawing.Select);
         editor.Commit(additions, way.Key, origin: pluginId);
     }
 
-    void UpdateTool(Tool mode)
+    void UpdateTool(string? mode)
     {
         for (int i = 0; i < modes.Length; i++)
         {
             if (modes[i] == null)
                 continue;
-            bool active = editor.ActiveTool == null && i == (int)mode;
+            bool active = Drawing.All[i] == mode;
             modes[i].Background = active ? ActiveTool : Brushes.Transparent;
             var r = (StackPanel)modes[i].Content!;
             ((TextBlock)r.Children[1]).Foreground = active ? Mint : Palette.Text;
@@ -458,19 +512,20 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
     {
         if (hintBox == null)
             return;
-        hintBox.IsVisible = !editor.Camera.Overview && (editor.Mode != Tool.Select || transform != null);
+        hintBox.IsVisible =
+            OwnsTool && !editor.Camera.Overview && (editor.ActiveTool != Drawing.Select || transform != null);
         if (transform != null)
         {
             finish.IsVisible = finish.IsEnabled = true;
             hint.Text = transform.Name + " · Click to apply";
             return;
         }
-        finish.IsVisible = editor.Mode is Tool.Way or Tool.Area;
-        finish.IsEnabled = editor.Draft.Count >= (editor.Mode == Tool.Area ? 3 : 2);
+        finish.IsVisible = editor.ActiveTool is Drawing.Way or Drawing.Area;
+        finish.IsEnabled = Draft.Count >= (editor.ActiveTool == Drawing.Area ? 3 : 2);
         hint.Text =
-            editor.Mode == Tool.Point ? "Click to add a node"
-            : editor.Draft.Count == 0 ? "Click to start drawing"
-            : $"{editor.Draft.Count} nodes   ·   {bindings.RemoveLast.Keys} removes last";
+            editor.ActiveTool == Drawing.Point ? "Click to add a node"
+            : Draft.Count == 0 ? "Click to start drawing"
+            : $"{Draft.Count} nodes   ·   {bindings.RemoveLast.Keys} removes last";
         editor.Surface.InvalidateVisual();
     }
 
@@ -480,10 +535,10 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         var tools = Row(3);
         for (int i = 0; i < modes.Length; i++)
         {
-            var tool = (Tool)i;
+            var tool = Drawing.All[i];
             modes[i] = editor.CommandButton(
-                tool.ToString(),
-                tool.ToString().ToLowerInvariant(),
+                bindings.ForTool(tool).Id,
+                tool == Drawing.Select ? selectIcon : (UiIcon)bindings.ForTool(tool).Id.ToLowerInvariant(),
                 bindings.ForTool(tool),
                 flat: true
             );

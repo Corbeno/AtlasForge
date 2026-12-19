@@ -55,9 +55,6 @@ public class Camera
     /// <summary>Zoom at which live maps switch from overview tiles to editable features.</summary>
     public const double EditingZoom = MapDefaults.EditingZoom;
 
-    /// <summary>True below editing zoom for a live map. Local files stay in vector mode.</summary>
-    public bool UseTiles(bool localFile) => !localFile && Zoom < EditingZoom;
-
     /// <summary>World position shown at the middle of the surface.</summary>
     public Point Center = Mercator.Project(0, 0);
 

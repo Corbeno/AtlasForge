@@ -174,7 +174,7 @@ AtlasForge calls `Configure` once for each editor window. Use the [PluginBuilder
 | `Command(shortcut, run)` | Use the shortcut’s ID as the command name. Useful for replacing a built-in action. |
 | `RegisterShortcut(shortcut)` | List a [locally handled shortcut](#register-a-keyboard-shortcut) in Settings. |
 | `CommandAsync(id, run, shortcut)` | Register an awaitable action with a cancellation token. |
-| `Tool(id, tool)` | Register a primary map interaction. |
+| `Tool(id, tool, isDefault)` | Register a primary map interaction. |
 | `Service<T>(provider)` | Publish a window-scoped service. |
 | `OnDocumentChanged(run)` | Observe detailed document batches. |
 | `RemoveCommand(id)` | Remove an action and its shortcut. Remove its button separately. |
@@ -206,10 +206,48 @@ plugin.Command(showKeys, editor => editor.OpenSettings("keys"));
 
 With the Shortcuts plugin enabled, both keys appear under **Settings → Keybinds → My plugin**. Try changing F8 and reopening the editor. The saved choice follows the shortcut ID, so keep that ID stable even if you change the label. Create a new [Shortcut](src/Desktop/Plugins/Shortcut.cs) per window. Give it a unique ID, a section heading, a label, a scope and at least one valid key combination. Duplicate shortcut IDs cause plugin registration to fail.
 
-- `Command` and `CommandAsync` register their shortcuts automatically. Use `Editing` or `Overview` for one map mode, `Map` for both, `Tags` for editor text fields, or `Editor` for the whole main window. Normal typing stays in text fields. `Settings` applies to the settings window.
-- For a control that handles its own key events, call `plugin.RegisterShortcut(binding)` once in `Configure`. In the control’s key handler, check `binding.Matches(e)`, perform the action and set `e.Handled = true`. You control when the handler runs. The scope tells Settings where to check for conflicts. The [preset picker](src/Desktop/Plugins/Bundled/Presets/PresetPicker.cs) handles the `Presets` scope this way.
+- `Command` and `CommandAsync` register their shortcuts automatically. Use `Editing` or `Overview` for one map mode, `Map` for both, `TextInput` for editor text fields, or `Editor` for the whole main window. Normal typing stays in text fields. `Settings` applies to the settings window.
+- For a control that handles its own key events, call `plugin.RegisterShortcut(binding)` once in `Configure`. In the control’s key handler, check `binding.Matches(e)`, perform the action and set `e.Handled = true`. You control when the handler runs. The scope tells Settings where to check for conflicts. The [preset picker](src/Desktop/Plugins/Bundled/Presets/PresetPicker.cs) uses `ShortcutScope.Named("presets.picker", protectTyping: true)` this way. Use your own prefixed ID for an independent context. For automatic command lookup in a custom window, use `args.Handled = editor.DispatchShortcut(scope, args)` in its key handler.
 - Read `editor.Shortcuts` to list active bindings or `editor.GetShortcut("Undo")` to look one up. A missing binding returns `null`. Use `binding.Keys` for the current keys or `binding.Tip` for the label and keys. `editor.CommandButton` follows changes automatically.
 - Settings flags overlapping defaults and blocks conflicting edits. When two commands match, the editor checks commands in reverse registration order. Disabling a plugin hides its bindings and keeps its saved choices, even during **Reset all**. With Shortcuts disabled, commands still use their defaults.
+
+### Panels and plugin icons
+
+Use `Inspector` for a section that appears only for certain selections. This example also works for a relation without a map shape.
+
+```csharp
+plugin.Inspector("review.members", "Relation",
+    e => e.Selected?.Type == AtlasForge.Core.Kind.Relation,
+    e => Ui.Note($"Selected relation {e.Selected?.Id}"));
+```
+
+The first visible inspector section supplies the heading. Call `RefreshInspector()` when your rules change. This rebuilds controls, so apply pending edits first. Actions alone can show the selection inspector. Use `Panel` for a complete replacement with its own title and controls. The first visible panel by order wins. The editor builds each panel once.
+
+```csharp
+bool open = false;
+plugin.Panel("review.panel", e => open, e => Ui.Btn("Close", () =>
+{
+    open = false;
+    e.RefreshPanels();
+}));
+plugin.Command("review.open", e =>
+{
+    if (!e.ApplyPendingEdits()) return;
+    open = true;
+    e.RefreshPanels();
+});
+```
+
+Use `plugin.Icon` to load a single-path SVG sized for the standard icon canvas. For an embedded resource with logical name `Review.flag.svg`, use the following code inside `Configure`.
+
+```csharp
+var flag = plugin.Icon("review.flag", GetType().Assembly, "Review.flag.svg");
+plugin.Settings("review.options", "Review", e => Ui.Note("Review options"), icon: flag);
+```
+
+The returned handle also works with `Ui.Icon`, `Ui.Btn` and `editor.CommandButton`. You can pass a readable stream instead of an assembly and resource name. Dispose the stream after registration. Other plugins can use `editor.GetIcon("review.flag")` and fall back to a shared icon if it returns null.
+
+Status indicators use `UiSlot.Status`. Replace or remove them by ID. The defaults in display order are `vector.count`, `vector.gpu`, `live.progress`, `navigation.coordinates`, `navigation.zoom` and `changes.review`. Use `EditorEvent.Tick` for inexpensive updates.
 
 ### Feature menu
 
@@ -290,13 +328,17 @@ For a normal window the host calls `Configure`, then `Starting` and any [asynchr
 | --- | --- |
 | `Starting` | Set up the map before AtlasForge builds the layout. |
 | `Ready` | Change the finished window layout or inspect `SettingsContent`. |
+| `Opening` | Set the initial camera center and zoom. |
+| `RememberView` | Schedule a save for a view the user wants to keep. |
+| `Restarting` | Flush pending state before the next process starts. |
+| `Tick` | Refresh counters while the editor is open. |
 | `Opened` | Use the initial camera position. Map data may still be loading. |
 | `ViewChanged` | Reposition an overlay after a pan, zoom or resize. Keep this fast. |
 | `DocumentReplaced` | Drop references to the old document. The selection may still be changing. |
 | `DocumentSaved` | Refresh after a successful full save changes the comparison baseline. |
 | `DocumentChanged` | Read updated data after edits, undo, redo or downloads. |
 | `SelectionChanged` | Read `Selected`, which can be null. |
-| `ToolChanged` | Read `ActiveTool` for a plugin tool or `Mode` for a built-in tool. |
+| `ToolChanged` | Read `ActiveTool` for the ID and `CurrentTool` for the instance. |
 | `PointerCaptureLost` | Clear any drag in progress, even if the pointer left the window. |
 | `InspectorClearing` | Release references to controls that are about to leave the inspector. |
 | `OverviewChanged` | Check `Camera.Overview` to switch between overview and editing controls. |
@@ -311,21 +353,18 @@ Use the [Editor](src/Desktop/UI/Editor.cs) passed to your callback. It is an Ava
 | `Doc` | Current map data and edit history. Read it again after a document change. |
 | `Selected` | Last selected feature key, or null. Call `Select(key)` to select one or `Select(null)` to clear it. |
 | `Selection` | All highlighted keys in selection order. Call `SelectMany(keys)` to replace them. The last key drives the inspector. |
-| `Mode` | Current tool. `SetMode` changes tools and clears the selection and unfinished drawing. |
-| `Draft` | Nodes in the unfinished drawing, in click order. Some may be new. |
+| `ActiveTool` | Current tool ID. Call `ActivateTool(id)` to switch and `FinishTool()` to return to the default. |
+| `PendingOperation` | Current unfinished tool operation, or null. |
 | `Hover` | Shape under the pointer or snap target, if any. |
 | `Mouse` | Pointer position on the map surface. Convert it with `editor.Camera.World(editor.Mouse)`. |
-| `Drag` | Node being dragged, or null. |
-| `DragAt` | Preview position of that node in map coordinates. Only use it while `Drag` has a value. |
 | `Camera` | Map center, size and zoom. Call `View()` after moving it. Use `View(false)` for a temporary view. |
 | `Map` | Map renderer. A custom `BuildMesh` function runs on multiple worker threads. Keep UI work out of it. |
-| `SidePanel` | Set a control to replace the inspector in the resizable right sidebar. Apply pending edits before opening. Set null to restore the inspector. |
+| `SidePanel` | Read the current full panel. Call `RefreshPanels()` when visibility changes. |
 | `Surface` | Overlay that receives pointer events. Use `args.GetPosition(editor.Surface)` for a pointer event. |
-| `OverviewTiles` | Overview tile manager. `Ready` counts loaded tiles and `Total` counts visible tiles. |
-| `Downloads` | OSM data loader. Read `Downloads.Live` and `Downloads.Error` when `Downloads.LiveChanged` fires. Unsubscribe in `Closed`. |
+| `TileSource` | Active overview tile provider, or null. |
+| `DataSource` | Active provider of editable data. Check `Online` before starting a network request. |
 | `PressPosition` | Where the current press began on the map. Subtract this from `Mouse` to measure a drag. |
 | `HasDragged` | True after the pointer travels beyond the editor’s click threshold. |
-| `OverviewEnabled` | Allow overview tiles at low zoom. The live plugin enables this. |
 | `ViewButton` | Button that opens the View menu. A layer can highlight it when active. |
 | `DocumentName` | Name shown in the title bar. |
 | `Gestures` | Action names and mouse gestures supplied by active plugins. |
@@ -466,9 +505,9 @@ public sealed class InspectNode : IAtlasPlugin, IEditorTool
 }
 ```
 
-`editor.Tools` lists registered IDs. `ActivateTool(id)` returns false for unknown IDs, busy or overview mode, or invalid pending input. Switching tools clears selection and the current drawing. While a plugin tool is active, `ActiveTool` holds its ID and `Mode` is `Tool.Select`. The bundled editing plugin yields pointer input. The active tool sees map input and keys outside text boxes before general handlers. Mark consumed input handled. Use `press.Pointer.Capture(editor.Surface)` for a drag and clear drag state in `CaptureLost`.
+`editor.Tools` lists registered IDs. Pass `isDefault: true` to `plugin.Tool` to choose the initial tool. The last default wins. Editing registers `editing.select` as the default alongside `editing.point`, `editing.way` and `editing.area`. `ActivateTool(id)` returns false for unknown IDs, busy or overview mode, or invalid pending input. Switching tools clears selection and the current drawing. Handlers with positive priority run first, followed by the active tool and then handlers at zero or below. Text boxes skip the active tool. Mark consumed input handled. Use `press.Pointer.Capture(editor.Surface)` for a drag and clear drag state in `CaptureLost`.
 
-Implement optional `Activate`, `Cancel` and `Deactivate` methods for setup and cleanup. Escape calls `Cancel` and returns to Select. Switching tools, entering overview, replacing the document and closing the window call `Deactivate`. Use `SetMode(Tool.Select)` to finish programmatically. Watch `ToolChanged` to refresh toolbar state.
+Implement optional `Activate`, `Cancel` and `Deactivate` methods for setup and cleanup. Editing binds Escape to `editor.CancelTool()`. By default, cancellation exits the tool. The active tool can consume the key first, cancel one step, or call `editor.FinishTool()` to exit. Switching tools, entering overview, replacing the document and closing the window call `Deactivate`. Implement `IPendingOperation` on the tool for unfinished work. Report `IsPending` so closing warns the user. Implement `CanCommit`, `Commit()` and `Cancel()` and optionally supply world positions in `PreviewPoints` for other overlays. Keep the actual preview on the tool and clear it during deactivation. Watch `ToolChanged` to refresh toolbar state.
 
 ## Run background work
 
@@ -530,7 +569,7 @@ To add downloaded data to the current map instead, call `await editor.MergeAsync
 
 **Saving and exporting**
 
-Finish or cancel any drawing in `editor.Draft` and apply pending edits before saving. Use the same `diff` value for `Snapshot` and `Osm.Save`.
+Check `editor.PendingOperation` for unfinished work and apply pending edits before saving. Use the same `diff` value for `Snapshot` and `Osm.Save`.
 
 | Goal | Data to capture on the UI thread | After the file is written |
 | --- | --- | --- |
@@ -603,6 +642,41 @@ public sealed class Marker : IAtlasPlugin
 }
 ```
 
+### Draw a layer or change a style
+
+Use `Overlay` for Avalonia drawing above the GPU and overview tiles. Coordinates are logical pixels. Call `e.Surface.InvalidateVisual()` after your state changes. Controls added through `UiSlot.Map` appear above these layers.
+
+```csharp
+plugin.Overlay("review.marker", 350, (e, dc) =>
+{
+    if (e.Camera.Overview) return;
+    var center = e.Camera.Screen(e.Camera.Center);
+    dc.DrawEllipse(Avalonia.Media.Brushes.Gold, null, center, 4, 4);
+});
+```
+
+Lower orders draw first. The defaults are `display.labels` at 200, `editing.selection` at 300, `editing.draft` at 400 and `navigation.scale` at 500. Reuse an ID to replace a layer or call `plugin.RemoveOverlay(id)`.
+
+Use `MapStyle` to change one aspect of the vector map. VectorMap supplies `vector.default` at order 0. Each rule receives the result of the previous rule. Return the unmodified style for other features.
+
+```csharp
+plugin.MapStyle("review.roads", 100, (shape, style) =>
+    shape.Data.Get("highway") == "residential"
+        ? style with { Stroke = style.Stroke with { Color = 0xFF8800 } }
+        : style);
+```
+
+Rules run concurrently on mesh workers. Keep them free of UI access. Colors are RGB integers. Use `Fill` for areas, `Point` and `Size` for nodes, and `Label` and `Priority` for text. Set `Label` to null to hide it. Use `RemoveMapStyle(id)` to remove a rule. If you supply your own mesh builder, capture `var style = editor.StyleResolver();` once and call `Mesh.Build(cell, shapes, style)`. Without VectorMap, a renderer can install its own `BuildMesh` callback.
+
+### Provide map data or tiles
+
+See [the source interfaces](src/Desktop/Plugins/MapSources.cs) and [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs). Register an implementation using `plugin.DataSource(source)` or `plugin.TileSource(tiles)` in `Configure`. Each has one active provider per window. The last registration of each type wins. Use `LoadAfter("live")` to replace the defaults. `GetServices<IDataSource>()` lists providers by plugin ID.
+
+- `IDataSource` receives view updates. Set `editor.IsLocal = false` when starting a connected map. Respect `IsLocal` and `Online` before requesting data. Use `MergeAsync` on the UI thread, cancel outstanding requests in `Reset` on document replacement, and release timers and network resources in `Closed`.
+- `ITileSource.UseOverview(camera)` chooses the zoom boundary. Local documents stay editable. Use `ViewChanged` to request tiles, expose `IsReady` for labels, and paint cached results in `Draw`. The host draws this layer only in overview. Invalidate the surface when new images arrive.
+- Register `plugin.Service<IBackgroundLayer>(layer)` to let VectorMap reduce polygon opacity when your background is active. Imagery uses this for its satellite layer. Display publishes `IVertexDisplay` for node visibility.
+- Navigation restores the camera in `Opening` and schedules saves on `RememberView`. Use `View(false)` for temporary moves. A replacement can handle these events and flush on `Restarting` and `Closed`.
+
 ### Choose what to change
 
 | Pass and shader ID | Order | What it draws |
@@ -614,7 +688,7 @@ public sealed class Marker : IAtlasPlugin
 - **Change colors or vertex positions** with `p.Shader(id, vertex, fragment)`. Use an existing shader ID and preserve the attributes and uniforms its pass supplies. See the [vector](src/Desktop/Plugins/Bundled/VectorMap/Shaders) and [imagery](src/Desktop/Plugins/Bundled/Imagery/Shaders) stages. Omit `#version`. AtlasForge supplies GLSL 330 core or ES 300.
 - **Insert a layer** with `p.RenderPass(id, order, create, ...shaderIds)`. Use a new ID and order 250 to draw over polygons and under roads. Declare every program you use. A pass can use several programs or none. Only programs requested by active passes are linked.
 - **Replace a pass** by registering its ID with your own factory. Use `p.RemoveRenderPass("line")` to hide strokes entirely. Shader IDs and pass IDs are independent. The last registration for each ID wins.
-- **Replace all map drawing** by removing all three passes and adding your own. You can clear the framebuffer yourself, draw offscreen and run multiple passes. Avalonia controls, labels and overview tiles sit above the GL surface. Set `editor.OverviewEnabled = false` in `Starting` if you provide your own world map.
+- **Replace all map drawing** by removing all three passes and adding your own. You can clear the framebuffer yourself, draw offscreen and run multiple passes. Avalonia controls, labels and overview tiles sit above the GL surface. Register a tile provider that returns false from `UseOverview` to keep the GPU surface visible at every zoom.
 
 ### Use the context safely
 
@@ -677,6 +751,20 @@ runtimes/linux-x64/libexample.so
 
 Use `lib/` for private managed DLLs named after their assemblies. Leave host libraries and other plugins out of the package. Native libraries are materialized in a temporary directory for the current runtime on demand. Use a simple library name for P/Invoke. Open assets with `using var stream = plugin.OpenAsset("styles/roads.json");` and handle a null result. The archive and its expanded contents each have a 256 MiB limit and there can be at most 4,096 entries. Changing any archive bytes requires renewed approval. Managed and native code run with the user's permissions.
 
+## Migrate an existing plugin
+
+Rebuild against the updated SDK. The existing keybind IDs, view file and preference keys still work. Update these calls in source before rebuilding.
+
+| Previous API | Current API |
+| --- | --- |
+| `SetMode(Tool.Point)` | `ActivateTool("editing.point")`. Check the return value because the provider may be disabled. |
+| `Mode`, `Draft`, `Drag` and `DragAt` | Read `ActiveTool` and `PendingOperation`. Keep preview state on the tool. |
+| `ShortcutScope.Tags` and `ShortcutScope.Presets` | Use `TextInput` or `Named("presets.picker", true)`. Use `Overlaps` to compare scopes. |
+| Assigning `SidePanel` | Register a panel and call `RefreshPanels()`. |
+| `Map.Imagery` and `Map.Nodes` | Read `GetServices<IBackgroundLayer>()` and `GetService<IVertexDisplay>()`. |
+| `Downloads` and `OverviewTiles` | Use `DataSource` and `TileSource`. A provider may be absent. |
+| `Mesh.Build(cell, shapes)` | Supply a third argument from `editor.StyleResolver()` or a custom style function. |
+
 ## Build a bundled plugin separately
 
 Each bundled folder contains a project and a [manifest](src/Desktop/Plugins/Bundled/Editing/Manifest.cs). Build one from the repository root with the following command.
@@ -687,7 +775,7 @@ dotnet build src/Desktop/Plugins/Bundled/Editing/Editing.csproj -c Release
 
 The result is `src/Desktop/Plugins/Bundled/Editing/bin/Release/net10.0/AtlasForge.Bundled.Editing.dll`. The application build copies all eleven DLLs to `Bundled/` beside the executable. Publish keeps this directory external even with `PublishSingleFile=true`. Distribute the directory with the executable. The app recognizes installed bundled files from a fixed list. Additional plugins belong in the user import flow.
 
-A bundled plugin can also be installed as an import in a host without that bundled copy. To run a fork alongside an installed copy, give the fork a distinct manifest ID and assembly name. Disable the original when both would handle the same events. Rebuild old plugins against `AtlasForge.PluginApi` and add a manifest. Replace direct collection writes with transactions, history stack reads with counts and assignments to Doc or Mode with Replace or SetMode.
+A bundled plugin can also be installed as an import in a host without that bundled copy. To run a fork alongside an installed copy, give the fork a distinct manifest ID and assembly name. Disable the original when both would handle the same events. Rebuild old plugins against `AtlasForge.PluginApi` and add a manifest. Replace direct collection writes with transactions, history stack reads with counts and assignments to Doc with Replace. Use ActivateTool for tool changes.
 
 Use `plugin.EmbeddedShader(GetType().Assembly, "line")` with resources named `AtlasForge.Shaders.line.vert` and `AtlasForge.Shaders.line.frag`. The shared [build properties](src/Desktop/Plugins/Bundled/Plugin.props) set the resource names. Presets embeds its own catalogs.
 
@@ -722,6 +810,22 @@ The editor supplies the window, map surface, document, selection, settings shell
 | [Display](src/Desktop/Plugins/Bundled/Display/DisplayPlugin.cs) | Label and node visibility |
 | [Imagery](src/Desktop/Plugins/Bundled/Imagery/ImageryPlugin.cs) | Satellite textures, shaders, alignment, controls, credits and cleanup |
 | [Shortcuts](src/Desktop/Plugins/Bundled/Shortcuts/ShortcutsPlugin.cs) | Shortcut preferences, key editor and gesture list |
+
+### Verify all eleven plugins against the packaged SDK
+
+Build the Release app and [pack the SDK](#build-without-a-source-checkout) first. From the repository root run the following commands. The public build uses a separate output directory. Tags retains its declared optional reference to the Presets project. The host API comes from NuGet.
+
+```sh
+dotnet msbuild tests/PublicPlugins.proj -m:1 -warnaserror
+```
+
+From a writable scratch directory such as `bin/verify-ui`, run the following command on a desktop with a GPU. Only use DLLs you built and trust. This test explicitly approves the eleven DLLs from `bin/public-plugins` in a temporary profile.
+
+```sh
+dotnet ../Release/net10.0/AtlasForge.dll --smoke --presets --detail --imports --sdk-plugins
+```
+
+Check the end of `results.txt` for `All 11 plugins ran and stopped as imports.` Omit `--sdk-plugins` to test the DLLs shipped with the app.
 
 ## Replace a built-in action
 

@@ -1,0 +1,49 @@
+using Avalonia.Media;
+
+namespace AtlasForge;
+
+/// <summary>Receives camera updates for editable data. Use Editor.MergeAsync and cancel outstanding work on Reset.</summary>
+public interface IDataSource
+{
+    /// <summary>Whether network requests are allowed.</summary>
+    bool Online { get; set; }
+
+    /// <summary>Refresh the visible area. Avoid network work for local documents.</summary>
+    void ViewChanged(Editor editor);
+
+    /// <summary>Cancel downloads and discard document-specific state.</summary>
+    void Reset();
+}
+
+/// <summary>Low zoom map provider. The host selects the last registered provider.</summary>
+public interface ITileSource
+{
+    /// <summary>Return true to display overview tiles at this camera position.</summary>
+    bool UseOverview(Camera camera);
+
+    /// <summary>All visible tiles have arrived.</summary>
+    bool IsReady { get; }
+
+    /// <summary>Start or cancel work based on Camera.Overview and invalidate the surface when ready.</summary>
+    void ViewChanged(Editor editor);
+
+    /// <summary>Paint in logical pixels below the registered overlays.</summary>
+    void Draw(Editor editor, DrawingContext context);
+}
+
+/// <summary>Display preferences shared by vector and overlay plugins.</summary>
+public interface IVertexDisplay
+{
+    /// <summary>Whether to show untagged vertices when zoomed in.</summary>
+    bool Nodes { get; }
+
+    /// <summary>Invalidate any overlays that depend on vertex visibility.</summary>
+    event Action? Changed;
+}
+
+/// <summary>Background visibility used by vector layers when choosing fill opacity.</summary>
+public interface IBackgroundLayer
+{
+    /// <summary>True while this layer is visible.</summary>
+    bool Active { get; }
+}

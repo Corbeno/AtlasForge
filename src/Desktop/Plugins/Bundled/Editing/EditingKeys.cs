@@ -454,13 +454,13 @@ internal sealed class EditingKeys
 
     /// <summary>Gets the built-in shortcut that activates a map tool.</summary>
     /// <param name="tool">Tool to look up.</param>
-    public Shortcut ForTool(Tool tool) =>
+    public Shortcut ForTool(string tool) =>
         tool switch
         {
-            Tool.Select => Select,
-            Tool.Point => Point,
-            Tool.Way => Way,
-            Tool.Area => Area,
+            Drawing.Select => Select,
+            Drawing.Point => Point,
+            Drawing.Way => Way,
+            Drawing.Area => Area,
             _ => throw new ArgumentOutOfRangeException(nameof(tool)),
         };
 }

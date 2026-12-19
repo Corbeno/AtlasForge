@@ -10,7 +10,7 @@ partial class Editor
     /// <summary>Show the available commands for Selection at the map pointer.</summary>
     public void OpenFeatureMenu()
     {
-        if (Camera.Overview || Mode != Tool.Select || Selected == null || !ApplyPendingEdits())
+        if (Camera.Overview || Selected == null || !ApplyPendingEdits())
             return;
         featureMenu?.Close();
         var menu = new ContextMenu { Placement = PlacementMode.Pointer };
@@ -41,7 +41,7 @@ partial class Editor
             var action = new MenuItem { Header = header, Tag = id };
             action.Click += (_, _) =>
             {
-                if (Doc != document || Selection != selection || Camera.Overview || Mode != Tool.Select)
+                if (Doc != document || Selection != selection || Camera.Overview)
                     return;
                 menu.Close();
                 Mouse = position;

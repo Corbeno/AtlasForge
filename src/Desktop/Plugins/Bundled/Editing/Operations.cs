@@ -74,7 +74,7 @@ public sealed partial class EditingPlugin
         {
             p.Command(action, e =>
             {
-                if (e.ActiveTool == null)
+                if (OwnsTool)
                     RunOperation(action);
             });
             if (action == bindings.Place || action == bindings.Follow)
@@ -208,7 +208,7 @@ public sealed partial class EditingPlugin
     {
         if (
             editor.Camera.Overview
-            || editor.Drag != null
+            || Drag != null
             || boxing
             || draggingSelection
             || !editor.ApplyPendingEdits()
@@ -224,7 +224,7 @@ public sealed partial class EditingPlugin
             }
             if (action == bindings.Place)
             {
-                if (editor.Mode != Tool.Select)
+                if (editor.ActiveTool != Drawing.Select)
                     Place(KeyModifiers.None, 1);
                 else
                     editor.Select(
@@ -237,7 +237,7 @@ public sealed partial class EditingPlugin
                 Follow();
                 return;
             }
-            if (editor.Mode != Tool.Select || (editor.Selected == null && action != bindings.Paste))
+            if (editor.ActiveTool != Drawing.Select || (editor.Selected == null && action != bindings.Paste))
                 return;
             var edit = new FeatureEdit(editor.Doc, editor.Selection);
             if (action == bindings.Copy)

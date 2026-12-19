@@ -191,8 +191,8 @@ Open **AtlasForge.slnx** for the application, libraries, plugins and tests. The 
 
 | Project | Responsibility | Project references |
 | --- | --- | --- |
-| `src/Core` | OSM features, editing history, file and network I/O, camera, view storage and spatial index | None |
-| `src/Rendering` | Geometry, OpenGL resources, draw passes, raster tiles, labels and editing overlays | Core |
+| `src/Core` | OSM features, editing history, file I/O, network helpers, camera and spatial index | None |
+| `src/Rendering` | Mesh construction, OpenGL resources, raster math, label layout and the overlay surface | Core |
 | `src/Desktop/AtlasForge.PluginApi.csproj` | Window, public API including `ISnappingService`, plugin loader, settings and development hooks | Core, Rendering |
 | `src/Desktop/Plugins/Bundled/*` | One feature and manifest per DLL | PluginApi and declared provider projects |
 | `AtlasForge.csproj` | Application startup, packaging and offscreen diagnostics | PluginApi and the plugin projects used by diagnostics |
@@ -229,8 +229,8 @@ See [Draw on the GPU](PLUGINS.md#draw-on-the-gpu) for a working plugin, pass ord
 | Toolbar and inspector icons | [assets/icons](assets/icons) |
 | Window, panel, text and button colors | [Theme.cs](src/Desktop/UI/Theme.cs) |
 | Typography, control sizes, click targets and UI timers | [UiMetrics.cs](src/Desktop/UI/UiMetrics.cs) |
-| Road, fill, point and label colors | [MapColors.cs](src/Rendering/Styles/MapColors.cs) |
-| Line widths, outlines and dash patterns | [StrokeStyles.cs](src/Rendering/Styles/StrokeStyles.cs) |
+| Road, fill and point colors | [MapColors.cs](src/Desktop/Plugins/Bundled/VectorMap/MapColors.cs) |
+| Line widths, outlines and dash patterns | [StrokeStyles.cs](src/Desktop/Plugins/Bundled/VectorMap/StrokeStyles.cs) |
 | Zoom visibility, label spacing and rendering budgets | [RenderMetrics.cs](src/Rendering/Styles/RenderMetrics.cs) |
 | Camera, spatial grid, OSM tag limits | [MapDefaults.cs](src/Core/Map/MapDefaults.cs) |
 | Request concurrency, limits and timing | [DownloadLimits.cs](src/Core/IO/DownloadLimits.cs) |
@@ -255,7 +255,7 @@ Install the .NET 10 SDK. On Windows, double-click `dev.cmd`. On Windows or Linux
 dotnet watch run
 ```
 
-Keep the terminal open and save a C# edit. For a quick check, zoom in to a building, then change the building outline width in `StrokeStyles.Building` in `src/Rendering/Styles/StrokeStyles.cs`. The Debug build refreshes the map and labels in the open window. Undo the source change and save again to restore the width. Compatible updates keep the document, undo history and camera in place. The inspector skips its rebuild while it has keyboard focus or pending tag edits.
+Keep the terminal open and save a C# edit. For a quick check, zoom in to a building, then change the building outline width in `StrokeStyles.Building` in `src/Desktop/Plugins/Bundled/VectorMap/StrokeStyles.cs`. The Debug build refreshes the map and labels in the open window. Undo the source change and save again to restore the width. Compatible updates keep the document, undo history and camera in place. The inspector skips its rebuild while it has keyboard focus or pending tag edits.
 
 Hot Reload updates method bodies. Rebuild and restart after changing constants, embedded icons or startup-only controls. Save map edits first, then press **Ctrl+R** in the watch terminal to rebuild and restart. **Ctrl+C** stops the watcher. The published executables do not watch source files.
 
@@ -279,7 +279,7 @@ dotnet publish AtlasForge.csproj -c Release -r win-x64 --self-contained true -p:
 dotnet publish AtlasForge.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
 ```
 
-The `--smoke --presets --detail --imports` test creates a temporary profile, excludes bundled discovery, imports and approves all eleven plugin DLLs, exercises the editor and checks shutdown. The regular smoke run uses bundled discovery. See [SDK packaging](PLUGINS.md#build-without-a-source-checkout) for the local NuGet feed.
+The `--smoke --presets --detail --imports` test creates a temporary profile, excludes bundled discovery, imports and approves all eleven plugin DLLs, exercises the editor and checks shutdown. The regular smoke run uses bundled discovery. To test the same sources built against the packaged public SDK, follow [Verify all eleven plugins](PLUGINS.md#verify-all-eleven-plugins-against-the-packaged-sdk). See [SDK packaging](PLUGINS.md#build-without-a-source-checkout) for the local NuGet feed.
 
 The xUnit suite runs offline after restore without a desktop or GPU. The additional executable self-check covers projection, tile coverage, JSON, picking, shared-node styling, label stability, edits, overlap behavior, undo, deletion, XML and change export. The smoke test needs a desktop and GPU. It runs the editor offscreen and checks rendering, editing interactions and overview transitions. Diagnostics append to `results.txt` and overwrite `preview.png` in the working directory. Use a writable scratch folder. Passing an OSM XML path as the sole argument opens it with downloads paused.
 

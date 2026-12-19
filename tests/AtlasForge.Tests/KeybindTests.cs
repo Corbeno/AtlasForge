@@ -22,7 +22,13 @@ public class KeybindTests
         {
             p.Command(p.Id + ".action", _ => { });
             p.RegisterShortcut(
-                new Shortcut("test.local", "Test", "Find", ShortcutScope.Presets, [new(K.F7)])
+                new Shortcut(
+                    "test.local",
+                    "Test",
+                    "Find",
+                    ShortcutScope.Named("test.local", true),
+                    [new(K.F7)]
+                )
             );
         }
     }
@@ -36,7 +42,7 @@ public class KeybindTests
         var store = new KeybindStore(registry.Shortcuts);
         var key = new KeyEventArgs { Key = K.F7 };
         Assert.True(local.Matches(key));
-        Assert.False(registry.Shortcut(null!, key, ShortcutScope.Presets));
+        Assert.False(registry.Shortcut(null!, key, ShortcutScope.Named("test.local", true)));
         Assert.NotNull(store.Warning(local, [new(K.A)]));
         registry.Activate(new PluginEntry("two", "Two", () => new LocalPlugin()), Path.GetTempPath());
         Assert.False(registry.HasCommand("two.action"));
@@ -62,7 +68,7 @@ public class KeybindTests
         Assert.False(keys["Select"].Matches(save));
         var find = new KeyEventArgs { Key = K.F, KeyModifiers = KeyModifiers.Control };
         Assert.Same(keys["Find"], Assert.Single(keys.Values, b => b.Matches(find)));
-        foreach (var tool in Enum.GetValues<Tool>())
+        foreach (var tool in new[] { "Select", "Point", "Way", "Area" })
             Assert.Contains(keys[tool.ToString()], keys.Values);
     }
 
