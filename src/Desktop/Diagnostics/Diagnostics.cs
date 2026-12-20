@@ -308,6 +308,35 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         }
     }
 
+    static void ExerciseImageryCache()
+    {
+        using var layer = new ImageryLayer(() => { }, _ => { });
+        var first = new Raster(16, 100, 100);
+        var camera = new Camera
+        {
+            Zoom = 16,
+            Size = new(256, 256),
+            Center = first.Bounds.Center,
+        };
+        layer.Update(camera, true, false, default);
+        var original = new RenderTargetBitmap(new(256, 256));
+        layer.Store(first, original);
+        camera.Center = new Raster(16, 101, 100).Bounds.Center;
+        layer.Update(camera, true, false, default);
+        // Simulate past downloads without network access or full-size textures.
+        for (int i = 0; i < RenderMetrics.TileCacheSize; i++)
+            layer.Store(new Raster(16, 200 + i, 100), new RenderTargetBitmap(new(1, 1)));
+        camera.Center = first.Bounds.Center;
+        layer.Update(camera, true, false, default);
+        if (
+            layer.Ready != 1
+            || layer.Images[first] != original
+            || layer.Images.Count > RenderMetrics.TileCacheSize + 1
+        )
+            throw new Exception("Panning back lost cached imagery or exceeded the cache budget.");
+        Program.Log("Offline imagery reuse after panning passed.");
+    }
+
     /// <summary>Checks map display choices, imagery alignment and filtering.</summary>
     async Task ExerciseViewMenu()
     {
@@ -888,6 +917,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                 throw new Exception("Live error toast stayed visible after clearing the error.");
             Program.Log("Live error toast and details passed.");
         }
+        ExerciseImageryCache();
         await ExerciseViewMenu();
         await ExerciseKeybinds();
         var searchKey = new KeyEventArgs

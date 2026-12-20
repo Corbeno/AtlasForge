@@ -40,6 +40,7 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
     readonly Dictionary<Raster, Bitmap> images = new();
     readonly HashSet<Raster> needed = new();
     readonly DispatcherTimer timer = new();
+    Rect view;
     DateTimeOffset retry;
     bool online;
     bool disposed;
@@ -72,6 +73,55 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
         return Raster.Visible(view, z).OrderBy(k => (k.Bounds.Center - view.Center).ToVector().Length);
     }
 
+    // Count distance in tiles at the cached resolution so a previous deep zoom
+    // cannot crowd out an entire neighborhood after zooming out.
+    static double DistanceSquared(Raster key, Rect view)
+    {
+        var bounds = key.Bounds;
+        var dx = Math.Max(0, Math.Max(view.Left - bounds.Right, bounds.Left - view.Right));
+        var dy = Math.Max(0, Math.Max(view.Top - bounds.Bottom, bounds.Top - view.Bottom));
+        return (dx * dx + dy * dy) / ((double)key.Span * key.Span);
+    }
+
+    internal static IEnumerable<Raster> Evictions(
+        IReadOnlyCollection<Raster> cached,
+        HashSet<Raster> required,
+        Rect view,
+        int zoom,
+        int capacity
+    )
+    {
+        if (cached.Count <= capacity)
+            return [];
+        // Never charge visible tiles or their required fallbacks against the offscreen budget.
+        var excess = cached.Count - required.Count(cached.Contains) - capacity;
+        if (excess <= 0)
+            return [];
+        var candidates = cached.Where(k => !required.Contains(k));
+        double Score(Raster k) => DistanceSquared(k, view) + Math.Pow(k.Z - zoom, 2);
+        if (excess == 1)
+            return [candidates.MaxBy(Score)];
+        return candidates.OrderByDescending(Score).Take(excess).ToArray();
+    }
+
+    internal void Store(Raster key, Bitmap image)
+    {
+        images.Add(key, image);
+        TrimCache();
+        redraw();
+    }
+
+    void TrimCache()
+    {
+        if (visible.Count == 0 || images.Count <= RenderMetrics.TileCacheSize)
+            return;
+        foreach (var key in Evictions(images.Keys, needed, view, visible[0].Z, RenderMetrics.TileCacheSize))
+        {
+            images.Remove(key, out var victim);
+            victim!.Dispose();
+        }
+    }
+
     Raster Available(Raster key)
     {
         while (key.Z > FallbackZoom && missing.Contains(key))
@@ -91,19 +141,25 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
         Active = enabled;
         online = network;
         Shift = offset.Project(camera.Center);
+        view = new(camera.View.TopLeft - Shift, camera.View.Size);
         visible.Clear();
         if (enabled)
             visible.AddRange(Coverage(camera, Shift));
         needed.Clear();
         foreach (var key in visible)
             needed.Add(Available(key));
+        TrimCache();
+        // Finish requests just outside the viewport without starting offscreen downloads.
         foreach (var (key, request) in pending)
-            if (!online || !needed.Contains(key))
+            if (
+                !online
+                || visible.Count == 0
+                || !needed.Contains(key) && (key.Z != visible[0].Z || DistanceSquared(key, view) > 1)
+            )
                 request.Cancel();
         if (!enabled)
         {
             timer.Stop();
-            missing.Clear();
             return;
         }
         if (!online)
@@ -180,7 +236,7 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
         try
         {
             var image = await Task.Run(() => Fetch(key, request.Token), request.Token);
-            if (disposed || request.IsCancellationRequested)
+            if (disposed || request.IsCancellationRequested && image == null)
             {
                 image?.Dispose();
                 return;
@@ -190,18 +246,12 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
                 if (missing.Count >= RenderMetrics.TileCacheSize * 4)
                     missing.RemoveWhere(k => !visible.Any(v => k.Bounds.Intersects(v.Bounds)));
                 missing.Add(key);
-                needed.Remove(key);
-                needed.Add(Available(key));
+                if (needed.Remove(key))
+                    needed.Add(Available(key));
                 return;
             }
-            images.Add(key, image);
-            while (images.Count > Math.Max(RenderMetrics.TileCacheSize, needed.Count))
-            {
-                var old = images.Keys.First(k => !needed.Contains(k));
-                images.Remove(old, out var victim);
-                victim!.Dispose();
-            }
-            redraw();
+            // A completed response can reach the UI just after a pan canceled its request.
+            Store(key, image);
         }
         catch (Exception e)
         {

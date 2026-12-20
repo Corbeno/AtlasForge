@@ -43,7 +43,7 @@ Open **View** in the header and select **Satellite** to show Esri World Imagery 
 
 [Esri World Imagery](https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer) is publicly accessible without a key. [Esri permits tracing for OSM](https://wiki.openstreetmap.org/wiki/Esri_World_Imagery). The imagery remains copyrighted. Source imagery credits include Esri, Vantor, Earthstar Geographics and the GIS User Community.
 
-Satellite is off by default. When enabled, visible tile coordinates go to Esri. AtlasForge requests up to six imagery tiles at a time and keeps a bounded memory cache with no disk archive. Imagery continues when an OSM error pauses map downloads. Manually pausing Live data stops new imagery requests. Opening a local file turns Satellite off. Selecting it explicitly for a local file allows imagery downloads while OSM data downloads stay off.
+Satellite is off by default. When enabled, visible tile coordinates go to Esri. AtlasForge requests up to six imagery tiles at a time. Alongside visible imagery, it keeps up to 192 offscreen tiles in memory for the current session, favoring nearby areas and similar zoom levels. Panning back reuses those tiles without downloading them again. Nothing is saved to disk. Imagery continues when an OSM error pauses map downloads. Manually pausing Live data stops new imagery requests. Opening a local file turns Satellite off. Selecting it explicitly for a local file allows imagery downloads while OSM data downloads stay off.
 
 ## Feature presets
 

@@ -54,6 +54,45 @@ public class ImageryTests
     }
 
     [Fact]
+    public void ReturningToNearbyImageryKeepsTilesRegardlessOfInsertionOrder()
+    {
+        var visible = new Raster(16, 10, 10);
+        var nearby = new Raster(16, 9, 10);
+        var far = new Raster(16, 25, 30);
+        var cached = new HashSet<Raster> { nearby, visible, far };
+        cached.ExceptWith(ImageryLayer.Evictions(cached, [visible], visible.Bounds, 16, 1));
+        Assert.True(cached.SetEquals([visible, nearby]));
+        Assert.Empty(ImageryLayer.Evictions(cached, [nearby], nearby.Bounds, 16, 1));
+    }
+
+    [Fact]
+    public void CacheProtectsFallbacksAndOnlyCountsDownloadedTiles()
+    {
+        var tile = new Raster(18, 32, 32);
+        var nearby = new Raster(18, 33, 32);
+        var distant = new Raster(18, 50, 50);
+        var evicted = ImageryLayer.Evictions(
+            [tile.Parent, nearby, distant, distant.Parent],
+            [tile.Parent, tile],
+            tile.Bounds,
+            18,
+            1
+        );
+        Assert.True(evicted.ToHashSet().SetEquals([distant, distant.Parent]));
+    }
+
+    [Fact]
+    public void ZoomingBackKeepsNearbyResolutionBeforeUnrelatedZoomLevels()
+    {
+        var tile = new Raster(19, 200, 200);
+        var coarse = tile.Parent.Parent.Parent;
+        Assert.Equal(
+            coarse,
+            Assert.Single(ImageryLayer.Evictions([tile, tile.Parent, coarse], [tile], tile.Bounds, 19, 1))
+        );
+    }
+
+    [Fact]
     public void ArcGisUsesRowBeforeColumn()
     {
         Assert.Equal(
