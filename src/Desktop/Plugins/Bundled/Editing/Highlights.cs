@@ -46,12 +46,12 @@ public sealed partial class EditingPlugin
             var path = new StreamGeometry();
             using (var g = path.Open())
             {
-                g.BeginFigure(Pos(0), s.Data.Area);
+                g.BeginFigure(Pos(0), s.IsArea);
                 for (int i = 1; i < s.Points.Length; i++)
                     g.LineTo(Pos(i));
                 g.EndFigure(s.Data.Closed);
             }
-            dc.DrawGeometry(focused && s.Data.Area ? wash : null, focused ? selected : hover, path);
+            dc.DrawGeometry(focused && s.IsArea ? wash : null, focused ? selected : hover, path);
             if (focused)
                 for (int i = 0; i < s.Points.Length; i++)
                     Mark(Pos(i));

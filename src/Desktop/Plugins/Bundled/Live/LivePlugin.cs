@@ -18,6 +18,8 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource
 
     public void Reset() => Downloads.Reset(false);
 
+    void ITileSource.Deactivate() => Tiles.Change(false, false);
+
     public bool IsReady => Tiles.Ready == Tiles.Total;
 
     public bool UseOverview(Camera camera) => camera.Zoom < Camera.EditingZoom;
@@ -55,6 +57,7 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource
             live = Btn("", () => e.Run("Live"));
             Tiles = new(e.Camera, e.Surface.InvalidateVisual, PluginHost.Log);
             Downloads = new(e.Camera, e.MergeAsync);
+            Downloads.LiveChanged += UpdateLive;
             if (e.DataSource != this)
             {
                 live.IsVisible = false;
@@ -63,9 +66,13 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource
             }
             Downloads.Live = true;
             UpdateLive();
-            Downloads.LiveChanged += UpdateLive;
             e.IsLocal = false;
             e.DocumentName = "Live map";
+        });
+        p.On(EditorEvent.SourceChanged, e =>
+        {
+            live.IsVisible = e.DataSource == this;
+            UpdateLive();
         });
         p.On(EditorEvent.DocumentReplaced, e =>
         {

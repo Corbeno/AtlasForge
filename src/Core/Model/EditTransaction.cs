@@ -33,6 +33,9 @@ public sealed record DocumentChange(
     string? Origin
 )
 {
+    /// <summary>Document storage keys changed by this step, including undo and redo.</summary>
+    public ImmutableArray<string> PluginKeys { get; init; } = [];
+
     /// <summary>Changed keys plus parents and vertices whose indexed appearance may have changed.</summary>
     public ImmutableArray<Key> AffectedKeys { get; init; } = [];
 
@@ -53,6 +56,18 @@ public sealed class EditTransaction
     readonly Dictionary<Key, Feature> updates = new();
     readonly Dictionary<Key, Feature> deletions = new();
     bool committed;
+    readonly Dictionary<string, PluginValue?> state = new();
+
+    /// <summary>Store a JSON copy alongside the map. Prefix the key with your plugin ID and use a positive schema version. Undo restores the previous value.</summary>
+    public void SetPluginState<T>(string key, int version, T value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
+        state[key] = new(version, System.Text.Json.JsonSerializer.Serialize(value));
+    }
+
+    /// <summary>Remove a saved value as part of this undo step.</summary>
+    public void RemovePluginState(string key) => state[key] = null;
 
     internal EditTransaction(Document document, string? origin)
     {
@@ -76,7 +91,7 @@ public sealed class EditTransaction
     {
         if (committed)
             throw new InvalidOperationException("Transaction already committed.");
-        Document.CommitBatch(updates.Values, deletions.Values, origin, revision);
+        Document.CommitBatch(updates.Values, deletions.Values, origin, revision, state);
         committed = true;
     }
 }

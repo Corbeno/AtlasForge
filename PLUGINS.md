@@ -37,6 +37,7 @@ Save this as `CenterMap.cs`.
 using AtlasForge;
 using AtlasForge.Core;
 
+[assembly: RequiresApi(">=2.0.0 <3.0.0")]
 [assembly: AtlasPlugin("example.center", "CenterMap", "1.0.0",
     Author = "Example Maps", Description = "Center on Des Moines.")]
 
@@ -89,13 +90,13 @@ The main namespace comes from `AtlasForge.PluginApi.dll`. If both Avalonia and C
 
 ## Build without a source checkout
 
-The plugin SDK has its own version, currently `1.0.0`. If you already have the three `.nupkg` files, put them together in one folder. If you maintain AtlasForge, you can create that folder by running this command from the repository root in PowerShell or Bash.
+The plugin SDK has its own version, currently `2.0.0`. If you already have the three `.nupkg` files, put them together in one folder. If you maintain AtlasForge, you can create that folder by running this command from the repository root in PowerShell or Bash.
 
 ```powershell
 dotnet build src/Desktop/AtlasForge.PluginApi.csproj -c Release -t:PackSdk "-p:PackageOutputPath=$PWD/bin/sdk"
 ```
 
-In `CenterMap.csproj`, replace the `ProjectReference` with `<PackageReference Include="AtlasForge.PluginApi" Version="1.0.0" />`. The other two packages are dependencies. To use a local folder alongside your usual NuGet feeds, add the following property inside `PropertyGroup`, adjusting the relative path to your package folder. Then follow [Try it](#try-it).
+In `CenterMap.csproj`, replace the `ProjectReference` with `<PackageReference Include="AtlasForge.PluginApi" Version="2.0.0" />`. The other two packages are dependencies. To use a local folder alongside your usual NuGet feeds, add the following property inside `PropertyGroup`, adjusting the relative path to your package folder. Then follow [Try it](#try-it).
 
 ```xml
 <RestoreAdditionalProjectSources>$(MSBuildProjectDirectory)/../AtlasForge/bin/sdk</RestoreAdditionalProjectSources>
@@ -103,7 +104,7 @@ In `CenterMap.csproj`, replace the `ProjectReference` with `<PackageReference In
 
 If you already restored a different local build of the same SDK version, NuGet may reuse it. To try a freshly built SDK in this example, run `dotnet build -c Release -p:RestorePackagesPath=./obj/packages` from the plugin project.
 
-Declare `[assembly: RequiresApi(">=1.0.0 <2.0.0")]` alongside your manifest. The planner checks the range against `PluginHost.ApiVersion` before loading your assembly. An omitted range accepts every SDK. Settings shows incompatible requirements and the installed version.
+Declare `[assembly: RequiresApi(">=2.0.0 <3.0.0")]` alongside your manifest. The planner checks the range against `PluginHost.ApiVersion` before loading your assembly. An omitted range accepts every SDK. Settings shows incompatible requirements and the installed version.
 
 ## Declare dependencies
 
@@ -282,6 +283,7 @@ Use a [Ui](src/Desktop/UI/Design.cs) helper or return an Avalonia control. Each 
 | --- | --- |
 | `HeaderLeft` | Next to the logo and file buttons |
 | `HeaderRight` | Near View and Settings |
+| `OverviewTools` | Toolbar shown only in overview mode |
 | `Tools` | Tool strip above the map, hidden in overview mode |
 | `Map` | On top of the map. Set alignment and margins to position it. |
 | `ViewMenu` | A section in the View menu |
@@ -297,7 +299,7 @@ For example, put this inside `Configure` to show the selected feature’s name i
 plugin.Add("center.name", UiSlot.Inspector, editor =>
 {
     var feature = editor.Selected is { } key ? editor.Doc.Find(key) : null;
-    return Ui.Note(feature?.Title ?? "No feature selected");
+    return Ui.Note(feature == null ? "No feature selected" : editor.Doc.Title(feature));
 });
 ```
 
@@ -338,11 +340,80 @@ For a normal window the host calls `Configure`, then `Starting` and any [asynchr
 | `DocumentSaved` | Refresh after a successful full save changes the comparison baseline. |
 | `DocumentChanged` | Read updated data after edits, undo, redo or downloads. |
 | `SelectionChanged` | Read `Selected`, which can be null. |
+| `SourceChanged` | Refresh provider-specific controls. |
+| `ContributionsChanged` | A temporary command, control or overlay changed. |
 | `ToolChanged` | Read `ActiveTool` for the ID and `CurrentTool` for the instance. |
 | `PointerCaptureLost` | Clear any drag in progress, even if the pointer left the window. |
 | `InspectorClearing` | Release references to controls that are about to leave the inspector. |
 | `OverviewChanged` | Check `Camera.Overview` to switch between overview and editing controls. |
 | `Closed` | Stop timers, cancel work and detach handlers. Also runs during cleanup after failed startup. |
+
+## Extend a running window
+
+### Add temporary controls and commands
+
+Keep the builder passed to `Configure` as the identity of your plugin. After `Ready`, pass it to an editor registration method on the UI thread. For example, a preview mode could hold these handles until the user closes the preview.
+
+```csharp
+var command = editor.RegisterCommand(plugin, plugin.Id + ".clear",
+    (window, token) =>
+    {
+        window.Select(null);
+        return System.Threading.Tasks.Task.CompletedTask;
+    });
+var button = editor.RegisterControl(plugin, UiSlot.Tools,
+    Ui.Btn("Clear", () => editor.Run(plugin.Id + ".clear")));
+```
+
+Call `button.Dispose()` and `command.Dispose()` on exit. The editor also disposes registrations when the window closes. Use unique IDs. A temporary command accepts an optional shortcut. `RegisterOverlay(plugin, id, order, draw)` uses the same order as permanent overlays. `RegisterControl` appends to a header, toolbar, map, inspector action strip, attribution or status slot. Keep settings pages, tools, services, GPU passes and other startup contributions in `Configure`.
+
+### Add a context menu or docked tab
+
+```csharp
+plugin.Command("example.clear", e => e.Select(null));
+plugin.ContextMenu("map", "example.clear", "Clear selection",
+    e => e.Selected != null);
+plugin.Dock("example.results", "Results", DockSide.Bottom,
+    e => Ui.Note("Results appear here"));
+```
+
+The editor opens `map` on an unhandled right click with no drag or feature menu. Use `feature` to extend the selection menu or call `editor.OpenContextMenu("example.menu")` from your own input handler. Commands see the original pointer position in `editor.Mouse`. Availability runs when the menu opens. Recheck the target before editing. `RemoveContextMenu(menu, command)` removes one entry.
+
+Tabs share resizable groups on the left, right and bottom. Right-click the title to move a tab or call `editor.MoveDock(id, DockSide.Right)`. Use `RemoveDock(id)` to suppress an earlier registration.
+
+### Customize names and areas
+
+```csharp
+plugin.FeatureTitle("example.ref", 100, f =>
+    f.Get("ref") is { Length: > 0 } code ? code : null);
+plugin.GeometryRule("example.track", 100, f =>
+    f.Get("sport") == "running" ? false : null);
+```
+
+Higher orders run first. Return null to defer to another rule or the standard OSM rules. Only closed ways can become areas. Use `doc.Title(feature)`, `doc.IsArea(feature)` and `doc.Geometry(feature)` for the current document. The original `Feature.Title` and `Feature.Area` give defaults. Keep rules fast and free of side effects. Worker code reads the captured `Shape.IsArea`.
+
+### Combine providers and layers
+
+Use `plugin.Layer("example.weather", "Weather", source, order: 20, attribution: "Weather team")` with an `IMapLayer`. Implement `ViewChanged` to request data, `Draw` to paint cached graphics, or both. Respect local mode, cancel old requests on `Reset` and release resources on `Closed`. Reset can run several times. Layers draw in ascending order above base tiles and below overlays. View lists each layer with visibility and opacity controls. From `Ready`, use `editor.Layers` to change those values. Hiding a layer resets it. `RemoveLayer(id)` suppresses an earlier registration.
+
+The primary editable and overview providers default to the last registration of each kind. When several exist, use View or call `SelectDataSource(pluginId)` and `SelectTileSource(pluginId)`. The previous provider receives `Reset` or `ITileSource.Deactivate`. Switching is per window and preserves local mode. Read `editor.DataSource` and `editor.TileSource` again on `SourceChanged`.
+
+### Add generated vector geometry
+
+```csharp
+plugin.MeshLayer("example.crossbars", new AtlasForge.Rendering.MeshLayer(
+    250, (cell, shapes) => shapes
+        .Where(s => s.Points.Length > 1)
+        .Select(s => new AtlasForge.Rendering.MapLine(
+            s.Points[0], s.Points[1], 3, 0xff9933)),
+    MinZoom: 17));
+```
+
+Add `using System.Linq;` for the query. VectorMap calls the generator concurrently for populated cells. Return world coordinates and RGB colors. Standard stroke orders are 0 for outlines, 100 for casing, 200 for roads, 300 for arterial roads, 400 for vertices and 500 for tagged points. Zoom limits are inclusive. These orders apply within the stroke pass. `RemoveMeshLayer(id)` suppresses a generator. A custom mesh builder can capture `editor.MeshLayers` on Ready and pass them as the fourth argument to `Mesh.Build`. Extra ranges follow the standard ranges in `Mesh.Starts`.
+
+### Handle repeated failures
+
+The editor records callback failures in `editor.PluginFaults`. After three failures in a session it skips that callback. Other callbacks can continue. A suspended command wrapper blocks its command until retry. Inspect **Settings → Plugins** and choose **Retry callbacks** or call `editor.RetryPlugin(pluginId)` to clear the counters and refresh the map. This covers commands, middleware, input, editor events, change listeners, map source updates, layers, overlays, rules and geometry generators. Handle exceptions in your own tasks and Avalonia handlers. Startup failures and GPU pass errors have separate cleanup rules.
 
 ## Work with the editor
 
@@ -469,6 +540,26 @@ plugin.OnDocumentChanged((editor, change) =>
 
 Keep observers short. Schedule follow-up writes after notification returns. For UI updates, keep using `EditorEvent.DocumentChanged`, which runs on refresh. Use `DocumentReplaced` to rebuild caches and `DocumentSaved` to reset comparisons. The editor connects detailed listeners to the new document automatically.
 
+### Save plugin data and undo changes
+
+Use document storage for data that travels with a map, such as review notes. Keep preferences in the plugin's data directory. A transaction may change plugin data alone or combine it with feature edits.
+
+```csharp
+var key = plugin.Id + ".notes";
+var edit = editor.Doc.BeginTransaction(plugin.Id);
+edit.SetPluginState(key, 1, new[] { "Check crossing" });
+editor.Commit(edit, editor.Selection);
+
+if (editor.Doc.PluginState.TryGetValue(key, out var saved) && saved.Version == 1)
+{
+    var notes = saved.Read<string[]>();
+}
+```
+
+Values are copied as JSON when staged. Use a positive schema version. Read an older format with its original type and write the upgraded value in a new transaction. Leave unknown newer versions intact. `edit.RemovePluginState(key)` deletes a value. Undo and redo restore both map and plugin values together. Watch `DocumentChange.PluginKeys` to refresh your UI. Plugin-only edits count toward `Dirty` and leave the OSM export queue unchanged.
+
+Files reads and writes a companion file such as `map.osm.atlasforge.json`. Keep it beside the map. Entries for disabled plugins survive a save. If you implement another file provider, call `doc.LoadPluginState(path)` before editing. Capture `var state = doc.PluginState` alongside the map snapshot, write `Document.SavePluginState(path, state)` on full save and pass that same snapshot to `editor.MarkSaved(changes, name, state)` after both writes succeed. The two files are separate writes. Files restores the previous map if writing the companion fails. A process interruption between writes can still leave the files out of sync. Report the error and keep the document dirty. Never include plugin data in an OSM change export.
+
 ## Register a primary map tool
 
 Register one instance per window. This standalone example uses the selected snapping capability. It leaves wheel and pan events available to other plugins.
@@ -505,9 +596,9 @@ public sealed class InspectNode : IAtlasPlugin, IEditorTool
 }
 ```
 
-`editor.Tools` lists registered IDs. Pass `isDefault: true` to `plugin.Tool` to choose the initial tool. The last default wins. Editing registers `editing.select` as the default alongside `editing.point`, `editing.way` and `editing.area`. `ActivateTool(id)` returns false for unknown IDs, busy or overview mode, or invalid pending input. Switching tools clears selection and the current drawing. Handlers with positive priority run first, followed by the active tool and then handlers at zero or below. Text boxes skip the active tool. Mark consumed input handled. Use `press.Pointer.Capture(editor.Surface)` for a drag and clear drag state in `CaptureLost`.
+`editor.Tools` lists registered IDs. Pass `isDefault: true` to `plugin.Tool` to choose the initial tool. The last default wins. Editing registers `editing.select` as the default alongside `editing.point`, `editing.way` and `editing.area`. `ActivateTool(id)` returns false for unknown IDs, a busy editor, invalid input or a blocked switch. By default a tool clears selection on entry and only works in detail mode. To change both, use `plugin.Tool(id, this, options: new ToolOptions(AllowOverview: true, PreserveSelection: true))`. Handlers with positive priority run first, followed by the active tool and then handlers at zero or below. Text boxes skip the active tool. Mark consumed input handled. Use `press.Pointer.Capture(editor.Surface)` for a drag and clear drag state in `CaptureLost`.
 
-Implement optional `Activate`, `Cancel` and `Deactivate` methods for setup and cleanup. Editing binds Escape to `editor.CancelTool()`. By default, cancellation exits the tool. The active tool can consume the key first, cancel one step, or call `editor.FinishTool()` to exit. Switching tools, entering overview, replacing the document and closing the window call `Deactivate`. Implement `IPendingOperation` on the tool for unfinished work. Report `IsPending` so closing warns the user. Implement `CanCommit`, `Commit()` and `Cancel()` and optionally supply world positions in `PreviewPoints` for other overlays. Keep the actual preview on the tool and clear it during deactivation. Watch `ToolChanged` to refresh toolbar state.
+Implement optional `Activate`, `Cancel` and `Deactivate` methods for setup and cleanup. Editing binds Escape to `editor.CancelTool()`. By default, cancellation exits the tool. The active tool can consume the key first, cancel one step, or call `editor.FinishTool()` to exit. The default `CanLeave(editor, target)` blocks switches during a pending operation. Override it for custom checks. A null target means entering overview. A veto keeps the previous detail view. Overview-enabled tools stay active. Explicit `FinishTool()`, document replacement and close deactivate directly. Call `MayDiscard()` before replacing a document. Implement `IPendingOperation` on the tool for unfinished work. Report `IsPending` so closing warns the user. Implement `CanCommit`, `Commit()` and `Cancel()` and optionally supply world positions in `PreviewPoints` for other overlays. Keep the actual preview on the tool and clear it during deactivation. Watch `ToolChanged` to refresh toolbar state.
 
 ## Run background work
 
@@ -531,6 +622,12 @@ plugin.CommandAsync(plugin.Id + ".count", async (editor, token) =>
 Commands start on the UI thread. Await I/O directly. `AnalyzeAsync` copies the current live feature references on the UI thread, runs the analysis on a worker and calls the publisher back on the UI thread only for the same document and revision. It returns false for stale results. Keep UI objects out of worker code. For large jobs check cancellation regularly.
 
 `await editor.RunAsync(id, token)` waits for a command and returns false on a missing command, failure or cancellation. `Run(id)` starts it immediately and reports whether it exists. The host records exceptions even after an await. A command that returns normally reports success, even if it cancelled its own document lifetime by opening a file. Throw via `token.ThrowIfCancellationRequested()` to report cancellation. The caller token and `editor.DocumentLifetime` cancel command work cooperatively. Replacing a document or closing the window ends that lifetime. Read the new token after replacement. Cancellation cannot interrupt arbitrary code or roll back an already committed edit. Continue to handle errors in your own Avalonia callbacks.
+
+### Stream a selection or region
+
+Use `await editor.AnalyzeRegionAsync<T>(title, analyze, publish, keys: editor.Selection, token: token)` for a fixed set of keys. Alternatively pass `bounds: worldRect` for indexed shapes entirely inside a world rectangle. Omitting both scopes snapshots all live features. The worker returns an enumerable of `AnalysisUpdate<T>`. Yield `new AnalysisUpdate<int>(0.5, 0, Publish: false)` to report halfway progress or `new AnalysisUpdate<int>(1, count)` to publish a result. Batch updates to keep the UI responsive.
+
+The status bar shows progress and Cancel. Check the worker token regularly. Cancellation or document replacement throws `OperationCanceledException`. Publication runs on the UI thread. Changes affecting the keys or intersecting the region stop publication and return false. Region checks use conservative change bounds. Keep previews separate from committed changes and clear them on cancellation or a stale result. Commit once after success.
 
 ## Share work between plugins
 
@@ -573,7 +670,7 @@ Check `editor.PendingOperation` for unfinished work and apply pending edits befo
 
 | Goal | Data to capture on the UI thread | After the file is written |
 | --- | --- | --- |
-| Save a full .osm file | `doc.Snapshot(false)` and `doc.UnsavedChanges.ToArray()` taken together. Add `using System.Linq;` for `ToArray`. | If the same document is open, call `editor.MarkSaved(changes, name)` with the captured changes. Later edits stay unsaved. |
+| Save a full .osm file | `doc.Snapshot(false)` and `doc.UnsavedChanges.ToArray()` taken together. Add `using System.Linq;` for `ToArray`. | If the same document is open, call `editor.MarkSaved(changes, name, state)` with the captured changes and [plugin snapshot](#save-plugin-data-and-undo-changes). Later edits stay unsaved. |
 | Export a .osc change file | `doc.Snapshot(true)` includes the export actions and deletion records. | Leave the saved state alone. An export does not save the full map. |
 
 `doc.Dirty` compares live content to the last full save. `doc.Changes` counts objects in the export queue. After a full save, the first can be false while the second is positive. `editor.Unsaved` also includes unfinished drawings and pending form input.
@@ -670,7 +767,7 @@ Rules run concurrently on mesh workers. Keep them free of UI access. Colors are 
 
 ### Provide map data or tiles
 
-See [the source interfaces](src/Desktop/Plugins/MapSources.cs) and [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs). Register an implementation using `plugin.DataSource(source)` or `plugin.TileSource(tiles)` in `Configure`. Each has one active provider per window. The last registration of each type wins. Use `LoadAfter("live")` to replace the defaults. `GetServices<IDataSource>()` lists providers by plugin ID.
+See [the source interfaces](src/Desktop/Plugins/MapSources.cs) and [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs). Register an implementation using `plugin.DataSource(source)` or `plugin.TileSource(tiles)` in `Configure`. Each has one active provider per window. The last registration of each type is the initial choice. Users can switch providers from View. Use `LoadAfter("live")` to replace the defaults. `GetServices<IDataSource>()` lists providers by plugin ID.
 
 - `IDataSource` receives view updates. Set `editor.IsLocal = false` when starting a connected map. Respect `IsLocal` and `Online` before requesting data. Use `MergeAsync` on the UI thread, cancel outstanding requests in `Reset` on document replacement, and release timers and network resources in `Closed`.
 - `ITileSource.UseOverview(camera)` chooses the zoom boundary. Local documents stay editable. Use `ViewChanged` to request tiles, expose `IsReady` for labels, and paint cached results in `Draw`. The host draws this layer only in overview. Invalidate the surface when new images arrive.
@@ -752,6 +849,8 @@ runtimes/linux-x64/libexample.so
 Use `lib/` for private managed DLLs named after their assemblies. Leave host libraries and other plugins out of the package. Native libraries are materialized in a temporary directory for the current runtime on demand. Use a simple library name for P/Invoke. Open assets with `using var stream = plugin.OpenAsset("styles/roads.json");` and handle a null result. The archive and its expanded contents each have a 256 MiB limit and there can be at most 4,096 entries. Changing any archive bytes requires renewed approval. Managed and native code run with the user's permissions.
 
 ## Migrate an existing plugin
+
+SDK 2 changes method signatures and enum values. Rebuild against 2.0.0 and declare `RequiresApi(">=2.0.0 <3.0.0")`. Keep plugin and capability versions independent. The test suite compares the three SDK assemblies with `tests/AtlasForge.Tests/PublicApi.txt`. Review changes before updating this baseline. Set `ATLASFORGE_WRITE_API` to an absolute scratch file path and run `dotnet test AtlasForge.slnx -c Release --filter PublicSdkMatchesReviewedSurface` to generate a candidate. Clear the variable before running the comparison.
 
 Rebuild against the updated SDK. The existing keybind IDs, view file and preference keys still work. Update these calls in source before rebuilding.
 

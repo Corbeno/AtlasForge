@@ -106,7 +106,7 @@ public sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
         foreach (var parent in parents.Take(3))
         {
             var button = Btn(
-                editor.Doc.Find(parent)!.Title,
+                editor.Doc.Title(editor.Doc.Find(parent)!),
                 () =>
                 {
                     if (ApplyEdits())
@@ -143,6 +143,6 @@ public sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
         var scale = Mercator.Meters(pts[0]);
         return text
             + $"\n{pts.Length - (f.Closed ? 1 : 0)} vertices   ·   {length * scale:N1} m"
-            + (f.Area ? $"   ·   {Math.Abs(area) * scale * scale / 2:N0} m²" : "");
+            + (editor.Doc.IsArea(f) ? $"   ·   {Math.Abs(area) * scale * scale / 2:N0} m²" : "");
     }
 }

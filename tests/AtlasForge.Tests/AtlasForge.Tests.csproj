@@ -4,6 +4,7 @@
         <IsPackable>false</IsPackable>
     </PropertyGroup>
     <ItemGroup>
+        <None Update="PublicApi.txt" CopyToOutputDirectory="PreserveNewest" />
         <ProjectReference Include="../../AtlasForge.csproj" ReferenceOutputAssembly="false" />
         <ProjectReference Include="../../src/Desktop/AtlasForge.PluginApi.csproj" />
         <ProjectReference Include="../../src/Desktop/Plugins/Bundled/*/*.csproj" />

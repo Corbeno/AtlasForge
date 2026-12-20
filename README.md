@@ -31,6 +31,8 @@ Choose **Choose plugin** to import a local plugin, or paste an HTTPS Git reposit
 
 The provider selector lets you choose which plugin supplies a capability such as snapping. Automatic uses the first compatible enabled provider. Enable a pinned provider separately. Changes take effect at restart. Packages can contain private libraries, native code and assets. Approval covers the entire archive.
 
+SDK 2.0.0 adds movable plugin tabs, temporary controls and commands, and selectable map providers. Right-click a tab title to move it. Use **View** to change layer opacity or switch providers. Unfinished tools can block a switch or zoom to overview. Finish or cancel the operation first. If a callback fails three times, review **Settings → Plugins → Retry callbacks**.
+
 Start with the [SDK quick start](src/PluginSdk.md) to add an inspector control. See [Writing plugins](PLUGINS.md) for examples of custom tools, immutable features, undoable transactions, detailed change events, shared services and cancellable background analysis. Each bundled plugin can also be [built as an independent DLL](PLUGINS.md#build-a-bundled-plugin-separately). Older plugins need a [manifest](PLUGINS.md#declare-dependencies) and a rebuild against `AtlasForge.PluginApi.dll`.
 
 ## Satellite imagery
@@ -164,6 +166,7 @@ Use the arrow beside a way to expand its node edits. Clicking the way or an indi
 
 ## Data and limits
 
+- Keep the optional `<map>.atlasforge.json` companion file beside the map when moving it. It stores undoable plugin data. OSM exports exclude that data.
 - Open OSM XML, including `.osm.gz`. Saving writes a fresh `.osm` snapshot, including action markers and object versions. Export writes `.osc` create, modify and delete groups for review. The export covers all pending edits, including edits saved in the workspace. Exporting does not mark the workspace saved.
 - No login, changeset upload, conflict resolution, validation suite, PBF support or relation editor is included. Review changes against current server data in an established editor before contributing. A download may omit dependencies outside its bounding box. Deletion checks cover loaded references only.
 - Relation members and tags round-trip through XML. Multipolygon holes and relation styling are not assembled. Closed-way styling uses tag heuristics. Lengths and areas are local approximations. The map uses Web Mercator, limited to about ±85.05° latitude. Avoid polar and antimeridian edits.

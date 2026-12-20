@@ -129,6 +129,7 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
         string g = PresetCatalog.Geometry(editor.Doc, f);
         var picker = new PresetPicker(bindings, catalog, f, g, catalog.Match(g, f.Tags), initial)
         {
+            Document = editor.Doc,
             Height = Math.Clamp(editor.ClientSize.Height - 54, 480, 690),
         };
         var result = await picker.ShowDialog<Tags?>(editor);

@@ -405,7 +405,13 @@ public sealed class PresetCatalog
     }
 
     /// <summary>Build a new tag draft by switching presets.</summary>
-    public Tags Change(Feature feature, string geometry, TagPreset? previous, TagPreset next)
+    public Tags Change(
+        Feature feature,
+        string geometry,
+        TagPreset? previous,
+        TagPreset next,
+        Document? document = null
+    )
     {
         if (!next.Geometry.Contains(geometry))
             throw new ArgumentException("Incompatible geometry.");
@@ -457,17 +463,18 @@ public sealed class PresetCatalog
         foreach (var a in next.Fields.Select(id => Fields[id]))
             if (a.Default != "" && a.Key != "" && a.Supports(geometry) && a.Eligible(result))
                 result.TryAdd(a.Key, a.Default);
+        bool Area(Feature f) => document?.IsArea(f) ?? f.Area;
         if (geometry == "area" && !next.Add.ContainsKey("area"))
         {
             result.Remove("area");
             if (
                 next.Geometry.Contains("line")
                 || next.Add.Count == 0
-                || !(feature with { Tags = result }).Area
+                || !Area(feature with { Tags = result })
             )
                 result["area"] = "yes";
         }
-        if (geometry == "line" && feature.Closed && (feature with { Tags = result }).Area)
+        if (geometry == "line" && feature.Closed && Area(feature with { Tags = result }))
             result["area"] = "no";
         return result;
     }

@@ -70,16 +70,21 @@ partial class Editor
     /// <param name="doc">Document to display. Its own undo history becomes active.</param>
     /// <param name="name">Document name to show in the window title.</param>
     /// <param name="download">True to enable live map downloads when the live plugin is active. Use false for local files.</param>
-    /// <remarks>DocumentReplaced runs before the previous selection and drawing are cleared.</remarks>
+    /// <remarks>DocumentReplaced runs after clearing selection and the previous tool, before activating the default tool.</remarks>
     public void Replace(Document doc, string name, bool download)
     {
         local = !download;
         plugins.WithSource<IDataSource>(s => s.Reset());
+        foreach (var layer in Layers)
+            layer.Reset();
         Map.Clear();
         DeactivateTool();
         Doc.Changed -= DocumentUpdated;
         plugins.EndLifetime(true);
         Doc = doc;
+        BindRules();
+        lastDetail = null;
+        Selection = [];
         Doc.Changed += DocumentUpdated;
         documentName = name;
         plugins.Notify(EditorEvent.DocumentReplaced, this);

@@ -7,7 +7,7 @@
 )]
 [assembly: AtlasForge.RequiresPlugin("editing", ">=1.0.0 <2.0.0")]
 [assembly: AtlasForge.OptionalPlugin("fixture.optional")]
-[assembly: AtlasForge.RequiresApi(">=1.0.0 <2.0.0")]
+[assembly: AtlasForge.RequiresApi(">=2.0.0 <3.0.0")]
 [assembly: AtlasForge.ProvidesCapability("fixture.service", "1.0.0")]
 [assembly: AtlasForge.OptionalCapability("atlas.snapping")]
 [assembly: AtlasForge.LoadAfter("editing")]

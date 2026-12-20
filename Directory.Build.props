@@ -7,7 +7,7 @@
         <Version>0.6.0</Version>
         <Version
             Condition="'$(MSBuildProjectName)' == 'AtlasForge.PluginApi' or '$(MSBuildProjectName)' == 'AtlasForge.Core' or '$(MSBuildProjectName)' == 'AtlasForge.Rendering'"
-            >1.0.0</Version>
+            >2.0.0</Version>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Roslynator.Analyzers" Version="4.16.1" PrivateAssets="all" />

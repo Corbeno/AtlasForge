@@ -29,6 +29,54 @@ internal sealed class PluginEntry(string id, string name, Func<IAtlasPlugin> cre
     public PluginState State;
     public string? Error;
 
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, PluginFault> failures = new();
+    internal IEnumerable<PluginFault> Faults => failures.Values;
+
+    internal bool Suspended(string key) =>
+        !failures.IsEmpty && failures.TryGetValue(key, out var fault) && fault.Suspended;
+
+    internal void Fault(string key, Exception ex)
+    {
+        Error = ex.GetBaseException().Message;
+        var fault = failures.AddOrUpdate(
+            key,
+            k => new PluginFault(Id, k, 1, ex.GetBaseException().Message),
+            (_, old) =>
+                old.Suspended
+                    ? old
+                    : old with
+                    {
+                        Count = old.Count + 1,
+                        Message = ex.GetBaseException().Message,
+                    }
+        );
+        if (fault.Count <= 3)
+            PluginHost.Log($"{Id} {key} ({fault.Count}): {ex}");
+    }
+
+    internal void Retry()
+    {
+        if (!failures.IsEmpty)
+            Error = null;
+        failures.Clear();
+    }
+
+    internal bool Attempt(string key, Action action)
+    {
+        if (Suspended(key))
+            return false;
+        try
+        {
+            action();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Fault(key, ex);
+            return false;
+        }
+    }
+
     public void Fail(Exception ex)
     {
         Error = ex.GetBaseException().Message;

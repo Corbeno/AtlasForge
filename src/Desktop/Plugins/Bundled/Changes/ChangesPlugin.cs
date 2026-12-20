@@ -222,7 +222,8 @@ public sealed class ChangesPlugin : IAtlasPlugin
     Button RowButton(Change change)
     {
         var f = change.Feature;
-        var title = f.Title == f.Key.Type.ToString() ? $"{f.Key}" : $"{f.Key}   ·   {f.Title}";
+        var name = editor.Doc.Title(f);
+        var title = name == f.Key.Type.ToString() ? $"{f.Key}" : $"{f.Key}   ·   {name}";
         var color =
             change.Edit.Before == null ? Mint
             : change.Edit.After == null ? Warn

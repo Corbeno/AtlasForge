@@ -115,7 +115,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
             {
                 if (extension != null && Draft.Count == 1)
                 {
-                    e.ActivateTool(Drawing.Select);
+                    e.FinishTool();
                     return;
                 }
                 Draft.RemoveAt(Draft.Count - 1);
@@ -177,7 +177,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         {
             if (extension != null && Draft.Count == 1)
             {
-                editor.ActivateTool(Drawing.Select);
+                editor.FinishTool();
                 return;
             }
             Draft.RemoveAt(Draft.Count - 1);
@@ -194,7 +194,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         if (editor.ActiveTool == Drawing.Point)
         {
             var node = editor.Doc.Node(editor.Camera.World(editor.Mouse));
-            editor.ActivateTool(Drawing.Select);
+            editor.FinishTool();
             editor.Commit([node], node.Key, origin: pluginId);
             return;
         }
@@ -337,7 +337,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         var point = World;
         return editor.Selection.Any(key =>
             editor.Doc.Index.Shapes.TryGetValue(key, out var shape)
-            && shape.Data.Area
+            && shape.IsArea
             && shape.Box.Contains(point)
             && FeatureEdit.Inside(point, shape.Points.AsSpan())
         );
@@ -489,8 +489,10 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
             .DistinctBy(n => n.Key)
             .Append(way)
             .ToArray();
-        editor.ActivateTool(Drawing.Select);
-        editor.Commit(additions, way.Key, origin: pluginId);
+        editor.Doc.Commit(additions, origin: pluginId);
+        editor.FinishTool();
+        editor.RefreshDocument();
+        editor.Select(way.Key);
     }
 
     void UpdateTool(string? mode)

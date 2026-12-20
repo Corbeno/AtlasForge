@@ -53,6 +53,14 @@ internal sealed class KeybindStore(IEnumerable<Shortcut> shortcuts)
             action.Set(overrides.TryGetValue(action.Id, out var keys) ? keys : action.Defaults);
     }
 
+    internal bool Refresh()
+    {
+        if (Validate(loaded) != null)
+            return false;
+        Apply(loaded);
+        return true;
+    }
+
     public bool Load(string path)
     {
         try

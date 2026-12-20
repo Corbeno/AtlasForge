@@ -8,10 +8,12 @@ public sealed class VectorMapPlugin : IAtlasPlugin
     {
         p.MapStyle("vector.default", 0, Cartography.Default);
         Func<Shape, FeatureStyle> style = null!;
+        MeshLayer[] extra = [];
         p.On(EditorEvent.Starting, e =>
         {
             style = e.StyleResolver();
-            e.Map.BuildMesh = (cell, items) => Mesh.Build(cell, items, style);
+            extra = e.MeshLayers.ToArray();
+            e.Map.BuildMesh = (cell, items) => Mesh.Build(cell, items, style, extra);
         });
         var stats = Ui.T("", UiMetrics.SmallFont, Theme.Muted);
         p.Add("vector.count", UiSlot.Status, _ => stats, 10);
@@ -25,6 +27,7 @@ public sealed class VectorMapPlugin : IAtlasPlugin
         {
             // A later provider may have failed during initialization.
             style = e.StyleResolver();
+            extra = e.MeshLayers.ToArray();
             layers = e.GetServices<IBackgroundLayer>().Values.ToArray();
             vertices = e.GetService<IVertexDisplay>();
         });
@@ -39,6 +42,6 @@ public sealed class VectorMapPlugin : IAtlasPlugin
         p.EmbeddedShader(GetType().Assembly, "fill");
         p.EmbeddedShader(GetType().Assembly, "line");
         p.RenderPass("fill", 200, () => new FillPass(() => layers.Any(l => l.Active)), "fill");
-        p.RenderPass("line", 300, () => new StrokePass(() => vertices?.Nodes == true), "line");
+        p.RenderPass("line", 300, () => new StrokePass(() => vertices?.Nodes == true, () => extra), "line");
     }
 }

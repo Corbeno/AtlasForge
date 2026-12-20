@@ -349,7 +349,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         Program.Log("View menu, imagery selection and filtering passed.");
     }
 
-    sealed class ToolProbe : IAtlasPlugin, IEditorTool, IPluginLifecycle
+    sealed class ToolProbe : IAtlasPlugin, IEditorTool, IPluginLifecycle, IMapLayer
     {
         public readonly List<string> Calls = [];
         public bool Initialized;
@@ -368,7 +368,20 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             Initialized = false;
         }
 
-        public void Configure(PluginBuilder p) => p.Tool("probe", this);
+        internal PluginBuilder Builder = null!;
+        internal int Resets;
+
+        public void Reset() => Resets++;
+
+        public void Configure(PluginBuilder p)
+        {
+            Builder = p;
+            p.Tool("probe", this, options: new(AllowOverview: true, PreserveSelection: true));
+            p.Dock("probe.tab", "Test", DockSide.Left, _ => Ui.Note("Tab"));
+            p.Layer("probe.layer", "Test", this);
+            p.FeatureTitle("probe.title", 10, _ => "Probe feature");
+            p.ContextMenu("probe.menu", "probe.run", "Run");
+        }
 
         public void Activate(Editor editor) => Calls.Add("activate");
 
@@ -624,9 +637,77 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             var count = 0;
             if (!await shell.AnalyzeAsync((items, _) => items.Count, result => count = result) || count != 1)
                 throw new Exception("Analysis failed");
+            var key = shell.Doc.Items.Keys.First();
+            if (
+                shell.Doc.Title(shell.Doc.Find(key)!) != "Probe feature"
+                || !shell.MoveDock("probe.tab", DockSide.Bottom)
+            )
+                throw new Exception("Title or dock failed");
+            shell.Layers.Single().Visible = false;
+            if (probe.Resets != 1)
+                throw new Exception("Layer hide did not reset");
+            bool ran = false;
+            using (shell.RegisterControl(probe.Builder, UiSlot.Tools, Ui.Note("Temporary")))
+            using (shell.RegisterOverlay(probe.Builder, "probe.transient", 1, (_, _) => { }))
+            using (shell.RegisterCommand(probe.Builder, "probe.run", (_, _) =>
+                {
+                    ran = true;
+                    return Task.CompletedTask;
+                }))
+            {
+                if (!await shell.RunAsync("probe.run") || !ran)
+                    throw new Exception("Temporary command failed");
+            }
+            if (shell.HasCommand("probe.run"))
+                throw new Exception("Temporary command survived disposal");
+            var stream = shell.AnalyzeRegionAsync<int>(
+                "Probe",
+                (items, _) => [new(0.5, items.Count), new(1, items.Count)],
+                n => count += n,
+                keys: [key]
+            );
+            shell.Doc.Merge([shell.Doc.Node(shell.Camera.Center + new Avalonia.Point(100, 100))]);
+            if (!await stream || count != 3)
+                throw new Exception("Unrelated change cancelled analysis");
+            var stale = shell.AnalyzeRegionAsync<int>(
+                "Probe",
+                (items, _) => [new(1, items.Count)],
+                _ => throw new Exception("Published stale region"),
+                keys: [key]
+            );
+            shell.Doc.Commit([
+                shell.Doc.Find(key)! with
+                {
+                    Tags = new Dictionary<string, string>() { ["name"] = "changed" },
+                },
+            ]);
+            if (await stale)
+                throw new Exception("Related change accepted");
+            var region = shell.AnalyzeRegionAsync<int>(
+                "Region",
+                (items, _) => [new(1, items.Count)],
+                n => count = n,
+                bounds: new Avalonia.Rect(shell.Camera.Center, new Avalonia.Size(50, 50)).Inflate(1)
+            );
+            if (!await region || count != 1)
+                throw new Exception("Region snapshot included outside features");
+            var cancelled = shell.AnalyzeRegionAsync<int>(
+                "Cancelled",
+                (items, _) => [new(1, items.Count)],
+                _ => throw new Exception("Published cancelled analysis")
+            );
             var lifetime = shell.DocumentLifetime;
+            shell.Select(key);
             shell.ActivateTool("probe");
+            if (shell.Selected != key)
+                throw new Exception("Tool lost selection");
             shell.Replace(new Document(), "Empty", false);
+            try
+            {
+                await cancelled;
+                throw new Exception("Replacement did not cancel analysis");
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
             if (!lifetime.IsCancellationRequested || shell.ActiveTool != null || probe.Calls.Last() != "exit")
                 throw new Exception("Plugin state survived replacement");
             Program.Log("Plugin tools, background analysis and document cancellation passed.");
@@ -1220,6 +1301,24 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                     && featureMenu == null,
                 $"Pan in {tool}"
             );
+            if (PendingOperation != null)
+            {
+                Test(
+                    !ActivateTool(Drawing.Select) && Required<EditingPlugin>().Draft.SequenceEqual(draft),
+                    "Tool switch preserves unfinished work"
+                );
+                var zoom = Camera.Zoom;
+                Camera.Zoom = Camera.EditingZoom - 1;
+                View(false);
+                Test(
+                    !Camera.Overview
+                        && ActiveTool == tool
+                        && Required<EditingPlugin>().Draft.SequenceEqual(draft),
+                    "Overview preserves draft"
+                );
+                Camera.Zoom = zoom;
+                CancelTool();
+            }
             Camera.Center = cameraBeforeBox;
             View();
         }

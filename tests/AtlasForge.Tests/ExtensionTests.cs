@@ -21,6 +21,151 @@ public class ExtensionTests : IDisposable
         };
 
     [Fact]
+    public void PluginValuesShareUndoAndSurviveFullSaves()
+    {
+        var doc = new Document();
+        var node = doc.Node(new(10, 10));
+        var tx = doc.BeginTransaction("example");
+        tx.Put(node);
+        var input = new[] { 7, 8 };
+        tx.SetPluginState("example.list", 2, input);
+        input[0] = 0;
+        DocumentChange? last = null;
+        doc.Changed += change => last = change;
+        tx.Commit();
+        Assert.Equal("example.list", Assert.Single(last!.PluginKeys));
+        Assert.Equal(7, doc.PluginState["example.list"].Read<int[]>()![0]);
+        doc.History(false);
+        Assert.Empty(doc.Items);
+        Assert.Empty(doc.PluginState);
+        Assert.False(doc.Dirty);
+        doc.History(true);
+        Assert.NotNull(doc.Find(node.Key));
+        Assert.Equal("example", last.Origin);
+        var saved = doc.PluginState;
+        var changes = doc.UnsavedChanges.ToArray();
+        var path = Path.Combine(temp.FullName, "test.osm");
+        Document.SavePluginState(path, saved);
+        var remove = doc.BeginTransaction();
+        remove.RemovePluginState("example.list");
+        remove.Commit();
+        doc.MarkSaved(changes, saved);
+        Assert.True(doc.Dirty);
+        Assert.Empty(doc.PluginState);
+        doc.History(false);
+        Assert.False(doc.Dirty);
+        var loaded = new Document();
+        loaded.LoadPluginState(path);
+        Assert.Equal(saved["example.list"], loaded.PluginState["example.list"]);
+        Assert.False(loaded.Dirty);
+        var update = loaded.BeginTransaction();
+        update.SetPluginState("other", 1, true);
+        update.Commit();
+        Assert.True(loaded.Dirty);
+        Assert.Empty(loaded.UnsavedChanges);
+        loaded.History(false);
+        Assert.False(loaded.Dirty);
+        loaded.History(true);
+        Assert.True(loaded.PluginState["other"].Read<bool>());
+    }
+
+    [Fact]
+    public void CompanionWriteFailureRestoresMap()
+    {
+        var path = Path.Combine(temp.FullName, "map.osm");
+        File.WriteAllText(path, "previous");
+        var doc = new Document();
+        var batch = doc.BeginTransaction();
+        batch.SetPluginState("example", 1, true);
+        batch.Commit();
+        var blocked = Directory.CreateDirectory(path + ".atlasforge.json");
+        var error = Record.Exception(() => FilesPlugin.SaveMap(path, [], doc.PluginState));
+        Assert.True(error is IOException or UnauthorizedAccessException);
+        Assert.Equal("previous", File.ReadAllText(path));
+        blocked.Delete();
+        FilesPlugin.SaveMap(path, [], doc.PluginState);
+        Assert.Empty(Osm.Open(path));
+        var loaded = new Document();
+        loaded.LoadPluginState(path);
+        Assert.True(loaded.PluginState["example"].Read<bool>());
+    }
+
+    [Fact]
+    public void InvalidMapEditCannotPublishPluginData()
+    {
+        var doc = new Document();
+        var batch = doc.BeginTransaction();
+        batch.Put(doc.Way([1, 2], false));
+        batch.SetPluginState("test", 1, "hello");
+        Assert.Throws<InvalidOperationException>(batch.Commit);
+        Assert.Empty(doc.PluginState);
+        Assert.Equal(0, doc.UndoCount);
+        Assert.Throws<ArgumentOutOfRangeException>(() => batch.SetPluginState("bad", 0, true));
+        var path = Path.Combine(temp.FullName, "bad.osm");
+        File.WriteAllText(path + ".atlasforge.json", "null");
+        Assert.Throws<InvalidDataException>(() => doc.LoadPluginState(path));
+    }
+
+    [Fact]
+    public async Task OnlyFailingContributionIsSuspended()
+    {
+        var calls = 0;
+        var ok = 0;
+        var entry = Entry("faulty", p =>
+        {
+            p.Command("fail", _ =>
+            {
+                calls++;
+                throw new InvalidOperationException("broken");
+            });
+            p.Command("ok", _ => ok++);
+            p.ContextMenu("test", "ok", "Okay");
+        });
+        var registry = new PluginRegistry();
+        registry.Start([entry], temp.FullName);
+        for (int i = 0; i < 5; i++)
+            Assert.False(await registry.RunAsync("fail", null!, default));
+        Assert.True(Assert.Single(entry.Faults).Suspended);
+        Assert.Equal(3, calls);
+        Assert.True(await registry.RunAsync("ok", null!, default));
+        Assert.Equal(1, ok);
+        Assert.Empty(registry.FeatureMenu(null!));
+        Assert.Equal("ok", Assert.Single(registry.FeatureMenu(null!, "test")).Id);
+        entry.Retry();
+        Assert.False(await registry.RunAsync("fail", null!, default));
+        Assert.Equal(4, calls);
+    }
+
+    [Fact]
+    public void GeometryRulesRebuildExistingShapesAndMeshExtensionsKeepStandardOffsets()
+    {
+        var doc = new Document();
+        var nodes = new[] { doc.Node(new(1, 1)), doc.Node(new(4, 1)), doc.Node(new(4, 4)) };
+        var way = doc.Way([nodes[0].Key.Id, nodes[1].Key.Id, nodes[2].Key.Id, nodes[0].Key.Id], false) with
+        {
+            Tags = new Dictionary<string, string> { { "highway", "path" } },
+        };
+        doc.Merge(nodes.Append(way));
+        Assert.False(doc.Index.Shapes[way.Key].IsArea);
+        doc.SetFeatureRules(_ => true, _ => "Custom");
+        var shape = doc.Index.Shapes[way.Key];
+        Assert.True(shape.IsArea);
+        Assert.Equal("area", doc.Geometry(way));
+        Assert.Equal("Custom", doc.Title(way));
+        var mesh = Mesh.Build(
+            shape.Bucket,
+            [shape],
+            s => Cartography.Default(s, default),
+            [new(250, (_, _) => [new(new(1, 1), new(12000, 13000), 4, 0xff00ff)])]
+        );
+        Assert.NotEmpty(mesh.Fills);
+        Assert.Equal(1, mesh.Starts[^1] - mesh.Starts[^2]);
+        Assert.True(mesh.Bounds.Contains(new Point(12000, 13000)));
+        doc.SetFeatureRules(null, null);
+        Assert.False(doc.Index.Shapes[way.Key].IsArea);
+    }
+
+    [Fact]
     public void ProvidersRemainDistinctAndSelectionIsPersisted()
     {
         var store = new PluginStore(temp.FullName);
@@ -59,7 +204,7 @@ public class ExtensionTests : IDisposable
         var future = Entry("future", _ => { }, dep with { Range = ">=2.0.0" });
         var incompatible = new PluginEntry("old", "old", () => throw new Exception("must not run"))
         {
-            Manifest = new("old", "old", new Version(1, 0, 0), "", "", []) { Api = ">=2.0.0" },
+            Manifest = new("old", "old", new Version(1, 0, 0), "", "", []) { Api = ">=3.0.0" },
         };
 
         store.Entries.AddRange([client, future, other, incompatible]);
@@ -123,6 +268,9 @@ public class ExtensionTests : IDisposable
         registry = new PluginRegistry();
         registry.Start([broken, command], temp.FullName);
         Assert.False(await registry.RunAsync("go", null!, default));
+        for (int attempt = 0; attempt < 4; attempt++)
+            Assert.False(await registry.RunAsync("go", null!, default));
+        Assert.Equal(0, runs);
         Assert.Equal("blocked", broken.Error);
         Assert.Null(command.Error);
     }
@@ -196,7 +344,7 @@ public class ExtensionTests : IDisposable
         var entry = store.Install(archive);
         Assert.False(entry.Enabled);
         Assert.Null(entry.Package);
-        Assert.Equal(">=1.0.0 <2.0.0", entry.Manifest.Api);
+        Assert.Equal(">=2.0.0 <3.0.0", entry.Manifest.Api);
         Assert.Contains("fixture.service", entry.Manifest.Capabilities.Keys);
         Assert.Contains("editing", entry.Manifest.After);
         Assert.Contains("fixture.optional", entry.Manifest.Before);

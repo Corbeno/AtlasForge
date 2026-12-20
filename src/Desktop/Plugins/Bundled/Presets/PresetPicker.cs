@@ -17,6 +17,7 @@ namespace AtlasForge;
 sealed class PresetPicker : Window
 {
     readonly PresetCatalog catalog;
+    internal Document? Document { get; init; }
     readonly Feature feature;
     readonly string geometry;
     readonly TagPreset? previous;
@@ -261,7 +262,7 @@ sealed class PresetPicker : Window
         }
         if (!drafts.TryGetValue(preset.Id, out var saved))
         {
-            saved = catalog.Change(feature, geometry, previous, preset);
+            saved = catalog.Change(feature, geometry, previous, preset, Document);
             drafts[preset.Id] = saved;
             extras[preset.Id] = new();
         }

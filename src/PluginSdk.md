@@ -1,4 +1,4 @@
-# AtlasForge plugin SDK
+# AtlasForge plugin SDK 2.0.0
 
 To make an editor plugin, create a .NET 10 class library and reference `AtlasForge.PluginApi` from the SDK feed for your installed app. NuGet will also install `AtlasForge.Core` for map data and `AtlasForge.Rendering` for drawing. All three packages include XML help. Hover over a method in your C# editor to read it.
 
@@ -9,6 +9,7 @@ Replace the generated class with this file. Pick a unique plugin ID before shari
 ```csharp
 using AtlasForge;
 
+[assembly: RequiresApi(">=2.0.0 <3.0.0")]
 [assembly: AtlasPlugin("example.selection", "Selection name", "1.0.0")]
 
 public sealed class SelectionName : IAtlasPlugin
@@ -18,7 +19,7 @@ public sealed class SelectionName : IAtlasPlugin
         plugin.Add(plugin.Id + ".name", UiSlot.Inspector, editor =>
         {
             var item = editor.Selected is { } key ? editor.Doc.Find(key) : null;
-            return Ui.Note(item?.Title ?? "No selection");
+            return Ui.Note(item == null ? "No selection" : editor.Doc.Title(item));
         });
     }
 }
@@ -32,6 +33,8 @@ public sealed class SelectionName : IAtlasPlugin
 `Configure` registers the control factory. AtlasForge calls the factory again when the selection changes. Return a new control each time. `Selected` is a key, so use `Doc.Find` to read the current object.
 
 ## Where to go next
+
+Use `PluginBuilder` to register tools, map layers, generated geometry, menus and docked tabs. Use `Editor.RegisterCommand`, `RegisterControl` or `RegisterOverlay` for temporary contributions after Ready. Dispose their handles on the UI thread. Use `EditTransaction.SetPluginState` for undoable document data and `AnalyzeRegionAsync` for cancellable background work.
 
 - Use `PluginBuilder.Tool` to register a tool and `editor.ActivateTool(id)` to enter it. Keep unfinished work on the tool with `IPendingOperation`.
 - Use `Inspector` to show a section for specific selections, or `Panel` for a complete sidebar.

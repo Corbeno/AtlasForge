@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.Text.Json;
 using Avalonia;
 
 namespace AtlasForge.Core;
@@ -12,7 +14,24 @@ public record Edit(Feature? Before, Feature? After)
     internal Feature? DeletedAfter { get; init; }
 }
 
-internal record Step(Edit[] Edits, long From, long To, string? Origin);
+/// <summary>A plugin's saved data. Check Version before reading a previous schema.</summary>
+/// <param name="Version">Schema version supplied by the plugin.</param>
+/// <param name="Json">Serialized content independent of the plugin assembly.</param>
+public sealed record PluginValue(int Version, string Json)
+{
+    /// <summary>Read a new copy in the requested format.</summary>
+    public T? Read<T>() => JsonSerializer.Deserialize<T>(Json);
+}
+
+internal record Step(
+    Edit[] Edits,
+    long From,
+    long To,
+    string? Origin,
+    ImmutableDictionary<string, PluginValue> Before,
+    ImmutableDictionary<string, PluginValue> After,
+    ImmutableArray<string> Keys
+);
 
 /// <summary>The loaded map and its undo history. Access the editor's document on the UI thread. Use Editor.Commit to refresh the window after an edit.</summary>
 public class Document
@@ -20,6 +39,27 @@ public class Document
     readonly Dictionary<Key, Feature> items = new();
     readonly Dictionary<Key, Feature> removed = new();
     readonly Dictionary<Key, HashSet<Key>> parents = new();
+
+    Func<Feature, bool?>? areaRule;
+    Func<Feature, string?>? titleRule;
+
+    /// <summary>Resolve area classification for closed ways. Open ways cannot be filled.</summary>
+    public bool IsArea(Feature feature) => feature.Closed && (areaRule?.Invoke(feature) ?? feature.Area);
+
+    /// <summary>Display name supplied by a plugin or the standard OSM description.</summary>
+    public string Title(Feature feature) => titleRule?.Invoke(feature) ?? feature.Describe(IsArea(feature));
+
+    /// <summary>Install document-specific rules. Return null for the default. In an editor use PluginBuilder instead.</summary>
+    public void SetFeatureRules(Func<Feature, bool?>? area, Func<Feature, string?>? title)
+    {
+        CheckWritable();
+        var rebuild = areaRule != null || area != null;
+        areaRule = area;
+        titleRule = title;
+        if (rebuild)
+            foreach (var key in Items.Keys.Where(k => k.Type == Kind.Way))
+                Index.Update(key, this);
+    }
 
     /// <summary>Map geometry for hit testing, box selection and drawing.</summary>
     public SpatialIndex Index { get; } = new();
@@ -58,7 +98,13 @@ public class Document
 
     readonly record struct Impact(HashSet<Key> Keys, Rect? Bounds);
 
-    void Publish(ChangeKind kind, IEnumerable<Edit> edits, Impact impact, string? origin = null)
+    void Publish(
+        ChangeKind kind,
+        IEnumerable<Edit> edits,
+        Impact impact,
+        string? origin = null,
+        ImmutableArray<string> keys = default
+    )
     {
         Revision++;
         if (Changed == null)
@@ -67,6 +113,7 @@ public class Document
         {
             AffectedKeys = [.. impact.Keys],
             Bounds = impact.Bounds,
+            PluginKeys = keys.IsDefault ? [] : keys,
         };
         notifying = true;
         try
@@ -96,15 +143,70 @@ public class Document
     public int Changes { get; private set; }
 
     /// <summary>True when live content differs from the last full save or initial load.</summary>
-    public bool Dirty => unsaved.Count != 0;
+    public bool Dirty =>
+        unsaved.Count != 0
+        || (
+            saved != PluginState
+            && (saved.Count != PluginState.Count || saved.Any(pair => !PluginState.Contains(pair)))
+        );
+    ImmutableDictionary<string, PluginValue> saved = ImmutableDictionary<string, PluginValue>.Empty;
+
+    /// <summary>Immutable snapshot keyed by plugin-defined names. Capture this together with the map before saving.</summary>
+    public ImmutableDictionary<string, PluginValue> PluginState { get; private set; } =
+        ImmutableDictionary<string, PluginValue>.Empty;
+
+    /// <summary>Read the optional companion file while opening a map, before making any edits.</summary>
+    public void LoadPluginState(string mapPath)
+    {
+        CheckWritable();
+        if (undo.Count + redo.Count != 0)
+            throw new InvalidOperationException("Load plugin data before editing.");
+        var path = mapPath + ".atlasforge.json";
+        if (!File.Exists(path))
+            return;
+        var state = JsonSerializer.Deserialize<ImmutableDictionary<string, PluginValue>>(
+            File.ReadAllText(path)
+        ) ?? throw new InvalidDataException("Invalid plugin data.");
+        foreach (var (key, value) in state)
+        {
+            if (string.IsNullOrWhiteSpace(key) || value is not { Version: > 0, Json: not null })
+                throw new InvalidDataException("Invalid plugin data.");
+            using var json = JsonDocument.Parse(value.Json);
+        }
+        saved = PluginState = state;
+    }
+
+    /// <summary>Write the companion file for a full map save. Unknown plugin entries are retained.</summary>
+    public static void SavePluginState(string mapPath, ImmutableDictionary<string, PluginValue> snapshot)
+    {
+        var path = mapPath + ".atlasforge.json";
+        if (snapshot.Count == 0 && !File.Exists(path))
+            return;
+        var temp = path + "." + Guid.NewGuid();
+        try
+        {
+            File.WriteAllText(temp, JsonSerializer.Serialize(snapshot));
+            File.Move(temp, path, true);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
 
     /// <summary>Net map edits since loading or saving. A missing side means creation or deletion.</summary>
     public IReadOnlyCollection<Edit> UnsavedChanges => unsaved.Values;
 
     /// <summary>Use the edits captured alongside a successful full snapshot as the new baseline.</summary>
     /// <param name="snapshotChanges">Copy UnsavedChanges to an array when taking the full snapshot. Call only after writing that snapshot successfully.</param>
-    public void MarkSaved(Edit[] snapshotChanges)
+    /// <param name="pluginSnapshot">State written to the companion file. Omit when saving only map objects.</param>
+    public void MarkSaved(
+        Edit[] snapshotChanges,
+        ImmutableDictionary<string, PluginValue>? pluginSnapshot = null
+    )
     {
+        if (pluginSnapshot != null)
+            saved = pluginSnapshot;
         // Only these keys changed baseline. Edits made while writing the file still count.
         foreach (var edit in snapshotChanges)
         {
@@ -153,7 +255,7 @@ public class Document
         f.Key.Type switch
         {
             Kind.Node => Users(f.Key).Any(k => k.Type == Kind.Way) ? "vertex" : "point",
-            Kind.Way => f.Area ? "area" : "line",
+            Kind.Way => IsArea(f) ? "area" : "line",
             _ => "relation",
         };
 
@@ -288,6 +390,14 @@ public class Document
         IEnumerable<Feature> deletions,
         string? origin = null,
         long? expectedRevision = null
+    ) => CommitBatch(updates, deletions, origin, expectedRevision, null);
+
+    internal void CommitBatch(
+        IEnumerable<Feature> updates,
+        IEnumerable<Feature> deletions,
+        string? origin,
+        long? expectedRevision,
+        Dictionary<string, PluginValue?>? state
     )
     {
         CheckWritable();
@@ -341,18 +451,41 @@ public class Document
             )
         )
             throw new InvalidOperationException("This object is still referenced.");
-        Record(edits, ChangeKind.Commit, origin);
+        Record(edits, ChangeKind.Commit, origin, state);
     }
 
-    void Record(List<Edit> edits, ChangeKind kind, string? origin = null)
+    void Record(
+        List<Edit> edits,
+        ChangeKind kind,
+        string? origin = null,
+        Dictionary<string, PluginValue?>? state = null
+    )
     {
-        if (edits.Count == 0)
+        var after = PluginState;
+        var keys = ImmutableArray.CreateBuilder<string>();
+        if (state != null)
+            foreach (var (key, value) in state)
+            {
+                if (PluginState.GetValueOrDefault(key) == value)
+                    continue;
+                keys.Add(key);
+                after = value == null ? after.Remove(key) : after.SetItem(key, value);
+            }
+        if (edits.Count == 0 && keys.Count == 0)
             return;
-        var step = new Step(edits.ToArray(), State, ++nextState, origin);
+        var step = new Step(
+            edits.ToArray(),
+            State,
+            ++nextState,
+            origin,
+            PluginState,
+            after,
+            keys.ToImmutable()
+        );
         var impact = Apply(step, true);
         undo.Push(step);
         redo.Clear();
-        Publish(kind, step.Edits, impact, origin);
+        Publish(kind, step.Edits, impact, origin, step.Keys);
     }
 
     /// <summary>Restore unsaved objects to their saved state together in one undoable step.</summary>
@@ -465,7 +598,8 @@ public class Document
             forward ? ChangeKind.Redo : ChangeKind.Undo,
             forward ? step.Edits : step.Edits.Select(e => new Edit(e.After, e.Before)),
             impact,
-            step.Origin
+            step.Origin,
+            step.Keys
         );
     }
 
@@ -504,6 +638,7 @@ public class Document
             }
             changed.Add(k);
         }
+        PluginState = forward ? step.After : step.Before;
         State = forward ? step.To : step.From;
         return Refresh(changed);
     }

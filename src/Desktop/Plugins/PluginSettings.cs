@@ -6,8 +6,32 @@ using static AtlasForge.Ui;
 
 namespace AtlasForge;
 
+/// <summary>A failing callback in the current editor session.</summary>
+/// <param name="PluginId">Owner of the callback.</param>
+/// <param name="Contribution">Callback category and identifier.</param>
+/// <param name="Count">Failures since the last retry.</param>
+/// <param name="Message">Most recent exception message.</param>
+public sealed record PluginFault(string PluginId, string Contribution, int Count, string Message)
+{
+    /// <summary>True when the editor skips this callback until retry.</summary>
+    public bool Suspended => Count >= 3;
+}
+
 partial class Editor
 {
+    /// <summary>Failures recorded by guarded plugin callbacks in this window.</summary>
+    public IReadOnlyList<PluginFault> PluginFaults => plugins.Owners.SelectMany(o => o.Faults).ToArray();
+
+    /// <summary>Allow the plugin's failing callbacks to run again and refresh the map.</summary>
+    public void RetryPlugin(string id)
+    {
+        plugins.Owners.FirstOrDefault(o => o.Id == id)?.Retry();
+        BindRules();
+        Doc.Index.InvalidateAll();
+        Map.Rebuild(Doc.Index);
+        View();
+    }
+
     /// <summary>Offers to restart after plugin changes. Checks unsaved work before launching the next process.</summary>
     async Task OfferRestart()
     {
@@ -238,6 +262,12 @@ partial class Editor
                     var failure = Note("");
                     failure.Foreground = Warn;
                     list.Children.Add(failure);
+                    var retry = Btn("Retry callbacks", () =>
+                    {
+                        RetryPlugin(entry.Id);
+                        UpdateAll();
+                    });
+                    list.Children.Add(retry);
                     if (!entry.Bundled)
                         ToolTip.SetTip(toggle, "SHA-256 · " + entry.StateKey);
                     updates.Add(plan =>
@@ -281,6 +311,10 @@ partial class Editor
                         );
                         info.IsVisible = info.Text != "";
                         failure.Text = issue ?? entry.Error ?? "";
+                        retry.IsVisible = entry.Faults.Any();
+                        foreach (var fault in entry.Faults)
+                            failure.Text +=
+                                $"\n{fault.Contribution} ({fault.Count}{(fault.Suspended ? ", suspended" : "")}) {fault.Message}";
                         failure.IsVisible = failure.Text != "";
                     });
                     toggle.IsCheckedChanged += (_, _) =>

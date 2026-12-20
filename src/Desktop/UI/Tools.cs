@@ -4,9 +4,17 @@ using Avalonia.Interactivity;
 
 namespace AtlasForge;
 
+/// <summary>Settings applied on tool activation.</summary>
+/// <param name="AllowOverview">Keep receiving input while overview tiles are visible.</param>
+/// <param name="PreserveSelection">Keep selected features when entering this tool.</param>
+public sealed record ToolOptions(bool AllowOverview = false, bool PreserveSelection = false);
+
 /// <summary>One primary editing tool. Keep gesture state on the tool instance.</summary>
 public interface IEditorTool
 {
+    /// <summary>Return false to block a switch. A null target means leaving for overview. FinishTool and explicit discard bypass this check.</summary>
+    bool CanLeave(Editor editor, string? target) => this is not IPendingOperation { IsPending: true };
+
     /// <summary>Prepare for input after the previous tool leaves.</summary>
     /// <param name="editor">Window where the tool was selected. Start a fresh gesture here.</param>
     void Activate(Editor editor) { }
@@ -50,7 +58,7 @@ public interface IPendingOperation
 
 partial class Editor
 {
-    (PluginEntry Owner, IEditorTool Tool)? activeTool;
+    (PluginEntry Owner, IEditorTool Tool, ToolOptions Options)? activeTool;
 
     /// <summary>Registered tool IDs for this window.</summary>
     public IEnumerable<string> Tools => plugins.ToolIds;
@@ -64,13 +72,34 @@ partial class Editor
     /// <summary>Enter a registered tool if editing is available and pending input is valid.</summary>
     /// <param name="id">Name passed to PluginBuilder.Tool.</param>
     /// <returns>True if activated. A missing tool, busy editor, overview mode, invalid input or activation error returns false.</returns>
-    /// <remarks>A successful switch clears the selection and draft. Call FinishTool() to leave the tool.</remarks>
+    /// <remarks>Pending tools block switches by default. Call FinishTool() to leave the tool.</remarks>
     public bool ActivateTool(string id)
     {
-        if (IsBusy || Camera.Overview || plugins.Tool(id) == null || !ApplyPendingEdits())
+        if (
+            IsBusy
+            || plugins.Tool(id) is not { } next
+            || (Camera.Overview && !next.Options.AllowOverview)
+            || !CanLeaveTool(id)
+            || !ApplyPendingEdits()
+        )
             return false;
         ResetTool(id);
         return ActiveTool == id;
+    }
+
+    bool CanLeaveTool(string? target)
+    {
+        if (activeTool is not { } current)
+            return true;
+        try
+        {
+            return current.Tool.CanLeave(this, target);
+        }
+        catch (Exception ex)
+        {
+            current.Owner.Fail(ex);
+            return false;
+        }
     }
 
     /// <summary>Return to the default tool, or no tool if none was registered.</summary>
@@ -117,7 +146,12 @@ partial class Editor
     internal void RouteInput(RoutedEventArgs args)
     {
         plugins.Input(this, args, true);
-        if (!args.Handled && activeTool != null && args.Source is not TextBox && !Camera.Overview)
+        if (
+            !args.Handled
+            && activeTool != null
+            && args.Source is not TextBox
+            && (!Camera.Overview || activeTool.Value.Options.AllowOverview)
+        )
             InvokeTool(tool => tool.Input(this, args));
         if (!args.Handled)
             plugins.Input(this, args, false);

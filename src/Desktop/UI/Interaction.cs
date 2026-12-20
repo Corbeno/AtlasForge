@@ -38,7 +38,8 @@ partial class Editor
             id ??= plugins.DefaultTool;
         Hover = null;
         overlay.Cursor = new(StandardCursorType.Arrow);
-        Select(null);
+        if (id == null || plugins.Tool(id)?.Options.PreserveSelection != true)
+            Select(null);
         if (id != null && plugins.Tool(id) is { } entry)
         {
             activeTool = entry;
@@ -122,6 +123,14 @@ partial class Editor
     {
         RouteInput(e);
 
+        if (
+            !e.Handled
+            && !HasDragged
+            && featureMenu == null
+            && e.InitialPressMouseButton == MouseButton.Right
+            && plugins.HasMenu("map")
+        )
+            OpenContextMenu("map");
         e.Pointer.Capture(null);
         overlay.InvalidateVisual();
     }

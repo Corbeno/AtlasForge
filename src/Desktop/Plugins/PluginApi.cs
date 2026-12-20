@@ -24,6 +24,9 @@ public enum UiSlot
     /// <summary>Tool strip at the top of the map. Hidden in overview mode.</summary>
     Tools,
 
+    /// <summary>Toolbar visible only when overview tiles are active.</summary>
+    OverviewTools,
+
     /// <summary>Overlay above the map. Set alignment and margins to position the control.</summary>
     Map,
 
@@ -90,6 +93,12 @@ public enum EditorEvent
 
     /// <summary>The active tool changed. Read Editor.ActiveTool for its ID.</summary>
     ToolChanged,
+
+    /// <summary>A temporary command, overlay or control was added or removed.</summary>
+    ContributionsChanged,
+
+    /// <summary>A different data or tile source was selected for this window.</summary>
+    SourceChanged,
 
     /// <summary>Stop timers and unsubscribe from events. Runs on close and during cleanup if startup failed.</summary>
     Closed,
@@ -161,7 +170,7 @@ public interface IPluginLifecycle
 public delegate Task CommandMiddleware(Editor editor, Func<Task> next, CancellationToken token);
 
 /// <summary>Registers controls, commands and callbacks for this plugin. Give each new item a unique ID.</summary>
-public sealed class PluginBuilder
+public sealed partial class PluginBuilder
 {
     internal readonly Dictionary<
         string,
@@ -306,6 +315,7 @@ public sealed class PluginBuilder
         return Icon(id, stream);
     }
 
+    internal readonly Dictionary<string, ToolOptions> Options = new();
     internal string? DefaultTool;
     internal readonly Dictionary<string, IEditorTool> Tools = new();
     internal readonly List<Action<Editor, DocumentChange>> Changes = new();
@@ -314,9 +324,11 @@ public sealed class PluginBuilder
     /// <param name="id">Unique ID for Editor.ActivateTool, such as plugin.Id + ".inspect".</param>
     /// <param name="tool">Instance to receive input while selected. Register a button or command separately to activate it.</param>
     /// <param name="isDefault">Activate this tool at startup and after FinishTool. The last default wins.</param>
-    public void Tool(string id, IEditorTool tool, bool isDefault = false)
+    /// <param name="options">Where the tool works and what happens to selection on entry.</param>
+    public void Tool(string id, IEditorTool tool, bool isDefault = false, ToolOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        Options[id] = options ?? new();
         Tools[id] = tool ?? throw new ArgumentNullException(nameof(tool));
         if (isDefault)
             DefaultTool = id;
@@ -351,7 +363,7 @@ public sealed class PluginBuilder
     /// <param name="shortcut">Keep this instance and call Matches in your key handler. Give it a unique, stable ID.</param>
     public void RegisterShortcut(Shortcut shortcut) => LocalShortcuts.Add(shortcut);
 
-    internal readonly Dictionary<string, FeatureAction?> FeatureActions = new();
+    internal readonly Dictionary<(string Menu, string Command), FeatureAction?> FeatureActions = new();
 
     /// <summary>Show a command in the map's feature menu. The menu reads its current shortcut on opening.</summary>
     /// <param name="command">Registered command ID. Reuse an ID to replace its menu entry.</param>
@@ -369,12 +381,31 @@ public sealed class PluginBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(command);
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
-        FeatureActions[command] = new(label, available, order, group);
+        FeatureActions[("feature", command)] = new(label, available, order, group);
     }
 
     /// <summary>Hide a command from the feature menu without removing its shortcut.</summary>
     /// <param name="command">ID passed to FeatureMenu. Buttons and shortcuts can still run the command.</param>
-    public void RemoveFeatureMenu(string command) => FeatureActions[command] = null;
+    public void RemoveFeatureMenu(string command) => FeatureActions[("feature", command)] = null;
+
+    /// <summary>Add a command to feature, map, or a plugin-defined context menu. Availability can inspect the editor's pointer, selection and tool.</summary>
+    public void ContextMenu(
+        string menu,
+        string command,
+        string label,
+        Func<Editor, bool>? available = null,
+        int order = 100,
+        string group = ""
+    )
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(menu);
+        ArgumentException.ThrowIfNullOrWhiteSpace(command);
+        ArgumentException.ThrowIfNullOrWhiteSpace(label);
+        FeatureActions[(menu, command)] = new(label, available, order, group);
+    }
+
+    /// <summary>Remove a command from one named context menu.</summary>
+    public void RemoveContextMenu(string menu, string command) => FeatureActions[(menu, command)] = null;
 
     internal readonly List<(EditorEvent Event, Action<Editor> Run)> Events = new();
     internal readonly List<(string Action, string Gesture)> Gestures = new();

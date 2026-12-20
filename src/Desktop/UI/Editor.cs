@@ -19,6 +19,8 @@ namespace AtlasForge;
 /// </remarks>
 public partial class Editor : Window
 {
+    (double Zoom, Avalonia.Point Center)? lastDetail;
+
     /// <summary>Draws the map. Set BuildMesh during Starting to change how features are drawn.</summary>
     public readonly MapRenderer Map = new();
 
@@ -157,9 +159,14 @@ public partial class Editor : Window
     /// <summary>Record the saved changes and file name. Later edits remain unsaved.</summary>
     /// <param name="changes">A copy of Doc.UnsavedChanges when the saved snapshot was taken.</param>
     /// <param name="name">File name to show in the window title.</param>
-    public void MarkSaved(Edit[] changes, string name)
+    /// <param name="pluginSnapshot">Saved plugin data captured alongside changes.</param>
+    public void MarkSaved(
+        Edit[] changes,
+        string name,
+        System.Collections.Immutable.ImmutableDictionary<string, PluginValue>? pluginSnapshot = null
+    )
     {
-        Doc.MarkSaved(changes);
+        Doc.MarkSaved(changes, pluginSnapshot);
         documentName = name;
         Counts();
         plugins.Notify(EditorEvent.DocumentSaved, this);
@@ -385,12 +392,16 @@ public partial class Editor : Window
         Doc.Changed += DocumentUpdated;
         Map.Pipeline = plugins.Graphics();
         CompleteLifecycle(plugins.InitializeAsync(this, () => Map.Pipeline = plugins.Graphics()));
-        var drawOverlays = plugins.DrawOverlays(this);
+        BindRules();
+        InitializeLayers();
+        overlays = plugins.DrawOverlays(this);
         overlay.Draw = dc =>
         {
             if (Camera.Overview)
                 plugins.WithSource<ITileSource>(s => s.Draw(this, dc));
-            drawOverlays(dc);
+            foreach (var layer in Layers)
+                layer.Draw(dc);
+            overlays(dc);
         };
         var logo = Row(8, Icon("brand", Mint, 27), T("AtlasForge", UiMetrics.TitleFont, Palette.Text, true));
         logo.Margin = new(0, 0, 15, 0);
@@ -398,7 +409,12 @@ public partial class Editor : Window
         plugins.Populate(UiSlot.HeaderLeft, left, this);
         var right = Row(6);
         plugins.Populate(UiSlot.HeaderRight, right, this);
-        if (plugins.Has(UiSlot.ViewMenu))
+        if (
+            plugins.Has(UiSlot.ViewMenu)
+            || Layers.Count > 0
+            || GetServices<IDataSource>().Count > 1
+            || GetServices<ITileSource>().Count > 1
+        )
         {
             ConfigureViewMenu();
             right.Children.Add(viewButton);
@@ -413,17 +429,24 @@ public partial class Editor : Window
             Child = Columns("Auto,*,Auto", left, new Border(), right),
         };
         var mapControls = new Grid { ClipToBounds = true };
-        var tools = Row(3);
+        plugins.Populate(UiSlot.OverviewTools, overviewTools, this);
         plugins.Populate(UiSlot.Tools, tools, this);
-        toolbar = Card(tools, Palette.Panel, 5);
+        toolbar = Card(Row(0, tools, overviewTools), Palette.Panel, 5);
         toolbar.HorizontalAlignment = HorizontalAlignment.Center;
         toolbar.VerticalAlignment = VerticalAlignment.Top;
         toolbar.Margin = new(0, 16);
-        if (tools.Children.Count > 0)
-            mapControls.Children.Add(toolbar);
+        RefreshToolbars();
+        mapControls.Children.Add(toolbar);
         plugins.Populate(UiSlot.Map, mapControls, this);
         var credits = Col(2, T("© OpenStreetMap contributors  ·  ODbL", UiMetrics.CaptionFont, Muted));
         plugins.Populate(UiSlot.Attribution, credits, this);
+        foreach (var layer in Layers.Where(l => l.Attribution != ""))
+        {
+            var note = T(layer.Attribution, UiMetrics.CaptionFont, Muted);
+            note.IsVisible = layer.Visible;
+            layer.Changed += () => note.IsVisible = layer.Visible;
+            credits.Children.Add(note);
+        }
         var credit = Card(credits, Palette.Panel, 5, 5);
         credit.HorizontalAlignment = HorizontalAlignment.Right;
         credit.VerticalAlignment = VerticalAlignment.Bottom;
@@ -511,7 +534,7 @@ public partial class Editor : Window
         foreach (var (item, control) in plugins.Build(UiSlot.Sidebar, this))
             panels.Add((plugins.Visibility(item), control));
         RefreshPanels();
-        var indicators = Row(12);
+        var indicators = Row(12, jobs);
         plugins.Populate(UiSlot.Status, indicators, this);
         indicators.HorizontalAlignment = HorizontalAlignment.Right;
         var bottom = new Border
@@ -521,10 +544,11 @@ public partial class Editor : Window
             Child = indicators,
         };
         var root = new Grid { RowDefinitions = new("60,*,36") };
-        Grid.SetRow(mapArea, 1);
+        var center = DockWorkspace(mapArea);
+        Grid.SetRow(center, 1);
         Grid.SetRow(bottom, 2);
         root.Children.Add(header);
-        root.Children.Add(mapArea);
+        root.Children.Add(center);
         root.Children.Add(bottom);
         Content = root;
         Map.SizeChanged += (_, _) =>
@@ -560,6 +584,11 @@ public partial class Editor : Window
         };
         Closed += (_, _) =>
         {
+            runtimeReady = false;
+            foreach (var layer in Layers)
+                layer.Reset();
+            foreach (var handle in temporary.ToArray())
+                handle.Dispose();
             DeactivateTool();
             Doc.Changed -= DocumentUpdated;
             plugins.EndLifetime(false);
@@ -576,6 +605,7 @@ public partial class Editor : Window
             View(false);
             plugins.Notify(EditorEvent.Opened, this);
         };
+        runtimeReady = true;
         plugins.Notify(EditorEvent.Ready, this);
     }
 
@@ -638,19 +668,33 @@ public partial class Editor : Window
         if (Cam.Size.Width <= 0 || Cam.Size.Height <= 0)
             return;
         Cam.Constrain();
-        if (remember)
-            plugins.Notify(EditorEvent.RememberView, this);
+
         bool browse = false;
         if (!local)
             plugins.WithSource<ITileSource>(s => browse = s.UseOverview(Cam));
+        if (
+            browse
+            && !Cam.Overview
+            && activeTool?.Options.AllowOverview != true
+            && (!CanLeaveTool(null) || !ApplyPendingEdits())
+        )
+        {
+            if (lastDetail is { } previous)
+                (Cam.Zoom, Cam.Center) = previous;
+            browse = false;
+        }
+        if (!browse)
+            lastDetail = (Cam.Zoom, Cam.Center);
+        if (remember)
+            plugins.Notify(EditorEvent.RememberView, this);
         if (browse != Cam.Overview)
         {
-            if (browse && ActiveTool != null)
+            if (browse && ActiveTool != null && activeTool?.Options.AllowOverview != true)
                 ResetTool(null, false);
             Cam.Overview = browse;
             Hover = null;
 
-            toolbar.IsVisible = !browse;
+            RefreshToolbars();
 
             RefreshPanels();
             overlay.Cursor = new(browse ? StandardCursorType.Hand : StandardCursorType.Arrow);
@@ -660,6 +704,8 @@ public partial class Editor : Window
         }
         plugins.WithSource<IDataSource>(s => s.ViewChanged(this));
         plugins.WithSource<ITileSource>(s => s.ViewChanged(this));
+        foreach (var layer in Layers)
+            layer.Update();
         plugins.Notify(EditorEvent.ViewChanged, this);
         Map.RequestNextFrameRendering();
         overlay.InvalidateVisual();

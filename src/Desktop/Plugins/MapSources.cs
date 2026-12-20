@@ -21,6 +21,9 @@ public interface ITileSource
     /// <summary>Return true to display overview tiles at this camera position.</summary>
     bool UseOverview(Camera camera);
 
+    /// <summary>Stop outstanding work when a different provider takes over.</summary>
+    void Deactivate() { }
+
     /// <summary>All visible tiles have arrived.</summary>
     bool IsReady { get; }
 

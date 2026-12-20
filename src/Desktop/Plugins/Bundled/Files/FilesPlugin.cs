@@ -94,6 +94,7 @@ public sealed class FilesPlugin : IAtlasPlugin
             {
                 var d = new Document();
                 d.Merge(Osm.Open(path));
+                d.LoadPluginState(path);
                 return d;
             });
             if (token.IsCancellationRequested)
@@ -125,6 +126,49 @@ public sealed class FilesPlugin : IAtlasPlugin
             camera.WorldZoom,
             MapDefaults.MaxFitZoom
         );
+    }
+
+    // Each rename is atomic. Keep the previous map until its companion has been written.
+    internal static void SaveMap(
+        string path,
+        Feature[] items,
+        System.Collections.Immutable.ImmutableDictionary<string, PluginValue> state
+    )
+    {
+        if (state.Count == 0 && !File.Exists(path + ".atlasforge.json"))
+        {
+            Osm.Save(path, items, false);
+            return;
+        }
+        var staging = path + "." + Guid.NewGuid();
+        var backup = staging + ".bak";
+        try
+        {
+            Osm.Save(staging, items, false);
+            bool replacing = File.Exists(path);
+            if (replacing)
+                File.Replace(staging, path, backup);
+            else
+                File.Move(staging, path);
+            try
+            {
+                Document.SavePluginState(path, state);
+            }
+            catch
+            {
+                if (replacing)
+                    File.Move(backup, path, true);
+                else
+                    File.Delete(path);
+                throw;
+            }
+            if (replacing)
+                File.Delete(backup);
+        }
+        finally
+        {
+            File.Delete(staging);
+        }
     }
 
     /// <summary>Applies pending tags and writes a snapshot of the document.</summary>
@@ -159,12 +203,20 @@ public sealed class FilesPlugin : IAtlasPlugin
             );
             if (token.IsCancellationRequested || file?.TryGetLocalPath() is not string path)
                 return;
+            var document = editor.Doc;
             var changes = diff ? [] : editor.Doc.UnsavedChanges.ToArray();
             var snapshot = editor.Doc.Snapshot(diff);
-            await Task.Run(() => Osm.Save(path, snapshot, diff));
-            if (!diff)
+            var state = editor.Doc.PluginState;
+            await Task.Run(() =>
             {
-                editor.MarkSaved(changes, Path.GetFileName(path));
+                if (diff)
+                    Osm.Save(path, snapshot, true);
+                else
+                    SaveMap(path, snapshot, state);
+            });
+            if (!diff && editor.Doc == document)
+            {
+                editor.MarkSaved(changes, Path.GetFileName(path), state);
             }
         }
         catch (Exception e)

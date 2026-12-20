@@ -2,8 +2,11 @@ using Silk.NET.OpenGLES;
 
 namespace AtlasForge;
 
-internal sealed class StrokePass(Func<bool> nodes) : VectorPass<Stroke>("line")
+internal sealed class StrokePass(Func<bool> nodes, Func<MeshLayer[]> extra) : VectorPass<Stroke>("line")
 {
+    MeshLayer[]? previous;
+    int[] order = [];
+
     protected override Stroke[] Vertices(Mesh mesh) => mesh.Lines;
 
     protected override unsafe void DrawVisible(MapRenderer map, uint lineProgram)
@@ -15,13 +18,29 @@ internal sealed class StrokePass(Func<bool> nodes) : VectorPass<Stroke>("line")
             gl.VertexAttribDivisor(i, 1);
         }
         float weight = (float)Math.Clamp(Math.Pow(Camera.Scale / 4, 0.4), 0.28, 1.1);
-        for (int layer = 0; layer < Mesh.Layers; layer++)
+        var custom = extra();
+        if (previous != custom)
         {
-            if (!RenderMetrics.IsVisibleAtZoom((StrokeLayer)layer, Camera.Zoom, nodes()))
+            previous = custom;
+            order = Enumerable
+                .Range(0, Mesh.Layers + custom.Length)
+                .OrderBy(i => i < Mesh.Layers ? i * 100 : custom[i - Mesh.Layers].Order)
+                .ToArray();
+        }
+        foreach (var layer in order)
+        {
+            if (
+                layer >= Mesh.Layers
+                    ? Camera.Zoom < custom[layer - Mesh.Layers].MinZoom
+                        || Camera.Zoom > custom[layer - Mesh.Layers].MaxZoom
+                    : !RenderMetrics.IsVisibleAtZoom((StrokeLayer)layer, Camera.Zoom, nodes())
+            )
                 continue;
             foreach (var (c, g) in draw)
             {
                 var starts = g.Source.Starts;
+                if (layer + 1 >= starts.Length)
+                    continue;
                 int count = starts[layer + 1] - starts[layer];
                 if (count == 0)
                     continue;

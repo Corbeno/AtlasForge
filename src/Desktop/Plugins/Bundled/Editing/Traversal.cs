@@ -98,7 +98,8 @@ public sealed partial class EditingPlugin
             ?? throw new InvalidOperationException("Missing endpoint.");
         if (preview)
             return;
-        editor.ActivateTool(Drawing.Way);
+        if (!editor.ActivateTool(Drawing.Way))
+            return;
         extension = way;
         prepend = start;
         Draft.Add(endpoint);

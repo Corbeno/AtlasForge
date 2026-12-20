@@ -96,7 +96,7 @@ public sealed record Feature
     /// <summary>True for a way with at least four node references that starts and ends on the same node.</summary>
     public bool Closed => Nodes.Length >= 4 && Nodes[0] == Nodes[^1];
 
-    /// <summary>True when the editor treats this closed outline as a filled area based on its tags.</summary>
+    /// <summary>Default area classification. Use Document.IsArea for plugin rules.</summary>
     public bool Area =>
         Closed
         && Get("area") != "no"
@@ -111,8 +111,10 @@ public sealed record Feature
     /// <summary>Read a tag, returning an empty string if it is missing. Use Tags.ContainsKey to distinguish missing from empty.</summary>
     public string Get(string key) => Tags.GetValueOrDefault(key, "");
 
-    /// <summary>A short display name based on the name tag, other tags or geometry.</summary>
-    public string Title =>
+    /// <summary>Default display name. Use Document.Title for plugin rules.</summary>
+    public string Title => Describe(Area);
+
+    internal string Describe(bool area) =>
         Get("name") is { Length: > 0 } name ? name
         : new[]
         {
@@ -131,6 +133,6 @@ public sealed record Feature
             ? CultureInfo.InvariantCulture.TextInfo.ToTitleCase(
                 (Get(k) == "yes" ? k : Get(k)).Replace('_', ' ')
             )
-        : Area ? "Area"
+        : area ? "Area"
         : Key.Type.ToString();
 }

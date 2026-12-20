@@ -21,12 +21,19 @@ public sealed class ShortcutsPlugin : IAtlasPlugin
         [new(Avalonia.Input.Key.Escape)]
     );
 
+    Action? refreshKeys;
     Editor editor = null!;
     internal KeybindStore store = null!;
 
     /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
+        p.On(EditorEvent.ContributionsChanged, _ =>
+        {
+            if (!keybindLoadFailed)
+                keybindLoadFailed = !store.Refresh();
+            refreshKeys?.Invoke();
+        });
         p.Command(CloseSettings, e => e.CloseSettings());
         p.On(EditorEvent.Ready, e => e.UseDefaultSettingsEscape = false);
         p.On(EditorEvent.Starting, e =>
@@ -131,6 +138,7 @@ public sealed class ShortcutsPlugin : IAtlasPlugin
                 Refresh();
             }
         }
+        refreshKeys = Refresh;
         Refresh();
         return list;
     }

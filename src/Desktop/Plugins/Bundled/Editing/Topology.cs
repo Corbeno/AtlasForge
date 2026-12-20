@@ -78,7 +78,7 @@ internal sealed partial class FeatureEdit
                         {
                             Tags = new Dictionary<string, string>(way.Tags),
                         };
-                if (way.Area)
+                if (doc.IsArea(way))
                 {
                     members.Add(new(piece.Key, "outer"));
                     piece = piece with { Tags = new Dictionary<string, string>() };
@@ -87,7 +87,7 @@ internal sealed partial class FeatureEdit
                 focus.Add(piece.Key);
                 from = end;
             }
-            if (way.Area)
+            if (doc.IsArea(way))
                 Multipolygon(members, new(way.Tags));
         }
         if (focus.Count == 0)
@@ -136,7 +136,7 @@ internal sealed partial class FeatureEdit
                 throw new InvalidOperationException("Combine standalone points with a single way.");
             Put(keep with { Tags = MergeTags(features) });
         }
-        else if (ways.All(w => w.Area))
+        else if (ways.All(w => doc.IsArea(w)))
         {
             CombineAreas(ways);
             return;
@@ -217,7 +217,9 @@ internal sealed partial class FeatureEdit
             Put(
                 f with
                 {
-                    Tags = f.Area ? new Dictionary<string, string>() { { "area", "yes" } } : Feature.Empty,
+                    Tags = doc.IsArea(f)
+                        ? new Dictionary<string, string>() { { "area", "yes" } }
+                        : Feature.Empty,
                 }
             );
             if (relations)

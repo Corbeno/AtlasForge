@@ -4,11 +4,11 @@ using Avalonia.Interactivity;
 
 namespace AtlasForge;
 
-internal sealed class PluginRegistry
+internal sealed partial class PluginRegistry
 {
     readonly Dictionary<Type, Dictionary<string, object>> services = new();
     readonly List<(int Priority, PluginEntry Owner, Action<Editor, RoutedEventArgs> Run)> inputs = [];
-    readonly Dictionary<string, (PluginEntry Owner, IEditorTool Tool)> tools = new();
+    readonly Dictionary<string, (PluginEntry Owner, IEditorTool Tool, ToolOptions Options)> tools = new();
     public string? DefaultTool => active.Select(a => a.Plugin.DefaultTool).LastOrDefault(id => id != null);
 
     internal IEnumerable<(PluginEntry Owner, string Id, T Item)> Resolve<T>(
@@ -26,37 +26,45 @@ internal sealed class PluginRegistry
         return winners.Values;
     }
 
+    readonly Dictionary<Type, string> selectedSources = new();
+
+    internal void SelectSource<T>(string id) => selectedSources[typeof(T)] = id;
+
+    internal string? SourceId<T>() =>
+        selectedSources.GetValueOrDefault(typeof(T))
+        ?? services.GetValueOrDefault(typeof(T))?.Keys.LastOrDefault();
+
     internal void WithSource<T>(Action<T> run)
         where T : class
     {
         if (!services.TryGetValue(typeof(T), out var entries) || entries.Count == 0)
             return;
-        var (id, source) = entries.Last();
-        try
-        {
-            run((T)source);
-        }
-        catch (Exception ex)
-        {
-            active.First(a => a.Owner.Id == id).Owner.Fail(ex);
-        }
+        var id = SourceId<T>()!;
+        var source = entries[id];
+        active.First(a => a.Owner.Id == id).Owner.Attempt("source/" + typeof(T).Name, () => run((T)source));
     }
+
+    public IEnumerable<PluginEntry> Owners => active.Select(x => x.Owner);
 
     public Func<Shape, FeatureStyle> StyleResolver()
     {
-        var rules = Resolve(p => p.Styles).OrderBy(r => r.Item.Order).ToArray();
+        var rules = Resolve(p => p.Styles)
+            .OrderBy(r => r.Item.Order)
+            .Select(r => (r.Owner, r.Item, Key: "style/" + r.Id))
+            .ToArray();
         return shape =>
         {
             FeatureStyle style = default;
             foreach (var rule in rules)
-                try
-                {
-                    style = rule.Item.Apply(shape, style);
-                }
-                catch (Exception ex)
-                {
-                    rule.Owner.Fail(ex);
-                }
+                if (!rule.Owner.Suspended(rule.Key))
+                    try
+                    {
+                        style = rule.Item.Apply(shape, style);
+                    }
+                    catch (Exception ex)
+                    {
+                        rule.Owner.Fault(rule.Key, ex);
+                    }
             return style;
         };
     }
@@ -70,11 +78,12 @@ internal sealed class PluginRegistry
             {
                 try
                 {
-                    layer.Item.Draw(editor, dc);
+                    if (!layer.Owner.Suspended("overlay/" + layer.Id))
+                        layer.Item.Draw(editor, dc);
                 }
                 catch (Exception ex)
                 {
-                    layer.Owner.Fail(ex);
+                    layer.Owner.Fault("overlay/" + layer.Id, ex);
                 }
             }
         };
@@ -88,12 +97,15 @@ internal sealed class PluginRegistry
 
     public IEnumerable<string> ToolIds => tools.Keys;
 
-    public (PluginEntry Owner, IEditorTool Tool)? Tool(string id) =>
+    public (PluginEntry Owner, IEditorTool Tool, ToolOptions Options)? Tool(string id) =>
         tools.TryGetValue(id, out var tool) ? tool : null;
 
     readonly Dictionary<string, (PluginEntry Owner, Contribution Item)> controls = new();
     readonly Dictionary<string, (PluginEntry Owner, EditorCommand Item)> commands = new();
-    readonly Dictionary<string, (PluginEntry Owner, FeatureAction Item)> featureActions = new();
+    readonly Dictionary<
+        (string Menu, string Command),
+        (PluginEntry Owner, FeatureAction Item)
+    > featureActions = new();
     readonly List<(PluginEntry Owner, PluginBuilder Plugin, IAtlasPlugin Instance)> active = new();
 
     public void Start(
@@ -205,7 +217,12 @@ internal sealed class PluginRegistry
     {
         var ids = RegisteredShortcuts(builder).Select(s => s.Id).ToHashSet();
         var bindings = builder.Commands.Values.Select(c => c?.Shortcut).OfType<Shortcut>();
-        foreach (var shortcut in bindings.Concat(builder.LocalShortcuts))
+        ValidateBindings(ids, bindings.Concat(builder.LocalShortcuts));
+    }
+
+    static void ValidateBindings(HashSet<string> ids, IEnumerable<Shortcut> bindings)
+    {
+        foreach (var shortcut in bindings)
         {
             if (string.IsNullOrWhiteSpace(shortcut.Id) || !ids.Add(shortcut.Id))
                 throw new ArgumentException($"Missing or duplicate shortcut ID '{shortcut.Id}'.");
@@ -245,7 +262,7 @@ internal sealed class PluginRegistry
             providers[entry.Id] = service;
         }
         foreach (var (id, tool) in builder.Tools)
-            tools[id] = (entry, tool);
+            tools[id] = (entry, tool, builder.Options[id]);
 
         foreach (var input in builder.Inputs.AsEnumerable().Reverse())
         {
@@ -365,6 +382,7 @@ internal sealed class PluginRegistry
     {
         if (!services.TryGetValue(typeof(T), out var values))
             return null;
+        provider ??= selectedSources.GetValueOrDefault(typeof(T));
         return (provider == null ? values.Values.LastOrDefault() : values.GetValueOrDefault(provider)) as T;
     }
 
@@ -377,8 +395,11 @@ internal sealed class PluginRegistry
     public void Changed(Editor editor, DocumentChange change)
     {
         foreach (var (owner, builder, _) in active)
-        foreach (var handler in builder.Changes)
-            Invoke(owner, e => handler(e, change), editor);
+            for (int i = 0; i < builder.Changes.Count; i++)
+            {
+                var handler = builder.Changes[i];
+                owner.Attempt($"document/{i}", () => handler(editor, change));
+            }
     }
 
     public T? Find<T>()
@@ -406,6 +427,8 @@ internal sealed class PluginRegistry
         return true;
     }
 
+    public bool HasMenu(string name) => featureActions.Keys.Any(k => k.Menu == name);
+
     public bool HasCommand(string id) => commands.ContainsKey(id);
 
     public bool Has(UiSlot slot) => controls.Values.Any(c => c.Item.Slot == slot);
@@ -414,27 +437,40 @@ internal sealed class PluginRegistry
 
     public IEnumerable<string> CommandIds => commands.Keys;
 
-    public IEnumerable<(string Id, FeatureAction Item, string Keys)> FeatureMenu(Editor editor)
+    public IEnumerable<(string Id, FeatureAction Item, string Keys)> FeatureMenu(
+        Editor editor,
+        string menu = "feature"
+    )
     {
-        foreach (var (id, (owner, item)) in featureActions.OrderBy(pair => pair.Value.Item.Order))
+        foreach (
+            var (key, (owner, item)) in featureActions
+                .Where(x => x.Key.Menu == menu)
+                .OrderBy(pair => pair.Value.Item.Order)
+        )
         {
-            if (!commands.TryGetValue(id, out var command))
+            var id = key.Command;
+            if (owner.Suspended($"menu/{menu}/{id}") || !commands.TryGetValue(id, out var command))
                 continue;
             try
             {
-                if (item.Available?.Invoke(editor) == false)
+                if (item.Available?.Invoke(editor!) == false)
                     continue;
             }
             catch (Exception ex)
             {
-                owner.Fail(ex);
+                owner.Fault($"menu/{menu}/{id}", ex);
                 continue;
             }
             var binding = command.Item.Shortcut;
             yield return (
                 id,
                 item,
-                binding != null && binding.Scope.Overlaps(ShortcutScope.Editing) ? binding.Keys : ""
+                binding != null
+                && binding.Scope.Overlaps(
+                    editor?.Camera.Overview == true ? ShortcutScope.Overview : ShortcutScope.Editing
+                )
+                    ? binding.Keys
+                    : ""
             );
         }
     }
@@ -490,6 +526,7 @@ internal sealed class PluginRegistry
 
     public void Populate(UiSlot slot, Panel panel, Editor editor)
     {
+        slots[slot] = panel;
         foreach (var (_, control) in Build(slot, editor))
             panel.Children.Add(control);
     }
@@ -497,9 +534,12 @@ internal sealed class PluginRegistry
     public void Notify(EditorEvent when, Editor editor)
     {
         foreach (var (owner, plugin, _) in active)
-        foreach (var (kind, run) in plugin.Events)
-            if (kind == when)
-                Invoke(owner, run, editor);
+            for (int i = 0; i < plugin.Events.Count; i++)
+            {
+                var (kind, run) = plugin.Events[i];
+                if (kind == when)
+                    owner.Attempt($"event/{kind}/{i}", () => run(editor));
+            }
     }
 
     public bool Run(string id, Editor editor)
@@ -543,6 +583,9 @@ internal sealed class PluginRegistry
     )
     {
         var failed = command.Owner;
+        var key = "command/" + id;
+        if (failed.Suspended(key))
+            return false;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(Lifetime, token);
         try
         {
@@ -551,6 +594,9 @@ internal sealed class PluginRegistry
                 .SelectMany(a => a.Plugin.Wrappers.Where(w => w.Id == id).Select(w => (a.Owner, w.Run)))
                 .ToArray();
 
+            // A failing guard must never silently authorize the wrapped command.
+            if (wrappers.Any(w => w.Owner.Suspended("wrapper/" + id)))
+                return false;
             async Task InvokeAt(int index)
             {
                 linked.Token.ThrowIfCancellationRequested();
@@ -584,6 +630,7 @@ internal sealed class PluginRegistry
                 catch (Exception ex) when (ex != downstream)
                 {
                     failed = wrapper.Owner;
+                    key = "wrapper/" + id;
                     throw;
                 }
             }
@@ -596,33 +643,27 @@ internal sealed class PluginRegistry
         }
         catch (Exception ex)
         {
-            failed.Fail(ex);
+            failed.Fault(key, ex);
             return false;
         }
     }
 
     public void Input(Editor editor, RoutedEventArgs args, bool? beforeTool = null)
     {
-        foreach (var (priority, owner, run) in inputs)
+        for (int i = 0; i < inputs.Count; i++)
         {
+            var (priority, owner, run) = inputs[i];
             if (beforeTool.HasValue && (priority > 0) != beforeTool.Value)
                 continue;
             if (args.Handled)
                 return;
-            try
-            {
-                run(editor, args);
-            }
-            catch (Exception ex)
-            {
-                owner.Fail(ex);
-            }
+            owner.Attempt($"input/{i}", () => run(editor, args));
         }
     }
 
     public bool Shortcut(Editor editor, KeyEventArgs key, ShortcutScope scope)
     {
-        foreach (var (id, command) in commands.Reverse())
+        foreach (var (id, command) in commands.Reverse().ToArray())
             if (command.Item.Shortcut is { } binding && scope.Overlaps(binding.Scope) && binding.Matches(key))
                 return Run(id, editor);
         return false;

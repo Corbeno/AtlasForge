@@ -10,6 +10,26 @@ namespace AtlasForge;
 
 partial class Editor
 {
+    /// <summary>Choose the editable data provider for this window by plugin ID. Resets the previous provider. Local mode stays unchanged.</summary>
+    public bool SelectDataSource(string id) => SwitchSource<IDataSource>(id, s => s.Reset());
+
+    /// <summary>Choose the overview tile provider for this window by plugin ID.</summary>
+    public bool SelectTileSource(string id) => SwitchSource<ITileSource>(id, s => s.Deactivate());
+
+    bool SwitchSource<T>(string id, Action<T> stop)
+        where T : class
+    {
+        if (GetService<T>(id) == null)
+            return false;
+        if (plugins.SourceId<T>() == id)
+            return true;
+        plugins.WithSource(stop);
+        plugins.SelectSource<T>(id);
+        plugins.Notify(EditorEvent.SourceChanged, this);
+        View(false);
+        return true;
+    }
+
     /// <summary>Opens the View menu when plugins provide display options.</summary>
     readonly Button viewButton = Btn("View", null, "layers", "Map display options", flat: true);
 
@@ -22,6 +42,25 @@ partial class Editor
         ((StackPanel)viewButton.Content!).Children.Add(Icon("chevron", Muted, 14));
         viewButton.Flyout = viewMenu;
         var groups = Col(10);
+        void Choices<T>(string name, Func<string, bool> select)
+            where T : class
+        {
+            var ids = GetServices<T>().Keys.ToArray();
+            if (ids.Length < 2)
+                return;
+            var choice = new ComboBox { ItemsSource = ids, SelectedItem = plugins.SourceId<T>() };
+            choice.SelectionChanged += (_, _) =>
+            {
+                if (choice.SelectedItem is string id)
+                    select(id);
+            };
+            viewMenu.Opening += (_, _) => choice.SelectedItem = plugins.SourceId<T>();
+            groups.Children.Add(Columns("*,Auto", Ui.T(name), choice));
+        }
+        Choices<IDataSource>("Map data", SelectDataSource);
+        Choices<ITileSource>("Overview", SelectTileSource);
+        foreach (var layer in Layers)
+            groups.Children.Add(LayerControls(layer));
         foreach (var (_, control) in plugins.Build(UiSlot.ViewMenu, this))
         {
             if (groups.Children.Count != 0)

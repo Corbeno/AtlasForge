@@ -36,21 +36,21 @@ public static class Cartography
             : f.Tags.ContainsKey("amenity") || f.Tags.ContainsKey("shop") ? RenderMetrics.AmenityWidth
             : RenderMetrics.PointWidth;
         return new(
-            s.Points.Length > 1 ? For(f) : default,
-            f.Area ? Land(f) : 0,
+            s.Points.Length > 1 ? For(f, s.IsArea) : default,
+            s.IsArea ? Land(f) : 0,
             color,
             size,
             f.Get("name"),
             f.Get("highway") != "" ? 0
-                : f.Area ? 1
+                : s.IsArea ? 1
                 : 2
         );
     }
 
     /// <summary>Choose a line style from the feature's tags and area status.</summary>
-    public static PenStyle For(Feature f)
+    public static PenStyle For(Feature f, bool? area = null)
     {
-        if (f.Area)
+        if (area ?? f.Area)
         {
             if (f.Tags.ContainsKey("building") || f.Tags.ContainsKey("building:part"))
                 return StrokeStyles.Building;

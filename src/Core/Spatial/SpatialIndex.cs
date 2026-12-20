@@ -39,6 +39,9 @@ public record Shape(
     bool Shared = false
 )
 {
+    /// <summary>Area classification captured when this shape was indexed.</summary>
+    public bool IsArea { get; init; } = Data.Area;
+
     /// <summary>Cell containing the center of the bounding rectangle.</summary>
     public Cell Bucket => Cell.At(Box.Center);
 
@@ -171,7 +174,10 @@ public class SpatialIndex
             System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(pts),
             pts.Length == 1 ? new Rect(pts[0], default(Size)) : Shape.Extent(pts),
             k.Type == Kind.Node && doc.IsShared(k)
-        );
+        )
+        {
+            IsArea = doc.IsArea(f),
+        };
         shapes[k] = s;
         Bin(s, true);
         if (!Buckets.TryGetValue(s.Bucket, out var bucket))

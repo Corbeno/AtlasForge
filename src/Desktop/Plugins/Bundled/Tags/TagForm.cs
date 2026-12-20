@@ -72,7 +72,7 @@ sealed class TagForm : StackPanel
             "Auto,*,Auto",
             Icon(
                 feature.Key.Type == Kind.Node ? "point"
-                    : feature.Area ? "area"
+                    : document.IsArea(feature) ? "area"
                     : "way",
                 Mint,
                 20
@@ -84,7 +84,7 @@ sealed class TagForm : StackPanel
         ToolTip.SetShowDelay(details, 150);
         ToolTip.SetPlacement(details, PlacementMode.Left);
         details.Click += (_, _) => ToolTip.SetIsOpen(details, true);
-        Children.Add(Columns("*,Auto", openPreset == null ? T(feature.Title) : choose, details));
+        Children.Add(Columns("*,Auto", openPreset == null ? T(document.Title(feature)) : choose, details));
 
         var arrow = Icon("chevron", Mint, 16);
         var toggle = Btn(
