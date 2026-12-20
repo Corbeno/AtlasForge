@@ -856,6 +856,38 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             if (probe.Initialized)
                 throw new Exception("Plugin shutdown did not complete.");
         }
+        if (!Downloads.Live)
+        {
+            var source = Required<LivePlugin>();
+            if (source.AllowLayerDownloads)
+                throw new Exception("A manual pause should stop layer downloads.");
+            Downloads.PauseWithError(new HttpRequestException("HTTP 429 Too Many Requests"));
+            if (source.Online || !source.AllowLayerDownloads)
+                throw new Exception("An OSM error should pause only OSM downloads.");
+            UpdateLayout();
+            var details = this.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Single(t => t.Text == "View details");
+            if (!details.IsEffectivelyVisible)
+                throw new Exception("Live error toast is hidden.");
+            details
+                .FindAncestorOfType<Button>()!
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var alert = OwnedWindows.Single(w => w.Title == "Live data paused");
+            alert.UpdateLayout();
+            if (
+                !alert
+                    .GetVisualDescendants()
+                    .OfType<TextBlock>()
+                    .Any(t => t.Text?.Contains("HTTP 429") == true)
+            )
+                throw new Exception("Live error details are missing.");
+            alert.Close();
+            Downloads.Live = false;
+            if (details.IsEffectivelyVisible)
+                throw new Exception("Live error toast stayed visible after clearing the error.");
+            Program.Log("Live error toast and details passed.");
+        }
         await ExerciseViewMenu();
         await ExerciseKeybinds();
         var searchKey = new KeyEventArgs

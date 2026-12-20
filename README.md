@@ -43,7 +43,7 @@ Open **View** in the header and select **Satellite** to show Esri World Imagery 
 
 [Esri World Imagery](https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer) is publicly accessible without a key. [Esri permits tracing for OSM](https://wiki.openstreetmap.org/wiki/Esri_World_Imagery). The imagery remains copyrighted. Source imagery credits include Esri, Vantor, Earthstar Geographics and the GIS User Community.
 
-Satellite is off by default. When enabled, visible tile coordinates go to Esri. Imagery uses a bounded memory cache with no disk archive. Pausing live downloads stops new imagery requests. Opening a local file turns Satellite off. Selecting it explicitly for a local file allows imagery downloads while OSM data downloads stay off.
+Satellite is off by default. When enabled, visible tile coordinates go to Esri. AtlasForge requests up to six imagery tiles at a time and keeps a bounded memory cache with no disk archive. Imagery continues when an OSM error pauses map downloads. Manually pausing Live data stops new imagery requests. Opening a local file turns Satellite off. Selecting it explicitly for a local file allows imagery downloads while OSM data downloads stay off.
 
 ## Feature presets
 
@@ -102,7 +102,7 @@ Below zoom 15.5 the live workspace switches to standard OpenStreetMap tiles. Edi
 
 The overview requests only visible tiles from [OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/). It keeps decoded images in memory and caches PNGs with HTTP expiry and validators in the per-user local application data directory under `AtlasForge/Maps`. To use another compatible PNG tile provider, set `ATLASFORGE_TILES` to an HTTPS template containing `{z}`, `{x}` and `{y}`. Set `ATLASFORGE_CACHE` to override the cache base directory.
 
-Opening a local file centers its contents, pauses downloads and keeps its vectors visible at lower zooms. Press **G** to browse cached tiles. If a download fails, hover over **Paused** for the error. Click **Paused** to resume live data. Use local extracts for large offline jobs and follow the [API usage policy](https://operations.osmfoundation.org/policies/api/).
+Opening a local file centers its contents, pauses downloads and keeps its vectors visible at lower zooms. Press **G** to browse cached tiles. If live downloads fail, click **View details** on the map notification to see the cause and any retry time. Overview tiles retry automatically with increasing delays. Editable data stays paused until you click **Paused**. You can also hover over **Paused** to review the error. Use local extracts for large offline jobs and follow the [API usage policy](https://operations.osmfoundation.org/policies/api/).
 
 ## Map appearance and loading
 
@@ -110,7 +110,7 @@ Roads use the [iD editor's highway colors and casings](https://github.com/openst
 
 Street names sit at fixed points along their ways. Label placement uses map coordinates and preserves previously accepted labels across data arrivals. Long roads can have more than one label, spaced apart. A pan usually translates the existing labels without recalculating their positions.
 
-Following [iD's map loader](https://github.com/openstreetmap/iD/blob/develop/modules/services/osm.js), the editor requests JSON for missing zoom-16 cells, skips loaded and in-flight cells, and cancels downloads outside the current view. It prioritizes the center, runs at most two editing API downloads concurrently, and starts the next request as soon as a slot is available. Dense bounding boxes can subdivide on server size errors. Existing edits take precedence over incoming data.
+After the map stops moving for 350 ms, the editor requests JSON for missing zoom-16 cells, starting near the center. It skips loaded and in-flight cells and cancels downloads outside the current view. The editing API gets one request at a time, with at least 500 ms between starts, including subdivisions for dense areas. AtlasForge honors the server's Retry-After header even if you resume early. Without a retry time, HTTP 429 and 509 trigger a one-minute cooldown. Existing edits take precedence over incoming data.
 
 ## Controls
 

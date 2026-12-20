@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Avalonia;
@@ -98,11 +97,7 @@ partial class MapJson : JsonSerializerContext { }
 /// <summary>Requests editable map data for the current view. Use Editor.Downloads to share the editor's loader.</summary>
 public class Downloader
 {
-    static readonly HttpClient Client = Network.Create();
-    static readonly SemaphoreSlim Slots = new(
-        DownloadLimits.ParallelRequests,
-        DownloadLimits.ParallelRequests
-    );
+    static readonly MapRequests Requests = new(Network.Create(), TimeProvider.System);
 
     /// <summary>Tiles already downloaded in this session. Use Reset to start over.</summary>
     public readonly HashSet<Tile> Loaded = new();
@@ -128,6 +123,13 @@ public class Downloader
         live = enabled;
         Error = error;
         LiveChanged?.Invoke();
+    }
+
+    internal void PauseWithError(Exception error)
+    {
+        var reason = error is OperationCanceledException ? "The request timed out." : error.Message;
+        SetLive(false, $"OpenStreetMap editing API\n{reason}");
+        ViewChanged();
     }
 
     readonly Camera camera;
@@ -173,24 +175,17 @@ public class Downloader
     /// <summary>Schedule requests for the new view or stop requesting tiles outside editing mode.</summary>
     public void ViewChanged()
     {
-        // Throttle rather than waiting for motion to stop. Never enumerate the z16 grid at world scale.
+        timer.Stop();
+        foreach (var (tile, request) in active.ToArray())
+            if (!merging.Contains(tile) && (!Enabled || !camera.View.Intersects(tile.Bounds)))
+                request.Cancel();
         if (Enabled)
-        {
-            if (!timer.IsEnabled)
-                timer.Start();
-        }
-        else
-        {
-            timer.Stop();
-            foreach (var (tile, request) in active.ToArray())
-                if (!merging.Contains(tile))
-                    request.Cancel();
-        }
+            timer.Start();
     }
 
     void Schedule()
     {
-        if (!Enabled)
+        if (!Enabled || timer.IsEnabled)
             return;
         var visible = Tile.Across(camera.View)
             .Where(t => !Loaded.Contains(t))
@@ -201,7 +196,7 @@ public class Downloader
                 request.Cancel();
         foreach (var tile in visible)
         {
-            if (active.Count - merging.Count >= DownloadLimits.ParallelRequests)
+            if (active.Count > merging.Count)
                 break;
             if (active.ContainsKey(tile))
                 continue;
@@ -216,16 +211,7 @@ public class Downloader
         var ct = request.Token;
         try
         {
-            await Slots.WaitAsync(ct);
-            List<Feature> rows;
-            try
-            {
-                rows = await Task.Run(() => Fetch(tile.Bounds, ct), ct);
-            }
-            finally
-            {
-                Slots.Release();
-            }
+            var rows = await Task.Run(() => Requests.Fetch(tile.Bounds, ct), ct);
             ct.ThrowIfCancellationRequested();
             // Release the network slot before merging, but never interrupt an in-document commit.
             merging.Add(tile);
@@ -237,10 +223,7 @@ public class Downloader
         catch (Exception ex)
         {
             if (!ct.IsCancellationRequested && !document.IsCancellationRequested)
-            {
-                SetLive(false, ex.GetBaseException().Message);
-                ViewChanged();
-            }
+                PauseWithError(ex);
         }
         finally
         {
@@ -253,39 +236,6 @@ public class Downloader
             }
             request.Dispose();
         }
-    }
-
-    static async Task<List<Feature>> Fetch(Rect bounds, CancellationToken ct, int depth = 0)
-    {
-        string url = "https://api.openstreetmap.org/api/0.6/map.json?bbox=" + Tile.Query(bounds);
-        using var response = await Client.GetAsync(url, ct).ConfigureAwait(false);
-        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge)
-        {
-            if (depth >= DownloadLimits.MaxSubdivisionDepth)
-                throw new InvalidOperationException("Area too dense for the API. Open a local extract.");
-            var result = new List<Feature>();
-            var size = bounds.Size / 2;
-            for (int y = 0; y < 2; y++)
-            for (int x = 0; x < 2; x++)
-                result.AddRange(
-                    await Fetch(
-                        new Rect(
-                            bounds.X + x * size.Width,
-                            bounds.Y + y * size.Height,
-                            size.Width,
-                            size.Height
-                        ),
-                        ct,
-                        depth + 1
-                    )
-                );
-            return result;
-        }
-        if ((int)response.StatusCode is 429 or 509)
-            throw new InvalidOperationException("API limit reached. Resume later.");
-        response.EnsureSuccessStatusCode();
-        using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        return Parse(stream);
     }
 
     /// <summary>Convert an OSM JSON response stream to projected features. Use Osm.Read for XML.</summary>

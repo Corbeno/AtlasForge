@@ -32,7 +32,8 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
         "Esri World Imagery · Esri, Vantor, Earthstar Geographics, GIS User Community";
     const int MaxZoom = 19;
     const int FallbackZoom = 14;
-    static readonly HttpClient client = Network.Create();
+    const int ParallelTiles = 6;
+    static readonly HttpClient client = Network.Create(ParallelTiles);
     readonly Dictionary<Raster, CancellationTokenSource> pending = new();
     readonly HashSet<Raster> missing = new();
     readonly List<Raster> visible = new();
@@ -141,7 +142,7 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
         }
         foreach (var tile in visible)
         {
-            if (pending.Count >= DownloadLimits.ParallelRequests)
+            if (pending.Count >= ParallelTiles)
                 break;
             var key = Available(tile);
             if (images.ContainsKey(key) || pending.ContainsKey(key) || missing.Contains(key))

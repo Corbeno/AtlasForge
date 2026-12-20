@@ -1,5 +1,3 @@
-using System.Net;
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -25,6 +23,9 @@ public sealed class Overview : IDisposable
     bool online;
     bool closed;
     DateTimeOffset retry;
+    int failures;
+    IDisposable? retryTimer;
+    internal event Action<string?>? ErrorChanged;
 
     /// <summary>Visible tiles with a cached image at the requested zoom.</summary>
     public int Ready => visible.Count(images.ContainsKey);
@@ -77,6 +78,11 @@ public sealed class Overview : IDisposable
         foreach (var (key, ct) in requests.ToArray())
             if (!visible.Contains(key) || paused)
                 ct.Cancel();
+        if ((!enabled || paused) && failures > 0)
+        {
+            failures = 0;
+            ErrorChanged?.Invoke(null);
+        }
         if (!enabled || visible.Count == 0 || oldZ != visible[0].Z)
             timer.Stop();
         if (enabled && !timer.IsEnabled)
@@ -130,30 +136,31 @@ public sealed class Overview : IDisposable
                 images.Remove(drop, out var victim);
                 victim!.Bitmap.Dispose();
             }
+            if (network && failures > 0 && DateTimeOffset.UtcNow >= retry)
+            {
+                failures = 0;
+                ErrorChanged?.Invoke(null);
+            }
             redraw();
         }
         catch (Exception ex)
         {
             if (!cancel.IsCancellationRequested && active)
             {
-                retry = DateTimeOffset.UtcNow.AddSeconds(
-                    ex
-                        is HttpRequestException
-                        {
-                            StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.Forbidden
-                        }
-                        ? 60
-                        : 8
+                var now = DateTimeOffset.UtcNow;
+                var until = now.AddSeconds(Math.Min(300, 8 << Math.Min(failures, 6)));
+                if (ex is RasterCache.TileFailure tile && tile.RetryAt > until)
+                    until = tile.RetryAt;
+                if (until <= retry)
+                    return;
+                retry = until;
+                failures++;
+                var reason = ex is OperationCanceledException ? "The request timed out." : ex.Message;
+                log("Map tiles · " + reason);
+                ErrorChanged?.Invoke(
+                    $"Overview map tiles\n{reason}\n\nDownloads will retry automatically after {retry.LocalDateTime:G}."
                 );
-                log("Map tiles · " + ex.GetBaseException().Message);
-                DispatcherTimer.RunOnce(
-                    () =>
-                    {
-                        if (!closed && active)
-                            Schedule();
-                    },
-                    retry - DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(60)
-                );
+                RetryLater();
             }
         }
         finally
@@ -163,6 +170,24 @@ public sealed class Overview : IDisposable
             if (!timer.IsEnabled)
                 Schedule();
         }
+    }
+
+    void RetryLater()
+    {
+        if (closed)
+            return;
+        var delay = retry - DateTimeOffset.UtcNow;
+        if (delay <= TimeSpan.Zero)
+        {
+            if (!timer.IsEnabled)
+                Schedule();
+            return;
+        }
+        retryTimer?.Dispose();
+        retryTimer = DispatcherTimer.RunOnce(
+            RetryLater,
+            delay > TimeSpan.FromDays(1) ? TimeSpan.FromDays(1) : delay
+        );
     }
 
     /// <summary>Paint available tiles, using cached alternatives while loading.</summary>
@@ -197,6 +222,7 @@ public sealed class Overview : IDisposable
     public void Dispose()
     {
         closed = true;
+        retryTimer?.Dispose();
         Change(false, false);
         foreach (var image in images.Values)
             image.Bitmap.Dispose();

@@ -69,8 +69,8 @@ sealed class RasterCache
             }
             using var response = await client.SendAsync(req, ct).ConfigureAwait(false);
             bool valid = response.StatusCode == HttpStatusCode.NotModified && cached != null;
-            if (!valid)
-                response.EnsureSuccessStatusCode();
+            if (!valid && !response.IsSuccessStatusCode)
+                throw new TileFailure(response);
             var directives = response.Headers.CacheControl;
             var expiry =
                 directives?.NoCache == true ? now
@@ -113,6 +113,12 @@ sealed class RasterCache
             cached?.Dispose();
             throw;
         }
+    }
+
+    internal sealed class TileFailure(HttpResponseMessage response)
+        : HttpRequestException($"HTTP {(int)response.StatusCode} {response.ReasonPhrase}")
+    {
+        internal DateTimeOffset RetryAt { get; } = MapRequests.Backoff(response, DateTimeOffset.UtcNow);
     }
 
     static void AtomicWrite(string path, byte[] bytes)

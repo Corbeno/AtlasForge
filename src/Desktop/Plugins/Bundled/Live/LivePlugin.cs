@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Layout;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
 
@@ -15,6 +16,8 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource
         get => Downloads?.Live == true;
         set => Downloads.Live = value;
     }
+
+    public bool AllowLayerDownloads => Online || Downloads?.Error != null;
 
     public void Reset() => Downloads.Reset(false);
 
@@ -37,12 +40,59 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource
 
     Editor editor = null!;
     Button live = null!;
+    readonly Border toast = new()
+    {
+        IsVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Bottom,
+        Margin = new(12, 60),
+    };
+    string? tileError;
+    bool dismissed;
+
+    void TileErrorChanged(string? error)
+    {
+        tileError = error;
+        UpdateToast();
+    }
+
+    void UpdateToast()
+    {
+        var paused = Downloads.Error != null;
+        var details = Downloads.Error ?? tileError;
+        if (details == null)
+        {
+            toast.IsVisible = false;
+            dismissed = false;
+            return;
+        }
+        if (dismissed && !paused)
+            return;
+        var title = paused ? "Live data paused" : "Map tiles unavailable";
+        if (paused)
+            details += "\n\nClick Paused to resume downloads.";
+        var show = Btn("", () => _ = editor.Alert(title, details), flat: true);
+        show.Content = Row(10, Icon("globe", Warn), T(title, 13, Warn, true), T("View details", 13, Mint));
+        var close = Btn(
+            "x",
+            () =>
+            {
+                dismissed = true;
+                toast.IsVisible = false;
+            },
+            tip: "Dismiss",
+            flat: true
+        );
+        toast.Child = Card(Row(4, show, close), pad: 4);
+        toast.IsVisible = true;
+    }
 
     /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
         p.DataSource(this);
         p.TileSource(this);
+        p.Add("live.error", UiSlot.Map, _ => toast, 1000);
         p.Add("live.progress", UiSlot.Status, _ => progress, 30);
         p.On(EditorEvent.Tick, e =>
         {
@@ -56,6 +106,7 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource
             editor = e;
             live = Btn("", () => e.Run("Live"));
             Tiles = new(e.Camera, e.Surface.InvalidateVisual, PluginHost.Log);
+            Tiles.ErrorChanged += TileErrorChanged;
             Downloads = new(e.Camera, e.MergeAsync);
             Downloads.LiveChanged += UpdateLive;
             if (e.DataSource != this)
@@ -86,13 +137,18 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource
                 Downloads.LiveChanged -= UpdateLive;
                 Reset();
             }
-            Tiles?.Dispose();
+            if (Tiles != null)
+            {
+                Tiles.ErrorChanged -= TileErrorChanged;
+                Tiles.Dispose();
+            }
         });
     }
 
     /// <summary>Updates the live button label and color to match the current download state.</summary>
     void UpdateLive()
     {
+        UpdateToast();
         ToolTip.SetTip(live, Downloads.Error ?? "Pause or resume map tiles and editable data");
         live.Content = Row(
             7,

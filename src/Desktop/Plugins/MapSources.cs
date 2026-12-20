@@ -8,6 +8,9 @@ public interface IDataSource
     /// <summary>Whether network requests are allowed.</summary>
     bool Online { get; set; }
 
+    /// <summary>Whether independent layers may download while this source is unavailable. Respect manual pauses.</summary>
+    bool AllowLayerDownloads => Online;
+
     /// <summary>Refresh the visible area. Avoid network work for local documents.</summary>
     void ViewChanged(Editor editor);
 

@@ -180,7 +180,7 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
         imagery.Update(
             editor.Camera,
             active,
-            editor.IsLocal ? localImagery : editor.DataSource?.Online == true,
+            editor.IsLocal ? localImagery : editor.DataSource?.AllowLayerDownloads == true,
             offset
         );
         if (showImagery && !active)

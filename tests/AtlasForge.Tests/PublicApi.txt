@@ -98,7 +98,7 @@ AtlasForge.Core AtlasForge.Core.DownloadLimits : System.Object Public, Abstract,
 AtlasForge.Core AtlasForge.Core.DownloadLimits Public, Static, Literal, HasDefault Int32 MaxResponseBytes=64000000
 AtlasForge.Core AtlasForge.Core.DownloadLimits Public, Static, Literal, HasDefault Int32 MaxSubdivisionDepth=2
 AtlasForge.Core AtlasForge.Core.DownloadLimits Public, Static, Literal, HasDefault Int32 ParallelRequests=2
-AtlasForge.Core AtlasForge.Core.DownloadLimits Public, Static, Literal, HasDefault Int32 ScheduleDelayMs=75
+AtlasForge.Core AtlasForge.Core.DownloadLimits Public, Static, Literal, HasDefault Int32 ScheduleDelayMs=350
 AtlasForge.Core AtlasForge.Core.DownloadLimits Public, Static, Literal, HasDefault Int32 TimeoutSeconds=35
 AtlasForge.Core AtlasForge.Core.Edit : System.Object Public, BeforeFieldInit System.IEquatable`1[AtlasForge.Core.Edit]
 AtlasForge.Core AtlasForge.Core.Edit Family, HideBySig, SpecialName, RTSpecialName Void .ctor(AtlasForge.Core.Edit) (original)
@@ -220,7 +220,7 @@ AtlasForge.Core AtlasForge.Core.Mercator Public, Static, HideBySig Double Meters
 AtlasForge.Core AtlasForge.Core.Mercator Public, Static, HideBySig System.String Format(Avalonia.Point) (p)
 AtlasForge.Core AtlasForge.Core.Mercator Public, Static, Literal, HasDefault Double World=16777216
 AtlasForge.Core AtlasForge.Core.Network : System.Object Public, Abstract, Sealed, BeforeFieldInit
-AtlasForge.Core AtlasForge.Core.Network Public, Static, HideBySig System.Net.Http.HttpClient Create() ()
+AtlasForge.Core AtlasForge.Core.Network Public, Static, HideBySig System.Net.Http.HttpClient Create(Int32) (maxConnectionsPerServer=2)
 AtlasForge.Core AtlasForge.Core.Osm : System.Object Public, Abstract, Sealed, BeforeFieldInit
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.Collections.Generic.List`1[AtlasForge.Core.Feature] Open(System.String) (path)
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.Collections.Generic.List`1[AtlasForge.Core.Feature] Read(System.IO.Stream) (stream)
@@ -454,6 +454,7 @@ AtlasForge.PluginApi AtlasForge.IDataSource Public, Virtual, HideBySig, VtableLa
 AtlasForge.PluginApi AtlasForge.IDataSource Public, Virtual, HideBySig, VtableLayoutMask, Abstract Void ViewChanged(AtlasForge.Editor) (editor)
 AtlasForge.PluginApi AtlasForge.IDataSource Public, Virtual, HideBySig, VtableLayoutMask, Abstract, SpecialName Boolean get_Online() ()
 AtlasForge.PluginApi AtlasForge.IDataSource Public, Virtual, HideBySig, VtableLayoutMask, Abstract, SpecialName Void set_Online(Boolean) (value)
+AtlasForge.PluginApi AtlasForge.IDataSource Public, Virtual, HideBySig, VtableLayoutMask, SpecialName Boolean get_AllowLayerDownloads() ()
 AtlasForge.PluginApi AtlasForge.IEditBuffer :  Public, ClassSemanticsMask, Abstract, BeforeFieldInit
 AtlasForge.PluginApi AtlasForge.IEditBuffer Public, Virtual, HideBySig, VtableLayoutMask, Abstract Boolean ApplyEdits() ()
 AtlasForge.PluginApi AtlasForge.IEditBuffer Public, Virtual, HideBySig, VtableLayoutMask, Abstract, SpecialName Boolean get_HasPendingEdits() ()

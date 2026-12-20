@@ -433,7 +433,7 @@ Use the [Editor](src/Desktop/UI/Editor.cs) passed to your callback. It is an Ava
 | `SidePanel` | Read the current full panel. Call `RefreshPanels()` when visibility changes. |
 | `Surface` | Overlay that receives pointer events. Use `args.GetPosition(editor.Surface)` for a pointer event. |
 | `TileSource` | Active overview tile provider, or null. |
-| `DataSource` | Active provider of editable data. Check `Online` before starting a network request. |
+| `DataSource` | Active provider of editable data. Check `Online` for map requests and `AllowLayerDownloads` for independent layers. |
 | `PressPosition` | Where the current press began on the map. Subtract this from `Mouse` to measure a drag. |
 | `HasDragged` | True after the pointer travels beyond the editor’s click threshold. |
 | `ViewButton` | Button that opens the View menu. A layer can highlight it when active. |
@@ -774,6 +774,7 @@ Rules run concurrently on mesh workers. Keep them free of UI access. Colors are 
 See [the source interfaces](src/Desktop/Plugins/MapSources.cs) and [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs). Register an implementation using `plugin.DataSource(source)` or `plugin.TileSource(tiles)` in `Configure`. Each has one active provider per window. The last registration of each type is the initial choice. Users can switch providers from View. Use `LoadAfter("live")` to replace the defaults. `GetServices<IDataSource>()` lists providers by plugin ID.
 
 - `IDataSource` receives view updates. Set `editor.IsLocal = false` when starting a connected map. Respect `IsLocal` and `Online` before requesting data. Use `MergeAsync` on the UI thread, cancel outstanding requests in `Reset` on document replacement, and release timers and network resources in `Closed`.
+- `AllowLayerDownloads` defaults to `Online`. A source can allow independent layers to continue during a provider error. Respect manual pauses. Use `Network.Create(maxConnectionsPerServer)` for a provider-specific connection limit and bound concurrent requests separately for HTTP/2.
 - `ITileSource.UseOverview(camera)` chooses the zoom boundary. Local documents stay editable. Use `ViewChanged` to request tiles, expose `IsReady` for labels, and paint cached results in `Draw`. The host draws this layer only in overview. Invalidate the surface when new images arrive.
 - Register `plugin.Service<IBackgroundLayer>(layer)` to let VectorMap reduce polygon opacity when your background is active. Imagery uses this for its satellite layer. Display publishes `IVertexDisplay` for node visibility.
 - Navigation restores the camera in `Opening` and schedules saves on `RememberView`. Use `View(false)` for temporary moves. A replacement can handle these events and flush on `Restarting` and `Closed`.
