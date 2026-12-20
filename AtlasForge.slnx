@@ -5,6 +5,7 @@
         <Project Path="src/Desktop/Plugins/Bundled/Changes/Changes.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Live/Live.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Navigation/Navigation.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Search/Search.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Editing/Editing.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Tags/Tags.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Presets/Presets.csproj" />

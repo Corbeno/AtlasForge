@@ -223,6 +223,42 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         return this;
     }
 
+    /// <summary>Checks automatic search without sending queries to the public service.</summary>
+    async Task ExerciseSearch()
+    {
+        var requests = new List<string>();
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dialog = new SearchDialog(
+            (text, _) =>
+            {
+                requests.Add(text);
+                completed.TrySetResult();
+                return Task.FromResult<Place[]>([new(text, "United States", "State", default, default)]);
+            },
+            [],
+            default
+        )
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Position = new(-6900, -6900),
+            ShowInTaskbar = false,
+            ShowActivated = false,
+        };
+        var closed = dialog.ShowDialog<Place?>(this);
+        dialog.UpdateLayout();
+        var field = dialog.GetVisualDescendants().OfType<TextBox>().Single();
+        field.Text = "Kan";
+        field.Text = "Kansas";
+        if (requests.Count != 0)
+            throw new Exception("Search fired before typing stopped.");
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        if (requests is not ["Kansas"])
+            throw new Exception("Expected one search for the final text.");
+        dialog.Close();
+        await closed;
+        Program.Log("Debounced place search passed.");
+    }
+
     /// <summary>Checks shortcut conflicts, saving and reset using a temporary file.</summary>
     async Task ExerciseKeybinds()
     {
@@ -822,6 +858,21 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         }
         await ExerciseViewMenu();
         await ExerciseKeybinds();
+        var searchKey = new KeyEventArgs
+        {
+            Key = Avalonia.Input.Key.F,
+            KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift,
+        };
+        if (!DispatchShortcut(ShortcutScope.Map, searchKey))
+            throw new Exception("Search shortcut did not run.");
+        var search = OwnedWindows.Single(w => w.Title == "Search OpenStreetMap");
+        search.UpdateLayout();
+        var query = search.GetVisualDescendants().OfType<TextBox>().Single();
+        query.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Avalonia.Input.Key.Escape });
+        if (search.IsVisible)
+            throw new Exception("Escape did not close search.");
+        Program.Log("Search shortcut and dismissal passed.");
+        await ExerciseSearch();
         foreach (var keys in new[] { false, true })
         {
             var dialog = SettingsDialog(keys ? "keys" : null);

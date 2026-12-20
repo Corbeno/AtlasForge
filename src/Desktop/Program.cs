@@ -167,7 +167,7 @@ static partial class Checks
         void Check()
         {
             if (
-                store.Entries.Count != 11
+                store.Entries.Count != BundledPlugins.Names.Length
                 || store.Entries.Any(e =>
                     e.Bundled
                     || e.State != PluginState.Ready
@@ -191,7 +191,7 @@ static partial class Checks
             if (store.Entries.Any(e => e.State != PluginState.Stopped || e.Error != null))
                 throw new Exception("Imported shutdown failed.");
             scratch.Delete(true);
-            Program.Log("All 11 plugins ran and stopped as imports.");
+            Program.Log($"All {store.Entries.Count} plugins ran and stopped as imports.");
         };
         return editor.RunSmoke();
     }

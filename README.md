@@ -19,9 +19,9 @@ AtlasForge remembers the center and zoom of the last place you viewed, including
 
 ## Plugins
 
-Keep the **Bundled** directory beside the executable when copying or distributing AtlasForge. It contains eleven independent plugin DLLs, including the vector renderer, preset archives and shaders. Only the recognized files in this directory are treated as bundled.
+Keep the **Bundled** directory beside the executable when copying or distributing AtlasForge. It contains twelve independent plugin DLLs, including the vector renderer, preset archives and shaders. Only the recognized files in this directory are treated as bundled.
 
-Open **Settings → Plugins** to toggle bundled or imported features. Restart AtlasForge to apply the changes. The base window, map surface, document and plugin settings remain available with all eleven bundled plugins off. Geometry editing provides selection for the tag inspector and presets. Leave OSM files enabled to save edits.
+Open **Settings → Plugins** to toggle bundled or imported features. Restart AtlasForge to apply the changes. The base window, map surface, document and plugin settings remain available with all twelve bundled plugins off. Geometry editing provides selection for the tag inspector and presets. Leave OSM files enabled to save edits.
 
 Each entry shows its ID, author, version, dependencies and failures. Enable a plugin to review the other plugins it requires. Approve each imported DLL or package in the group individually. Disabling a provider lets you disable its required dependents together. Optional features stay usable without their providers. Missing dependencies require manual installation. Click **Done** and choose **Restart now** or **Later**.
 
@@ -86,6 +86,14 @@ dotnet run -c Release -- --smoke --presets --detail
 
 Commit the refreshed `assets/iD-presets.zip` and `assets/iD-brands.zip` with updated release numbers and notices. Use the publish commands below for distribution. The optional `--test-updater` diagnostic checks the live registry, verifies a download in a temporary folder, and tests bad checksums and fallback without modifying the installed catalog.
 
+## Search OpenStreetMap
+
+Click **Search** or press **Ctrl+Shift+F**. Type at least two characters of a place, address, street or landmark. Results appear automatically after a 450 ms pause. Click a result or use **↑/↓** and **Enter**. **Esc** closes the window. Reopen Search to return to one of your last six places this session.
+
+For exact names, countries rank first, followed by states, then cities and towns. Equally ranked matches closest to the map center come first. The full-world view leaves ties in the provider’s order. Search for `Kansas` to see the state or `Kansas City, Missouri` to narrow the search. Shift + double-click on the overview to start editing.
+
+Search sends typed queries to [Photon](https://github.com/komoot/photon) even with Live data paused. When zoomed in, requests include the map center rounded to two decimal places and the zoom level. Avoid confidential information. AtlasForge caches results in memory and spaces requests at least one second apart. The public demo server is for occasional searches only. For frequent use or wider deployments, set `ATLASFORGE_PHOTON` to your own HTTPS Photon `/api/` endpoint. The previous Nominatim setting `ATLASFORGE_SEARCH` no longer applies.
+
 ## World map
 
 Press **G** or use the globe beside the zoom controls to see the world. Scroll over the area you want or double-click to zoom two levels. **Shift + double-click** jumps directly into editing at that location. Start the app with `--world` to begin in the overview.
@@ -111,6 +119,7 @@ Following [iD's map loader](https://github.com/openstreetmap/iD/blob/develop/mod
 | Pan | Right or middle drag in every tool, or use the arrow keys. Alt+arrows pans farther. Left drag also pans in the world overview |
 | Zoom at center | = or −, or keypad + or −. Hold Alt for two levels |
 | Zoom around the pointer | Wheel |
+| Search OpenStreetMap worldwide | Ctrl+Shift+F |
 | World overview | G or globe |
 | Zoom in on the overview | Double-click |
 | Edit a location from the overview | Shift + double-click |
@@ -282,7 +291,7 @@ dotnet publish AtlasForge.csproj -c Release -r win-x64 --self-contained true -p:
 dotnet publish AtlasForge.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
 ```
 
-The `--smoke --presets --detail --imports` test creates a temporary profile, excludes bundled discovery, imports and approves all eleven plugin DLLs, exercises the editor and checks shutdown. The regular smoke run uses bundled discovery. To test the same sources built against the packaged public SDK, follow [Verify all eleven plugins](PLUGINS.md#verify-all-eleven-plugins-against-the-packaged-sdk). See [SDK packaging](PLUGINS.md#build-without-a-source-checkout) for the local NuGet feed.
+The `--smoke --presets --detail --imports` test creates a temporary profile, excludes bundled discovery, imports and approves all twelve plugin DLLs, exercises the editor and checks shutdown. The regular smoke run uses bundled discovery. To test the same sources built against the packaged public SDK, follow [Verify all twelve plugins](PLUGINS.md#verify-all-twelve-plugins-against-the-packaged-sdk). See [SDK packaging](PLUGINS.md#build-without-a-source-checkout) for the local NuGet feed.
 
 The xUnit suite runs offline after restore without a desktop or GPU. The additional executable self-check covers projection, tile coverage, JSON, picking, shared-node styling, label stability, edits, overlap behavior, undo, deletion, XML and change export. The smoke test needs a desktop and GPU. It runs the editor offscreen and checks rendering, editing interactions and overview transitions. Diagnostics append to `results.txt` and overwrite `preview.png` in the working directory. Use a writable scratch folder. Passing an OSM XML path as the sole argument opens it with downloads paused.
 

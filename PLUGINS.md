@@ -876,7 +876,7 @@ Each bundled folder contains a project and a [manifest](src/Desktop/Plugins/Bund
 dotnet build src/Desktop/Plugins/Bundled/Editing/Editing.csproj -c Release
 ```
 
-The result is `src/Desktop/Plugins/Bundled/Editing/bin/Release/net10.0/AtlasForge.Bundled.Editing.dll`. The application build copies all eleven DLLs to `Bundled/` beside the executable. Publish keeps this directory external even with `PublishSingleFile=true`. Distribute the directory with the executable. The app recognizes installed bundled files from a fixed list. Additional plugins belong in the user import flow.
+The result is `src/Desktop/Plugins/Bundled/Editing/bin/Release/net10.0/AtlasForge.Bundled.Editing.dll`. The application build copies all twelve DLLs to `Bundled/` beside the executable. Publish keeps this directory external even with `PublishSingleFile=true`. Distribute the directory with the executable. The app recognizes installed bundled files from a fixed list. Additional plugins belong in the user import flow.
 
 A bundled plugin can also be installed as an import in a host without that bundled copy. To run a fork alongside an installed copy, give the fork a distinct manifest ID and assembly name. Disable the original when both would handle the same events. Rebuild old plugins against `AtlasForge.PluginApi` and add a manifest. Replace direct collection writes with transactions, history stack reads with counts and assignments to Doc with Replace. Use ActivateTool for tool changes.
 
@@ -888,6 +888,7 @@ Use `plugin.EmbeddedShader(GetType().Assembly, "line")` with resources named `At
 | Changes | `changes` | `vector-map` |
 | Live | `live` | — |
 | Navigation | `navigation` | `live` |
+| Search | `search` | `live` |
 | Editing | `editing` | — |
 | Tags | `tags` | `presets` |
 | Presets | `presets` | — |
@@ -906,6 +907,7 @@ The editor supplies the window, map surface, document, selection, settings shell
 | [Changes](src/Desktop/Plugins/Bundled/Changes/ChangesPlugin.cs) | `changes.review` status button, right panel and `changes.overlay` map diff |
 | [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs) | Download switch, tile requests and editable data requests |
 | [Navigation](src/Desktop/Plugins/Bundled/Navigation/NavigationPlugin.cs) | Pan, zoom, world view and overview gestures |
+| [Search](src/Desktop/Plugins/Bundled/Search/SearchPlugin.cs) | Photon autocomplete, ranking by place type and map center, recent places and fitting results to the map (`search.open`) |
 | [Editing](src/Desktop/Plugins/Bundled/Editing/EditingPlugin.cs) | Drawing, snapping, dragging, deletion, undo and redo |
 | [Tags](src/Desktop/Plugins/Bundled/Tags/TagsPlugin.cs) | Tag form, validation, connected ways and pending edits |
 | [Presets](src/Desktop/Plugins/Bundled/Presets/PresetsPlugin.cs) | Catalog, preset picker, updates and notifications to the tag form |
@@ -914,7 +916,9 @@ The editor supplies the window, map surface, document, selection, settings shell
 | [Imagery](src/Desktop/Plugins/Bundled/Imagery/ImageryPlugin.cs) | Satellite textures, shaders, alignment, controls, credits and cleanup |
 | [Shortcuts](src/Desktop/Plugins/Bundled/Shortcuts/ShortcutsPlugin.cs) | Shortcut preferences, key editor and gesture list |
 
-### Verify all eleven plugins against the packaged SDK
+<a id="verify-all-eleven-plugins-against-the-packaged-sdk"></a>
+
+### Verify all twelve plugins against the packaged SDK
 
 Build the Release app and [pack the SDK](#build-without-a-source-checkout) first. From the repository root run the following commands. The public build uses a separate output directory. Tags retains its declared optional reference to the Presets project. The host API comes from NuGet.
 
@@ -922,13 +926,13 @@ Build the Release app and [pack the SDK](#build-without-a-source-checkout) first
 dotnet msbuild tests/PublicPlugins.proj -m:1 -warnaserror
 ```
 
-From a writable scratch directory such as `bin/verify-ui`, run the following command on a desktop with a GPU. Only use DLLs you built and trust. This test explicitly approves the eleven DLLs from `bin/public-plugins` in a temporary profile.
+From a writable scratch directory such as `bin/verify-ui`, run the following command on a desktop with a GPU. Only use DLLs you built and trust. This test explicitly approves the twelve DLLs from `bin/public-plugins` in a temporary profile.
 
 ```sh
 dotnet ../Release/net10.0/AtlasForge.dll --smoke --presets --detail --imports --sdk-plugins
 ```
 
-Check the end of `results.txt` for `All 11 plugins ran and stopped as imports.` Omit `--sdk-plugins` to test the DLLs shipped with the app.
+Check the end of `results.txt` for `All 12 plugins ran and stopped as imports.` Omit `--sdk-plugins` to test the DLLs shipped with the app.
 
 ## Replace a built-in action
 

@@ -51,7 +51,7 @@ public class PluginTests : IDisposable
     {
         var store = new PluginStore(temp.FullName, includeBundled: false);
         var expected = BundledPlugins.Create().Select(e => e.Id).Order().ToArray();
-        Assert.Equal(11, expected.Length);
+        Assert.Equal(12, expected.Length);
         foreach (var path in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Bundled"), "*.dll"))
         {
             using var file = File.OpenRead(path);
@@ -188,6 +188,7 @@ public class PluginTests : IDisposable
     [InlineData("changes", UiSlot.Status, null)]
     [InlineData("live", UiSlot.HeaderRight, "Live")]
     [InlineData("navigation", UiSlot.Map, "World")]
+    [InlineData("search", UiSlot.HeaderLeft, "search.open")]
     [InlineData("editing", UiSlot.Tools, "Point")]
     [InlineData("tags", UiSlot.Inspector, "Discard")]
     [InlineData("presets", UiSlot.Settings, "Preset")]

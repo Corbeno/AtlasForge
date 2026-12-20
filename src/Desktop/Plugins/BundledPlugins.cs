@@ -12,6 +12,7 @@ internal static class BundledPlugins
         "AtlasForge.Bundled.Changes",
         "AtlasForge.Bundled.Live",
         "AtlasForge.Bundled.Navigation",
+        "AtlasForge.Bundled.Search",
         "AtlasForge.Bundled.Editing",
         "AtlasForge.Bundled.Tags",
         "AtlasForge.Bundled.Presets",
