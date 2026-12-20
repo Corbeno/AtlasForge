@@ -31,14 +31,34 @@ public readonly record struct Cell(int X, int Y)
 /// <param name="Data">Feature at the time the shape was built.</param>
 /// <param name="Points">Projected positions in drawing order.</param>
 /// <param name="Box">Bounding rectangle in world coordinates.</param>
-/// <param name="Shared">True for a node referenced by multiple loaded parents.</param>
+/// <param name="WayUses">Number of visits to this node by loaded ways, excluding ring closure.</param>
 public record Shape(
     Feature Data,
     System.Collections.Immutable.ImmutableArray<Point> Points,
     Rect Box,
-    bool Shared = false
+    int WayUses = 0
 )
 {
+    /// <summary>True at a junction between ways or repeated visits within one way.</summary>
+    public bool Shared => WayUses > 1;
+
+    /// <summary>True for ordinary vertices and nodes shared only by distinct area boundaries.</summary>
+    public bool HoverOnly { get; internal init; } = WayUses == 1;
+
+    /// <summary>Test whether a projected point lies inside a closed ring.</summary>
+    public static bool Inside(Point p, ReadOnlySpan<Point> ring)
+    {
+        bool inside = false;
+        for (int i = 1; i < ring.Length; i++)
+        {
+            var a = ring[i - 1];
+            var b = ring[i];
+            if ((a.Y > p.Y) != (b.Y > p.Y) && p.X < a.X + (p.Y - a.Y) * (b.X - a.X) / (b.Y - a.Y))
+                inside = !inside;
+        }
+        return inside;
+    }
+
     /// <summary>Area classification captured when this shape was indexed.</summary>
     public bool IsArea { get; init; } = Data.Area;
 
@@ -169,14 +189,16 @@ public class SpatialIndex
                 pts[i] = n.Position;
             }
         }
+        int uses = k.Type == Kind.Node ? doc.WayUses(k.Id) : 0;
         var s = new Shape(
             f,
             System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(pts),
             pts.Length == 1 ? new Rect(pts[0], default(Size)) : Shape.Extent(pts),
-            k.Type == Kind.Node && doc.IsShared(k)
+            uses
         )
         {
             IsArea = doc.IsArea(f),
+            HoverOnly = doc.HoverOnly(k, uses),
         };
         shapes[k] = s;
         Bin(s, true);
@@ -210,11 +232,20 @@ public class SpatialIndex
     /// <param name="radius">Search distance in world units, capped at 10. Divide a screen distance by Camera.Scale.</param>
     /// <param name="nodesOnly">Ignore way segments.</param>
     /// <param name="waysOnly">Ignore nodes. Leave nodesOnly false when using this option.</param>
-    public Shape? Pick(Point p, double radius, bool nodesOnly = false, bool waysOnly = false)
+    /// <param name="includeAreas">Fall back to the smallest enclosing area by bounding box.</param>
+    public Shape? Pick(
+        Point p,
+        double radius,
+        bool nodesOnly = false,
+        bool waysOnly = false,
+        bool includeAreas = false
+    )
     {
         radius = Math.Min(radius, 10);
         Shape? node = null;
         Shape? way = null;
+        Shape? area = null;
+        double areaSize = double.PositiveInfinity;
         double bestNode = radius * radius;
         double bestWay = bestNode;
         void Test(Shape s)
@@ -236,6 +267,15 @@ public class SpatialIndex
             }
             if (nodesOnly)
                 return;
+            if (includeAreas && way == null && node == null && s.IsArea && s.Box.Contains(p))
+            {
+                double size = s.Box.Width * s.Box.Height;
+                if (size < areaSize && Shape.Inside(p, s.Points.AsSpan()))
+                {
+                    area = s;
+                    areaSize = size;
+                }
+            }
             for (int i = 1; i < s.Points.Length; i++)
             {
                 var d = Shape.Closest(p, s.Points[i - 1], s.Points[i]) - p;
@@ -261,7 +301,7 @@ public class SpatialIndex
         if (!nodesOnly)
             foreach (var s in large)
                 Test(s);
-        return node ?? way;
+        return node ?? way ?? area;
     }
 }
 

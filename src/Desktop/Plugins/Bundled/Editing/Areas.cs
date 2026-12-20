@@ -32,9 +32,9 @@ internal sealed partial class FeatureEdit
                     throw new InvalidOperationException(
                         "Select separate or nested areas whose boundaries do not touch."
                     );
-            if (Inside(a[0], b))
+            if (Shape.Inside(a[0], b))
                 depth[i]++;
-            if (Inside(b[0], a))
+            if (Shape.Inside(b[0], a))
                 depth[j]++;
         }
         var members = new List<Member>();
@@ -56,18 +56,5 @@ internal sealed partial class FeatureEdit
         return new Rect(a, b).Normalize().Inflate(1e-8).Intersects(new Rect(c, d).Normalize().Inflate(1e-8))
             && Side(a, b, c) * Side(a, b, d) <= 0
             && Side(c, d, a) * Side(c, d, b) <= 0;
-    }
-
-    internal static bool Inside(Point p, ReadOnlySpan<Point> ring)
-    {
-        bool inside = false;
-        for (int i = 1; i < ring.Length; i++)
-        {
-            var a = ring[i - 1];
-            var b = ring[i];
-            if ((a.Y > p.Y) != (b.Y > p.Y) && p.X < a.X + (p.Y - a.Y) * (b.X - a.X) / (b.Y - a.Y))
-                inside = !inside;
-        }
-        return inside;
     }
 }

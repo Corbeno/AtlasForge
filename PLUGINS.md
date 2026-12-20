@@ -493,6 +493,10 @@ Before editing, check `editor.IsBusy` and call `editor.ApplyPendingEdits()`. Sto
 | Undo or redo | In the editor, use `editor.Run("Undo")` or `editor.Run("Redo")` when registered. For a standalone document use `doc.History(false)` to undo or `doc.History(true)` to redo. |
 | Restore saved objects | `doc.Revert(keys, plugin.Id)` records a new undo step. It can also restore missing members. Refresh the editor afterward. |
 
+For hover previews, use `editor.Doc.Index.Pick(world, radius, includeAreas: true)` to fall back to the enclosing area with the smallest bounding box. Nodes and edges take priority. Use `Shape.Inside(point, ring)` to test a closed ring directly.
+
+For nodes, the fourth `Shape` constructor argument is `WayUses`. It counts visits by loaded ways, ignoring the final duplicate that closes a ring. Zero means a standalone point. One means a vertex shown on hover. Higher counts set `Shape.Shared`. Use `Shape.HoverOnly` to identify ordinary vertices and nodes shared only by distinct area boundaries. A line joining an area or a way revisiting a node keeps the junction visible. The default vertex layer uses `Camera.EditingZoom` and the Nodes setting.
+
 Feature geometry and tags are immutable. `Nodes`, `Members` and `Shape.Points` are immutable arrays. Missing members are an empty array. The constructor copies its arrays and freezes the tags. A `with` expression can reuse unchanged fields. For tags, assign a fresh dictionary, which is frozen on assignment. Compare arrays by content with `SequenceEqual`.
 
 The document exposes read-only `Items`, `Removed` and `Index.Shapes`. Use `Doc.Users(key)` for parent keys and `UndoCount` or `RedoCount` for history depth. These collections reflect live state. Read them on the UI thread. `Snapshot(false)` returns a detached array for file writing, including deletion records. Use `AnalyzeAsync` below for a snapshot of live objects only.

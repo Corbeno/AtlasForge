@@ -98,7 +98,7 @@ Opening a local file centers its contents, pauses downloads and keeps its vector
 
 ## Map appearance and loading
 
-Roads use the [iD editor's highway colors and casings](https://github.com/openstreetmap/iD/blob/develop/css/30_highways.css). Primary roads are orange, secondary roads yellow and residential roads white. Dashed strokes distinguish paths, cycleways and railways. The GPU carries the dash phase through consecutive segments. White and gray outlined handles distinguish ordinary and shared vertices. Tagged nodes have colored rings. This is a native adaptation of common iD styles, with the AtlasForge dark background and selection color.
+Roads use the [iD editor's highway colors and casings](https://github.com/openstreetmap/iD/blob/develop/css/30_highways.css). Primary roads are orange, secondary roads yellow and residential roads white. Dashed strokes distinguish paths, cycleways and railways. The GPU carries the dash phase through consecutive segments. With **Nodes** enabled, standalone points and junctions stay visible at editing zooms. Nodes shared only by neighboring areas appear on hover. A junction stays visible if a line shares the node or a way revisits it. Closing a ring and crossing without a common node do not create junctions. Hover over a way or area in Select mode to see its other vertices. This is a native adaptation of common iD styles, with the AtlasForge dark background and selection color.
 
 Street names sit at fixed points along their ways. Label placement uses map coordinates and preserves previously accepted labels across data arrivals. Long roads can have more than one label, spaced apart. A pan usually translates the existing labels without recalculating their positions.
 
@@ -121,7 +121,7 @@ Following [iD's map loader](https://github.com/openstreetmap/iD/blob/develop/mod
 | Zoom to selection | Z |
 | Step through vertices | [ and ] or Home and End. Shift+[ and Shift+] or Page Up and Page Down jump to the ends |
 | Select parent way or child node | Ctrl+Up or Ctrl+Down. Backslash or Pause cycles through parent ways |
-| Show vertex handles | Select a way or zoom to 17.75+ with Nodes enabled |
+| Show vertex handles | Select a way or area to keep all its handles visible, even with Nodes off. With Nodes on, hover in Select mode for a preview |
 | Add a point | 1 or N, then click. Space also selects or places at the pointer |
 | Draw a way or area | 2 or W for a way, 3 for an area. Click successive vertices |
 | Continue a line | A on an endpoint or line. Select both to resolve an ambiguous endpoint |

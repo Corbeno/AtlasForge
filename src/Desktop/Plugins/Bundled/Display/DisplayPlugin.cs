@@ -37,11 +37,12 @@ public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
             Nodes = v;
             Changed?.Invoke();
             editor.SetPreference("Nodes", v);
+            editor.Surface.InvalidateVisual();
             editor.Map.RequestNextFrameRendering();
         });
         ToolTip.SetTip(
             nodes,
-            $"Untagged vertices appear from zoom {RenderMetrics.VertexZoom}.\nWhite vertices belong to one way, gray vertices are shared, and rings mark tagged nodes."
+            "Show junctions and untagged points. Hover over a way or area to see its vertices."
         );
         return Col(5, Section("Map display"), Row(24, labels, nodes));
     }

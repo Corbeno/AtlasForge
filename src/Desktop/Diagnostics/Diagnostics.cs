@@ -999,7 +999,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         }
     }
 
-    // Sample the diff alone. The inserted vertex must remain transparent while its edge is painted.
+    // Sample the diff alone, with and without the inserted vertex's hover handle.
     unsafe void CheckDiffHandles()
     {
         var layer = new ChangeOverlay(this) { ShowAll = true };
@@ -1007,21 +1007,37 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         layer.Arrange(new Rect(Camera.Size));
         layer.Rebuild(new ChangeGeometry(Doc));
         using var image = new RenderTargetBitmap(new(420, 380));
-        image.Render(layer);
-        uint Pixel(int x)
-        {
-            uint pixel = 0;
-            image.CopyPixels(new PixelRect(x, 350, 1, 1), (IntPtr)(&pixel), 4, 4);
-            return pixel;
-        }
-        if (Pixel(300) != 0 || Pixel(250) == 0)
-            throw new Exception("Diff strokes must leave vertex handles visible");
         var way = Doc.Items.Values.Single(f => f.Nodes.Length == 3);
         var selection = Selection;
+        var previous = Hover;
+        Select(null);
+        Hover = null;
+        image.Render(layer);
+        uint Pixel(int x, int y = 350)
+        {
+            uint pixel = 0;
+            image.CopyPixels(new PixelRect(x, y, 1, 1), (IntPtr)(&pixel), 4, 4);
+            return pixel;
+        }
+        if (Pixel(300) == 0 || Pixel(250) == 0)
+            throw new Exception("Diff strokes must continue through hidden vertices");
+        Hover = Doc.Index.Shapes[way.Key];
+        image.Render(layer);
+        if (Pixel(300) != 0 || Pixel(250) == 0)
+            throw new Exception("Diff strokes must leave vertex handles visible");
+        Hover = null;
         Select(way.Key);
         image.Render(layer);
         if (Pixel(250) != 0)
             throw new Exception("Diff covered the normal way selection");
+        image.Render(Surface);
+        if (Pixel(300, 353) == 0 || Pixel(250, 353) != 0)
+            throw new Exception("Selected way must show its inserted handle without hover");
+        Select(null);
+        image.Render(Surface);
+        if (Pixel(300, 353) != 0)
+            throw new Exception("Deselection must hide the inserted handle");
+        Hover = previous;
         SelectMany(selection);
         Program.Log("Diff pixel check passed for vertex, edge and selected way.");
     }

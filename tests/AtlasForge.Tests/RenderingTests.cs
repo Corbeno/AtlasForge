@@ -2,6 +2,84 @@ namespace AtlasForge.Tests;
 
 public class RenderingTests
 {
+    [Fact]
+    public void MeshKeepsStandalonePointsAndJunctionsAcrossEdits()
+    {
+        var doc = new Document();
+        var nodes = Enumerable
+            .Range(1, 7)
+            .Select(i => new Feature(Key.N(i), 1, new(i, 10), [], null))
+            .ToArray();
+        nodes[6] = nodes[6] with { Tags = new Dictionary<string, string> { ["natural"] = "tree" } };
+        doc.Merge(nodes);
+        var way = doc.Way([1, 2, 3, 4, 2, 5], false);
+        doc.Commit([way]);
+        float[] Markers() =>
+            Mesh.Build(
+                    default,
+                    doc.Index.Shapes.Values.Where(s => s.Data.Key.Type == Kind.Node).ToArray(),
+                    s => Cartography.Default(s, default)
+                )
+                .Lines.Select(line => line.X)
+                .Order()
+                .ToArray();
+
+        Assert.Equal(new float[] { 2, 6, 7 }, Markers());
+        Assert.True(doc.Index.Shapes[Key.N(2)].Shared);
+        doc.Commit([doc.Way([3, 6], false)]);
+        Assert.Equal(new float[] { 2, 3, 7 }, Markers());
+        doc.History(false);
+        Assert.Equal(new float[] { 2, 6, 7 }, Markers());
+        doc.History(false);
+        Assert.Equal(7, Markers().Length);
+    }
+
+    [Fact]
+    public void AdjoiningAreasHideSharedCornersUntilALineUsesThem()
+    {
+        var doc = new Document();
+        var a = doc.Node(new(10, 10));
+        var b = doc.Node(new(50, 10));
+        var c = doc.Node(new(10, 50));
+        var d = doc.Node(new(50, 50));
+        var grass = doc.Way([a.Key.Id, b.Key.Id, c.Key.Id, a.Key.Id], true);
+        var building = doc.Way([b.Key.Id, d.Key.Id, c.Key.Id, b.Key.Id], true);
+        doc.Commit([a, b, c, d, grass, building]);
+        Stroke[] Markers() =>
+            Mesh.Build(default, [doc.Index.Shapes[b.Key], doc.Index.Shapes[c.Key]], s =>
+                Cartography.Default(s, default)
+            ).Lines;
+
+        Assert.True(doc.Index.Shapes[b.Key].Shared);
+        Assert.Empty(Markers());
+        doc.Commit([doc.Way([a.Key.Id, b.Key.Id], false)]);
+        Assert.Single(Markers());
+        doc.History(false);
+        Assert.Empty(Markers());
+        doc.Commit([building with { Tags = new Dictionary<string, string> { ["area"] = "no" } }]);
+        Assert.Equal(2, Markers().Length);
+        doc.History(false);
+        Assert.Empty(Markers());
+        doc.SetFeatureRules(f => f.Key == grass.Key ? false : null, null);
+        Assert.Equal(2, Markers().Length);
+    }
+
+    [Fact]
+    public void AreaClosureIsOneCornerAndOnlyHoverPicksTheInterior()
+    {
+        var doc = new Document();
+        var a = doc.Node(new(10, 10));
+        var b = doc.Node(new(50, 10));
+        var c = doc.Node(new(10, 50));
+        var ring = doc.Way([a.Key.Id, b.Key.Id, c.Key.Id, a.Key.Id], true);
+        doc.Commit([a, b, c, ring]);
+        Assert.Equal(1, doc.Index.Shapes[a.Key].WayUses);
+        Assert.Null(doc.Index.Pick(new(20, 20), 1));
+        Assert.Equal(ring.Key, doc.Index.Pick(new(20, 20), 1, includeAreas: true)?.Data.Key);
+        Assert.Null(doc.Index.Pick(new(45, 45), 1, includeAreas: true));
+        Assert.Equal(a.Key, doc.Index.Pick(a.Position, 1, includeAreas: true)?.Data.Key);
+    }
+
     [Theory]
     [InlineData("line.vert")]
     [InlineData("line.frag")]
@@ -45,9 +123,8 @@ public class RenderingTests
     public void TaggedPointsStayVisibleWhenUntaggedVerticesAreHidden()
     {
         Assert.True(RenderMetrics.IsVisibleAtZoom(StrokeLayer.TaggedPoint, 15.5, false));
-        Assert.False(RenderMetrics.IsVisibleAtZoom(StrokeLayer.Vertex, 15.5, true));
+        Assert.True(RenderMetrics.IsVisibleAtZoom(StrokeLayer.Vertex, 15.5, true));
         Assert.False(RenderMetrics.IsVisibleAtZoom(StrokeLayer.Vertex, 18, false));
-        Assert.True(RenderMetrics.IsVisibleAtZoom(StrokeLayer.Vertex, 17.75, true));
     }
 
     [Fact]

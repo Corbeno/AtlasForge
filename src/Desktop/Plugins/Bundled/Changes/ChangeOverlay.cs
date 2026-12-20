@@ -260,15 +260,39 @@ internal sealed class ChangeOverlay(Editor editor) : Control
                     editor.GetService<IVertexDisplay>()?.Nodes == true
                 );
                 foreach (var node in editor.Doc.Index.Enclosed(view))
-                    if (node.Key.Type == Kind.Node && (vertices || node.Tags.Count > 0))
+                    if (
+                        node.Key.Type == Kind.Node
+                        && (vertices || node.Tags.Count > 0)
+                        && !editor.Doc.Index.Shapes[node.Key].HoverOnly
+                    )
                         Protect(node.Position, node.Tags.Count > 0 ? 6.5 : 5);
             }
             foreach (var key in editor.Selection)
-                if (editor.Doc.Index.Shapes.TryGetValue(key, out var shape))
-                    foreach (var point in shape.Points)
+                if (editor.Doc.Index.Shapes.TryGetValue(key, out var selected))
+                    foreach (var point in selected.Points)
                         Protect(point, 6);
-            if (editor.Hover is { Data.Key.Type: Kind.Node } hover)
-                Protect(hover.Data.Position, 5);
+            if (editor.Hover is { } hover)
+            {
+                void ProtectWay(Shape way)
+                {
+                    foreach (var point in way.Points)
+                        Protect(point, 5);
+                }
+                if (hover.Data.Key.Type == Kind.Node)
+                    Protect(hover.Data.Position, 5);
+                if (editor.GetService<IVertexDisplay>()?.Nodes != false && editor.PendingOperation == null)
+                {
+                    if (hover.Data.Key.Type == Kind.Way)
+                        ProtectWay(hover);
+                    else
+                        foreach (var parent in editor.Doc.Users(hover.Data.Key))
+                            if (
+                                parent.Type == Kind.Way
+                                && editor.Doc.Index.Shapes.TryGetValue(parent, out var way)
+                            )
+                                ProtectWay(way);
+                }
+            }
             foreach (var point in editor.PendingOperation?.PreviewPoints ?? [])
                 Protect(point, 6);
         }

@@ -160,6 +160,8 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
                 labels.Add(new(f.Key, Label.Anchor(s), name, paint.Priority));
             if (pts.Length == 1)
             {
+                if (s.HoverOnly)
+                    continue;
                 if (f.Tags.Count == 0)
                     Line(StrokeLayer.Vertex, pts[0], pts[0], paint.Size, paint.Point, -1);
                 else

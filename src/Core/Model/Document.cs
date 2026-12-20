@@ -57,8 +57,9 @@ public class Document
         areaRule = area;
         titleRule = title;
         if (rebuild)
-            foreach (var key in Items.Keys.Where(k => k.Type == Kind.Way))
-                Index.Update(key, this);
+            foreach (var key in Items.Keys)
+                if (key.Type == Kind.Way || (key.Type == Kind.Node && WayUses(key.Id) > 1))
+                    Index.Update(key, this);
     }
 
     /// <summary>Map geometry for hit testing, box selection and drawing.</summary>
@@ -271,7 +272,26 @@ public class Document
                 yield return key;
     }
 
-    internal bool IsShared(Key k) => parents.TryGetValue(k, out var set) && set.Count > 1;
+    readonly Dictionary<long, int> wayUses = new();
+
+    internal int WayUses(long id) => wayUses.GetValueOrDefault(id);
+
+    internal bool HoverOnly(Key key, int uses)
+    {
+        if (uses <= 1)
+            return uses == 1;
+        int areas = 0;
+        foreach (var parent in parents[key])
+        {
+            if (parent.Type != Kind.Way)
+                continue;
+            if (!IsArea(items[parent]))
+                return false;
+            areas++;
+        }
+        // More visits than distinct areas means a boundary revisits this node.
+        return areas == uses;
+    }
 
     /// <summary>Prepare a new node at a projected map position. Commit it to add it to the document.</summary>
     /// <param name="pt">A world position such as editor.Camera.World(editor.Mouse). Coordinates are clamped to the map.</param>
@@ -283,14 +303,12 @@ public class Document
     public Feature Way(long[] ids, bool area) =>
         new(new(Kind.Way, Allocate()), 0, default, ids, area ? new() { { "area", "yes" } } : null);
 
-    readonly HashSet<Key> sharedChanges = new();
+    readonly HashSet<Key> vertexChanges = new();
 
     void Link(Feature item, bool attach)
     {
         void Register(Key k)
         {
-            bool wasShared =
-                k.Type == Kind.Node && parents.TryGetValue(k, out var before) && before.Count > 1;
             if (attach)
             {
                 if (!parents.TryGetValue(k, out var set))
@@ -299,14 +317,22 @@ public class Document
             }
             else if (parents.TryGetValue(k, out var set) && set.Remove(item.Key) && set.Count == 0)
                 parents.Remove(k);
-            if (
-                k.Type == Kind.Node
-                && wasShared != (parents.TryGetValue(k, out var after) && after.Count > 1)
-            )
-                sharedChanges.Add(k);
         }
-        foreach (var id in item.Nodes)
-            Register(Key.N(id));
+        // The closing reference is the same corner, not a second visit.
+        int count = item.Nodes.Length - (item.Closed ? 1 : 0);
+        for (int i = 0; i < count; i++)
+        {
+            var id = item.Nodes[i];
+            var key = Key.N(id);
+            Register(key);
+            int uses = WayUses(id) + (attach ? 1 : -1);
+            if (uses == 0)
+                wayUses.Remove(id);
+            else
+                wayUses[id] = uses;
+            if (Index.Shapes.ContainsKey(key))
+                vertexChanges.Add(key);
+        }
         foreach (var m in item.Members)
             Register(m.Ref);
     }
@@ -346,8 +372,14 @@ public class Document
         foreach (var k in affected.ToArray())
             if (k.Type == Kind.Node && parents.TryGetValue(k, out var ways))
                 affected.UnionWith(ways);
-        affected.UnionWith(sharedChanges);
-        sharedChanges.Clear();
+        foreach (var key in vertexChanges)
+        {
+            var shape = Index.Shapes[key];
+            int uses = WayUses(key.Id);
+            if (shape.WayUses != uses || shape.HoverOnly != HoverOnly(key, uses))
+                affected.Add(key);
+        }
+        vertexChanges.Clear();
         Rect? bounds = null;
         void Include(Key key)
         {

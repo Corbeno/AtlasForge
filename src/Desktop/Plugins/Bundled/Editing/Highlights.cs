@@ -52,11 +52,15 @@ public sealed partial class EditingPlugin
                 g.EndFigure(s.Data.Closed);
             }
             dc.DrawGeometry(focused && s.IsArea ? wash : null, focused ? selected : hover, path);
-            if (focused)
-                for (int i = 0; i < s.Points.Length; i++)
-                    Mark(Pos(i));
         }
         var doc = editor.Doc;
+        void Handles(Shape way)
+        {
+            int count = way.Points.Length - (way.Data.Closed ? 1 : 0);
+            for (int i = 0; i < count; i++)
+                if (editor.Hover?.Data.Key != Key.N(way.Data.Nodes[i]) && Drag?.Key.Id != way.Data.Nodes[i])
+                    Mark(cam.Screen(way.Points[i]));
+        }
         if (editor.Hover != null && !editor.Selection.Contains(editor.Hover.Data.Key))
             Outline(editor.Hover, false);
         if (Drag != null)
@@ -66,6 +70,32 @@ public sealed partial class EditingPlugin
         foreach (var k in editor.Selection)
             if (doc.Index.Shapes.TryGetValue(k, out var sel))
                 Outline(sel, true);
+
+        // Selection handles stay visible even when the background Nodes layer is off.
+        foreach (var key in editor.Selection)
+            if (key.Type == Kind.Way && doc.Index.Shapes.TryGetValue(key, out var selectedWay))
+                Handles(selectedWay);
+
+        if (
+            editor.ActiveTool != Drawing.Select
+            || Drag != null
+            || editor.Hover is not { } target
+            || editor.GetService<IVertexDisplay>()?.Nodes == false
+        )
+            return;
+        if (target.Data.Key.Type == Kind.Way)
+        {
+            if (!editor.Selection.Contains(target.Data.Key))
+                Handles(target);
+        }
+        else
+            foreach (var parent in doc.Users(target.Data.Key))
+                if (
+                    parent.Type == Kind.Way
+                    && !editor.Selection.Contains(parent)
+                    && doc.Index.Shapes.TryGetValue(parent, out var way)
+                )
+                    Handles(way);
     }
 
     void DrawDraft(Editor host, DrawingContext dc)

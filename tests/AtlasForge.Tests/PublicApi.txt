@@ -245,21 +245,24 @@ AtlasForge.Core AtlasForge.Core.Shape : System.Object Public, BeforeFieldInit Sy
 AtlasForge.Core AtlasForge.Core.Shape Family, HideBySig, SpecialName, RTSpecialName Void .ctor(AtlasForge.Core.Shape) (original)
 AtlasForge.Core AtlasForge.Core.Shape Family, Virtual, HideBySig, VtableLayoutMask Boolean PrintMembers(System.Text.StringBuilder) (builder)
 AtlasForge.Core AtlasForge.Core.Shape Family, Virtual, HideBySig, VtableLayoutMask, SpecialName System.Type get_EqualityContract() ()
-AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig Void Deconstruct(AtlasForge.Core.Feature ByRef, System.Collections.Immutable.ImmutableArray`1[Avalonia.Point] ByRef, Avalonia.Rect ByRef, Boolean ByRef) (Data,Points,Box,Shared)
+AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig Void Deconstruct(AtlasForge.Core.Feature ByRef, System.Collections.Immutable.ImmutableArray`1[Avalonia.Point] ByRef, Avalonia.Rect ByRef, Int32 ByRef) (Data,Points,Box,WayUses)
 AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName AtlasForge.Core.Cell get_Bucket() ()
 AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName AtlasForge.Core.Feature get_Data() ()
 AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName Avalonia.Rect get_Box() ()
+AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName Boolean get_HoverOnly() ()
 AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName Boolean get_IsArea() ()
 AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName Boolean get_Shared() ()
+AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName Int32 get_WayUses() ()
 AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName System.Collections.Immutable.ImmutableArray`1[Avalonia.Point] get_Points() ()
 AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName Void set_Box(Avalonia.Rect) (value)
 AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName Void set_Data(AtlasForge.Core.Feature) (value)
 AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName Void set_IsArea(Boolean) (value)
 AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName Void set_Points(System.Collections.Immutable.ImmutableArray`1[Avalonia.Point]) (value)
-AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName Void set_Shared(Boolean) (value)
-AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName, RTSpecialName Void .ctor(AtlasForge.Core.Feature, System.Collections.Immutable.ImmutableArray`1[Avalonia.Point], Avalonia.Rect, Boolean) (Data,Points,Box,Shared=False)
+AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName Void set_WayUses(Int32) (value)
+AtlasForge.Core AtlasForge.Core.Shape Public, HideBySig, SpecialName, RTSpecialName Void .ctor(AtlasForge.Core.Feature, System.Collections.Immutable.ImmutableArray`1[Avalonia.Point], Avalonia.Rect, Int32) (Data,Points,Box,WayUses=0)
 AtlasForge.Core AtlasForge.Core.Shape Public, Static, HideBySig Avalonia.Point Closest(Avalonia.Point, Avalonia.Point, Avalonia.Point) (p,a,b)
 AtlasForge.Core AtlasForge.Core.Shape Public, Static, HideBySig Avalonia.Rect Extent(System.Collections.Generic.IEnumerable`1[Avalonia.Point]) (points)
+AtlasForge.Core AtlasForge.Core.Shape Public, Static, HideBySig Boolean Inside(Avalonia.Point, System.ReadOnlySpan`1[Avalonia.Point]) (p,ring)
 AtlasForge.Core AtlasForge.Core.Shape Public, Static, HideBySig, SpecialName Boolean op_Equality(AtlasForge.Core.Shape, AtlasForge.Core.Shape) (left,right)
 AtlasForge.Core AtlasForge.Core.Shape Public, Static, HideBySig, SpecialName Boolean op_Inequality(AtlasForge.Core.Shape, AtlasForge.Core.Shape) (left,right)
 AtlasForge.Core AtlasForge.Core.Shape Public, Virtual, HideBySig Boolean Equals(System.Object) (obj)
@@ -269,7 +272,7 @@ AtlasForge.Core AtlasForge.Core.Shape Public, Virtual, HideBySig, VtableLayoutMa
 AtlasForge.Core AtlasForge.Core.Shape Public, Virtual, HideBySig, VtableLayoutMask Boolean Equals(AtlasForge.Core.Shape) (other)
 AtlasForge.Core AtlasForge.Core.SpatialIndex : System.Object Public, BeforeFieldInit
 AtlasForge.Core AtlasForge.Core.SpatialIndex Public, HideBySig AtlasForge.Core.Cell[] TakeDirty() ()
-AtlasForge.Core AtlasForge.Core.SpatialIndex Public, HideBySig AtlasForge.Core.Shape Pick(Avalonia.Point, Double, Boolean, Boolean) (p,radius,nodesOnly=False,waysOnly=False)
+AtlasForge.Core AtlasForge.Core.SpatialIndex Public, HideBySig AtlasForge.Core.Shape Pick(Avalonia.Point, Double, Boolean, Boolean, Boolean) (p,radius,nodesOnly=False,waysOnly=False,includeAreas=False)
 AtlasForge.Core AtlasForge.Core.SpatialIndex Public, HideBySig AtlasForge.Core.Shape[] CellShapes(AtlasForge.Core.Cell) (cell)
 AtlasForge.Core AtlasForge.Core.SpatialIndex Public, HideBySig System.Collections.Generic.IEnumerable`1[AtlasForge.Core.Feature] Enclosed(Avalonia.Rect) (bounds)
 AtlasForge.Core AtlasForge.Core.SpatialIndex Public, HideBySig Void InvalidateAll() ()
@@ -963,7 +966,6 @@ AtlasForge.Rendering AtlasForge.Rendering.RenderMetrics Public, Static, Literal,
 AtlasForge.Rendering AtlasForge.Rendering.RenderMetrics Public, Static, Literal, HasDefault Double ContinentCutoff=2.5
 AtlasForge.Rendering AtlasForge.Rendering.RenderMetrics Public, Static, Literal, HasDefault Double LabelPriorityStep=1.2
 AtlasForge.Rendering AtlasForge.Rendering.RenderMetrics Public, Static, Literal, HasDefault Double LabelZoom=15
-AtlasForge.Rendering AtlasForge.Rendering.RenderMetrics Public, Static, Literal, HasDefault Double VertexZoom=17.75
 AtlasForge.Rendering AtlasForge.Rendering.RenderMetrics Public, Static, Literal, HasDefault Int32 AmenityWidth=11
 AtlasForge.Rendering AtlasForge.Rendering.RenderMetrics Public, Static, Literal, HasDefault Int32 CullPadding=12
 AtlasForge.Rendering AtlasForge.Rendering.RenderMetrics Public, Static, Literal, HasDefault Int32 LabelCacheLimit=1000

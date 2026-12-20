@@ -7,14 +7,11 @@ public static class RenderMetrics
     public static bool IsVisibleAtZoom(StrokeLayer layer, double zoom, bool nodes) =>
         layer switch
         {
-            StrokeLayer.Vertex => nodes && zoom >= RenderMetrics.VertexZoom,
+            StrokeLayer.Vertex => nodes && zoom >= Camera.EditingZoom,
             StrokeLayer.TaggedPoint => zoom >= Camera.EditingZoom,
             StrokeLayer.Casing => zoom >= RenderMetrics.CasingZoom,
             _ => true,
         };
-
-    /// <summary>Minimum zoom for untagged vertices.</summary>
-    public const double VertexZoom = 17.75;
 
     /// <summary>Minimum zoom for labels with priority zero.</summary>
     public const double LabelZoom = 15;

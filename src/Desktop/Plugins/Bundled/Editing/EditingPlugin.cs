@@ -92,7 +92,12 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         p.Service<ISnappingService>(this);
         p.Overlay("editing.selection", 300, DrawSelection);
         p.Overlay("editing.draft", 400, DrawDraft);
-        p.On(EditorEvent.Starting, e => editor = e);
+        p.On(EditorEvent.Starting, e =>
+        {
+            editor = e;
+            e.Surface.PointerExited += LeaveMap;
+        });
+        p.On(EditorEvent.Closed, e => e.Surface.PointerExited -= LeaveMap);
         foreach (var tool in Drawing.All)
         {
             p.Tool(tool, new DrawingTool(this, tool), tool == Drawing.Select);
@@ -339,7 +344,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
             editor.Doc.Index.Shapes.TryGetValue(key, out var shape)
             && shape.IsArea
             && shape.Box.Contains(point)
-            && FeatureEdit.Inside(point, shape.Points.AsSpan())
+            && Shape.Inside(point, shape.Points.AsSpan())
         );
     }
 
@@ -355,6 +360,15 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
                 UiMetrics.SnapRadius / editor.Camera.Scale,
                 nodesOnly: true
             );
+
+    void LeaveMap(object? sender, PointerEventArgs args)
+    {
+        if (OwnsTool && editor.Hover != null)
+        {
+            editor.Hover = null;
+            editor.Surface.InvalidateVisual();
+        }
+    }
 
     /// <summary>Previews a dragged node or highlights the feature under the pointer.</summary>
     void HoverOrDrag(PointerEventArgs e, Point delta)
@@ -372,7 +386,8 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
                 ? editor.Doc.Index.Pick(
                     editor.Camera.World(editor.Mouse),
                     UiMetrics.PickRadius / editor.Camera.Scale,
-                    waysOnly: e.KeyModifiers.HasFlag(PickWay)
+                    waysOnly: e.KeyModifiers.HasFlag(PickWay),
+                    includeAreas: true
                 )
             : editor.ActiveTool == Drawing.Point ? null
             : SnapAt(editor.Mouse, e.KeyModifiers);
