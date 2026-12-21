@@ -229,13 +229,27 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         RefreshHint();
     }
 
-    Shape? PickAt(Point position, KeyModifiers modifiers) =>
-        editor.Doc.Index.Pick(
+    Shape? PickAt(Point position, KeyModifiers modifiers) => PickAt(position, modifiers, out _);
+
+    Shape? PickAt(Point position, KeyModifiers modifiers, out bool overlay)
+    {
+        var waysOnly = modifiers.HasFlag(PickWay);
+        if (
+            editor.PickOverlay(position, waysOnly ? Kind.Way : null) is { } key
+            && editor.Doc.Index.Shapes.TryGetValue(key, out var shape)
+        )
+        {
+            overlay = true;
+            return shape;
+        }
+        overlay = false;
+        return editor.Doc.Index.Pick(
             editor.Camera.World(position),
             UiMetrics.PickRadius / editor.Camera.Scale,
-            waysOnly: modifiers.HasFlag(PickWay),
+            waysOnly: waysOnly,
             areaInset: RenderMetrics.AreaInset(editor.Camera.Zoom) / editor.Camera.Scale
         );
+    }
 
     /// <summary>Routes a map gesture to selection, node dragging or drawing in editing mode.</summary>
     void EditPointer(RoutedEventArgs args)
@@ -303,9 +317,9 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
             AcceptTransform();
             return;
         }
-        var shape = PickAt(editor.Mouse, e.KeyModifiers);
+        var shape = PickAt(editor.Mouse, e.KeyModifiers, out var overlay);
         extendSelection = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-        if (!extendSelection && shape?.Data.Key.Type == Kind.Node)
+        if (!overlay && !extendSelection && shape?.Data.Key.Type == Kind.Node)
         {
             Drag = shape.Data;
             DragAt = Drag.Position;
@@ -315,10 +329,13 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         {
             if (!extendSelection && shape != null && e.ClickCount == 2)
             {
-                Insert(shape, editor.Camera.World(editor.Mouse));
+                if (overlay)
+                    editor.Select(shape.Data.Key);
+                else
+                    Insert(shape, editor.Camera.World(editor.Mouse));
                 return;
             }
-            if (!extendSelection && OnSelection(shape))
+            if (!overlay && !extendSelection && OnSelection(shape))
             {
                 draggingSelection = true;
                 anchor = World;

@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Key = AtlasForge.Core.Key;
 
 namespace AtlasForge.Tests;
 
@@ -65,11 +66,35 @@ public class ContributionTests
             throw new InvalidOperationException("Rejected");
         });
         Assert.Equal(PluginState.Failed, broken.State);
-        registry.DrawOverlays(null!)(null!);
+        registry.ResolveOverlays(null!).Draw(null!);
         Assert.Equal(new[] { "first", "new" }, calls);
         var style = registry.StyleResolver()(null!);
         Assert.Equal(1u, style.Fill);
         Assert.Equal("custom", style.Label);
+    }
+
+    [Fact]
+    public void OverlayPickingFollowsDrawingOrderAndDefersToLowerLayers()
+    {
+        var registry = new PluginRegistry();
+        var way = new Key(Kind.Way, 7);
+        Add(registry, "first", p =>
+        {
+            p.Overlay("bottom", 10, (_, _) => { }, (_, _) => way);
+            p.Overlay("top", 50, (_, _) => { }, (_, _) => Key.N(1));
+            p.Overlay("removed", 100, (_, _) => { }, (_, _) => Key.N(2));
+        });
+        Add(registry, "second", p =>
+        {
+            p.RemoveOverlay("removed");
+            p.Overlay("top", 50, (_, _) => { }, (_, point) => point.X < 10 ? Key.N(3) : null);
+            p.Overlay("broken", 80, (_, _) => { }, (_, _) => throw new InvalidOperationException());
+        });
+        var layers = registry.ResolveOverlays(null!);
+        Assert.Equal(Key.N(3), layers.Pick(default, null));
+        Assert.Equal(way, layers.Pick(default, Kind.Way));
+        Assert.Equal(way, layers.Pick(new(20, 0), null));
+        Assert.Null(layers.Pick(new(20, 0), Kind.Node));
     }
 
     [Fact]

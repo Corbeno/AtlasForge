@@ -394,14 +394,14 @@ public partial class Editor : Window
         CompleteLifecycle(plugins.InitializeAsync(this, () => Map.Pipeline = plugins.Graphics()));
         BindRules();
         InitializeLayers();
-        overlays = plugins.DrawOverlays(this);
+        overlays = plugins.ResolveOverlays(this);
         overlay.Draw = dc =>
         {
             if (Camera.Overview)
                 plugins.WithSource<ITileSource>(s => s.Draw(this, dc));
             foreach (var layer in Layers)
                 layer.Draw(dc);
-            overlays(dc);
+            overlays.Draw(dc);
         };
         var logo = Row(8, Icon("brand", Mint, 27), T("AtlasForge", UiMetrics.TitleFont, Palette.Text, true));
         logo.Margin = new(0, 0, 15, 0);

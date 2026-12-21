@@ -67,7 +67,7 @@ public class LabelLayout
                 if (!coverage.Contains(l.Position))
                     continue;
                 // Protect named markers even when their own text loses a collision.
-                if (l.Key.Type == Kind.Node)
+                if (l.Marker == LabelMarker.Existing)
                     Reserve(new Rect(l.Position * scale, default(Size)).Inflate(l.MarkerRadius), null);
                 if (
                     l.Text.Length <= RenderMetrics.LabelMaxChars
@@ -91,7 +91,11 @@ public class LabelLayout
         {
             // Use fixed global bins only to find neighbors. The decision uses actual map distances.
             var text = measure(l.Text);
-            var background = l.Background(l.Position * scale, text);
+            var anchor = l.Position * scale;
+            var background = l.Background(anchor, text);
+            // A conditional symbol and its text must both fit before reserving either.
+            var hasMarker = l.Marker == LabelMarker.Overlay;
+            var marker = new Rect(anchor, default(Size)).Inflate(l.MarkerRadius);
             var p = background.Center;
             int x = Bin(p.X);
             int y = Bin(p.Y);
@@ -105,24 +109,23 @@ public class LabelLayout
                 if (!grid.TryGetValue((i, j), out var neighbors))
                     continue;
                 foreach (var (other, label) in neighbors)
-                    if (
-                        label is null
-                            ? other.Intersects(background)
-                            : other.Intersects(rect)
-                                || (
-                                    label.Text == l.Text
-                                    && (other.Center - p).ToVector().Length
-                                        < RenderMetrics.LabelRepeatDistance
-                                )
-                    )
+                {
+                    var overlaps = other.Intersects(label is null ? background : rect);
+                    var repeated =
+                        label?.Text == l.Text
+                        && (other.Center - p).ToVector().Length < RenderMetrics.LabelRepeatDistance;
+                    if (overlaps || repeated || hasMarker && other.Intersects(marker))
                     {
                         blocked = true;
                         break;
                     }
+                }
             }
             if (blocked)
                 continue;
             Reserve(rect, l);
+            if (hasMarker)
+                Reserve(marker, null);
             Accepted.Add(l);
         }
     }

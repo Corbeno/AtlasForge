@@ -174,15 +174,24 @@ public sealed partial class PluginBuilder
 {
     internal readonly Dictionary<
         string,
-        (int Order, Action<Editor, Avalonia.Media.DrawingContext> Draw)?
+        (
+            int Order,
+            Action<Editor, Avalonia.Media.DrawingContext> Draw,
+            Func<Editor, Avalonia.Point, Key?>? Pick
+        )?
     > Overlays = new();
 
     /// <summary>Draw above the GPU map in logical pixels. Lower orders draw first. Call Surface.InvalidateVisual after state changes.</summary>
     /// <param name="id">Stable overlay name. Reuse an ID to replace an earlier layer.</param>
     /// <param name="order">For example, 350 draws between the selection and draft overlays.</param>
     /// <param name="draw">Use the current editor and drawing context only during this callback.</param>
-    public void Overlay(string id, int order, Action<Editor, Avalonia.Media.DrawingContext> draw) =>
-        Overlays[id] = (order, draw);
+    /// <param name="pick">Return a visible feature key at a surface point in logical pixels, or null to defer.</param>
+    public void Overlay(
+        string id,
+        int order,
+        Action<Editor, Avalonia.Media.DrawingContext> draw,
+        Func<Editor, Avalonia.Point, Key?>? pick = null
+    ) => Overlays[id] = (order, draw, pick);
 
     /// <summary>Remove an earlier overlay by ID.</summary>
     public void RemoveOverlay(string id) => Overlays[id] = null;

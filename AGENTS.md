@@ -4,14 +4,22 @@ AtlasForge is a .NET 10 desktop editor for OpenStreetMap nodes and ways on Windo
 
 Read [README.md](README.md) for app behavior, build instructions and diagnostics. [PLUGINS.md](PLUGINS.md) is the consumer guide with working examples, public IDs, UI slots and lifecycle events.
 
+## Design features in plugins first
+
+Apply this to every feature, bug fix and refactor, including small UI and rendering changes.
+
+1. **Before coding**, identify the plugin that owns each behavior. Check [PLUGINS.md](PLUGINS.md) and the existing extension points. Ask whether an imported plugin could implement the same behavior using the public SDK and its declared dependencies.
+2. **During implementation**, keep feature decisions, defaults, controls, state, drawing, interaction and cleanup in the owning plugins. Reuse existing contributions first. If the SDK lacks a capability, expose the smallest reusable operation that lets plugins supply the behavior. Avoid feature-specific host methods, renderer branches, constants or service contracts that merely forward one bundled feature.
+3. **Before finishing**, review the diff against those boundaries. Move misplaced behavior into its owner in the same pass. Check that disabling the plugin removes its behavior and leaves unrelated features working. For new extension points, test a different use case and verify the bundled plugins against the [packaged SDK](PLUGINS.md#verify-all-twelve-plugins-against-the-packaged-sdk).
+
+For example, VectorMap chooses which labels get markers, their sizes and spacing. Display draws them and supplies an `Overlay` hit test. Editing selects the returned feature. The shared renderer handles placement and collisions, and the host routes hit tests for any overlay. Neither needs to know why an apartment complex has a clickable marker.
+
 ## Where changes belong
 
 - [src/Core](src/Core) owns the document model, geographic calculations, edits and OSM data handling.
 - [src/Desktop/UI/Editor.cs](src/Desktop/UI/Editor.cs) hosts the window, document, selection, camera, map surface and event routing. Keep the settings shell and plugin management usable with every bundled plugin disabled.
 - [src/Desktop/Plugins](src/Desktop/Plugins) contains the public API, registry, store and plugin settings. [Bundled](src/Desktop/Plugins/Bundled) contains the actual features.
 - [src/Rendering](src/Rendering) provides the GL host, scene building, mesh primitives, raster math and the Avalonia overlay surface. VectorMap owns cartography. Live owns OSM requests and overview tiles. Navigation owns the scale bar and view persistence. Editing owns the tools and previews.
-
-**Build features as plugins.** A plugin should own its controls, behavior, state, rendering and cleanup. For example, imagery controls belong in ImageryPlugin. Avoid adding feature-specific methods to Editor that a plugin merely calls. When an extension point is missing, expose a reusable primitive that an imported plugin could also use.
 
 ## Shared OSM logic
 
@@ -30,7 +38,7 @@ AtlasForge is in early development and has no published plugins. Change APIs dir
 3. Resolve required dependencies first and prefer optional providers where possible. Use bundled order then imported filename order to break ties. Later registrations can replace earlier IDs. Input runs by descending priority and then reverse plugin order. Use LoadBefore and LoadAfter for explicit configuration ordering. Prefix new IDs to avoid accidental overrides. Publish shared contracts through `Service<T>()` and use `GetService<T>()` for optional collaborators. Handle missing plugins. Build each DLL against `AtlasForge.PluginApi` and its declared provider projects. Keep implementation types in their owning plugin. Keep editor-wide service interfaces such as [ISnappingService](src/Desktop/Plugins/ISnappingService.cs) in the public plugin API. Declare capability providers and consumers in manifests. Use IPluginLifecycle for asynchronous setup and reverse-order cleanup. Headless commands register with CliCommand and must work without an editor.
 4. Keep public API and Editor XML comments simple. Explain what each field or parameter does and when to use it. Update PLUGINS.md alongside API changes.
 
-Use `PluginBuilder.Tool` and `IPendingOperation` for tools, `Overlay` for logical-pixel drawing and `MapStyle` for worker-side cartography. Verify SDK-only builds with [the public plugin test](PLUGINS.md#verify-all-eleven-plugins-against-the-packaged-sdk). Files and Live handle data sources. Navigation and Editing handle map interactions. Tags and Presets cooperate on the inspector. Each plugin owns its default keys. Pass a Shortcut to Command or CommandAsync, or call RegisterShortcut for a control that handles its own key events. Shortcuts manages the Keybinds page and saved overrides. Display controls label and node visibility independently of VectorMap, so disabling display controls should leave roads visible. Imagery owns the satellite layer and alignment UI.
+Use `PluginBuilder.Tool` and `IPendingOperation` for tools, `Overlay` for logical-pixel drawing and `MapStyle` for worker-side cartography. Verify SDK-only builds with [the public plugin test](PLUGINS.md#verify-all-twelve-plugins-against-the-packaged-sdk). Files and Live handle data sources. Navigation and Editing handle map interactions. Tags and Presets cooperate on the inspector. Each plugin owns its default keys. Pass a Shortcut to Command or CommandAsync, or call RegisterShortcut for a control that handles its own key events. Shortcuts manages the Keybinds page and saved overrides. Display controls label and node visibility independently of VectorMap, so disabling display controls should leave roads visible. Imagery owns the satellite layer and alignment UI.
 
 ## Settings, imports and trust
 

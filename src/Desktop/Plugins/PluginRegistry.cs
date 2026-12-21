@@ -69,10 +69,13 @@ internal sealed partial class PluginRegistry
         };
     }
 
-    public Action<Avalonia.Media.DrawingContext> DrawOverlays(Editor editor)
+    public (
+        Action<Avalonia.Media.DrawingContext> Draw,
+        Func<Avalonia.Point, Kind?, Key?> Pick
+    ) ResolveOverlays(Editor editor)
     {
         var layers = Resolve(p => p.Overlays).OrderBy(x => x.Item.Order).ToArray();
-        return dc =>
+        void Draw(Avalonia.Media.DrawingContext dc)
         {
             foreach (var layer in layers)
             {
@@ -86,7 +89,31 @@ internal sealed partial class PluginRegistry
                     layer.Owner.Fault("overlay/" + layer.Id, ex);
                 }
             }
-        };
+        }
+
+        Key? Pick(Avalonia.Point position, Kind? kind)
+        {
+            for (int i = layers.Length - 1; i >= 0; i--)
+            {
+                var layer = layers[i];
+                if (layer.Item.Pick is not { } pick || layer.Owner.Suspended("overlay/" + layer.Id))
+                    continue;
+                var callback = "pick/" + layer.Id;
+                if (layer.Owner.Suspended(callback))
+                    continue;
+                try
+                {
+                    if (pick(editor, position) is { } key && (kind == null || key.Type == kind))
+                        return key;
+                }
+                catch (Exception ex)
+                {
+                    layer.Owner.Fault(callback, ex);
+                }
+            }
+            return null;
+        }
+        return (Draw, Pick);
     }
 
     public UiIcon? GetIcon(string id) =>

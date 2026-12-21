@@ -11,10 +11,25 @@ internal sealed class Labels(Editor editor) : OverlayText
     protected override Control Surface => editor.Surface;
     MapRenderer map => editor.Map;
     readonly LabelLayout labels = new();
+    readonly List<(Key Key, Point Center, double Radius)> markers = [];
+    readonly Pen rim = new(Theme.Deep, 2);
+    Rect drawnView;
     public bool Names;
+
+    public Key? Pick(Point position)
+    {
+        if (!Names || editor.Camera.Overview || drawnView != editor.Camera.View)
+            return null;
+        foreach (var marker in markers)
+            if ((position - marker.Center).ToVector().Length <= Math.Max(marker.Radius, UiMetrics.PickRadius))
+                return marker.Key;
+        return null;
+    }
 
     public void Draw(Editor host, DrawingContext dc)
     {
+        markers.Clear();
+        drawnView = host.Camera.View;
         if (host.Camera.Overview)
             RegionNames(dc, host.Camera);
         else
@@ -72,7 +87,8 @@ internal sealed class Labels(Editor editor) : OverlayText
         foreach (var l in labels.Accepted)
         {
             var text = TextFor(l.Text);
-            var rect = l.Background(camera.Screen(l.Position), new(text.Width, text.Height));
+            var anchor = camera.Screen(l.Position);
+            var rect = l.Background(anchor, new(text.Width, text.Height));
             var p = rect.Center;
             if (p.Y < 20 || p.Y > Bounds.Height - 20 || p.X < 0 || p.X > Bounds.Width)
                 continue;
@@ -85,6 +101,14 @@ internal sealed class Labels(Editor editor) : OverlayText
                 continue;
             if (rect.Bottom > Bounds.Height - 55 && (rect.Left < 140 || rect.Right > Bounds.Width - 265))
                 continue;
+            if (l.Marker == LabelMarker.Overlay)
+            {
+                if (anchor.Y + l.MarkerRadius > Bounds.Height)
+                    continue;
+                var active = editor.Selection.Contains(l.Key) || editor.Hover?.Data.Key == l.Key;
+                dc.DrawEllipse(active ? Theme.Mint : Theme.Text, rim, anchor, l.MarkerRadius, l.MarkerRadius);
+                markers.Add((l.Key, anchor, l.MarkerRadius));
+            }
             dc.DrawRectangle(shadow, null, rect, 4, 4);
             dc.DrawText(text, start);
         }

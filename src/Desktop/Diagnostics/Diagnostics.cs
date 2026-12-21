@@ -1335,6 +1335,27 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         CheckMenuOnly(new(300, 418), true);
         Click(new(300, 418));
         Test(Selected == Hover?.Data.Key && sidebar.IsVisible, "Select inside area band");
+        var apartment = Doc.Find(Selected!.Value)!;
+        var marker = new Point(300, 450);
+        var tags = apartment.Tags.ToDictionary();
+        tags["name"] = "Park Apartments";
+        Commit([apartment with { Tags = tags }], null);
+        for (int attempt = 0; attempt < 100 && PickOverlay(marker) == null; attempt++)
+            await Task.Delay(20);
+        Test(PickOverlay(marker) == apartment.Key, "Visible apartment marker");
+        var beforeMarkerClick = Doc.UndoCount;
+        HoverAt(marker);
+        Test(Hover?.Data.Key == apartment.Key, "Hover apartment marker");
+        CheckMenuOnly(marker, true);
+        Click(marker);
+        Test(Selected == apartment.Key && sidebar.IsVisible, "Select apartment by marker");
+        Test(Doc.UndoCount == beforeMarkerClick, "Marker selection leaves geometry unchanged");
+        var display = Required<DisplayPlugin>().labelsLayer;
+        display.Names = false;
+        Click(marker);
+        Test(Selected == null, "Hidden area marker ignores clicks");
+        display.Names = true;
+        Program.Log("Named area marker hover, menu and selection passed.");
         Click(new(300, 440));
         Click(new(300, 400));
         Test(Selected?.Type == Kind.Way && sidebar.IsVisible, "Inspect area edge");

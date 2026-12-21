@@ -28,7 +28,8 @@ public static class Cartography
             : f.Tags.ContainsKey("amenity") ? MapColors.Amenity
             : MapColors.Point;
         var size =
-            vertex ? (s.Shared ? RenderMetrics.SharedVertexWidth : RenderMetrics.VertexWidth)
+            s.IsArea ? 10
+            : vertex ? (s.Shared ? RenderMetrics.SharedVertexWidth : RenderMetrics.VertexWidth)
             : f.Tags.ContainsKey("amenity") || f.Tags.ContainsKey("shop") ? RenderMetrics.AmenityWidth
             : RenderMetrics.PointWidth;
         return new(
@@ -40,7 +41,14 @@ public static class Cartography
             f.Get("highway") != "" ? 0
                 : s.IsArea ? 1
                 : 2
-        );
+        )
+        {
+            Marker =
+                s.IsArea ? LabelMarker.Overlay
+                : f.Key.Type == Kind.Node ? LabelMarker.Existing
+                : LabelMarker.None,
+            LabelGap = 4,
+        };
     }
 
     /// <summary>Choose a line style from the feature's tags and area status.</summary>

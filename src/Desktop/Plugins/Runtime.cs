@@ -49,7 +49,13 @@ partial class Editor
 
     readonly HashSet<Registration> temporary = [];
     bool runtimeReady;
-    Action<DrawingContext>? overlays;
+    (Action<DrawingContext> Draw, Func<Avalonia.Point, Kind?, Key?> Pick) overlays;
+
+    /// <summary>Query overlays from front to back. Returns null when none claims the position.</summary>
+    /// <param name="position">Pointer position in logical pixels on Surface.</param>
+    /// <param name="kind">Optional feature kind to accept. Other hits pass through.</param>
+    public Key? PickOverlay(Avalonia.Point position, Kind? kind = null) =>
+        overlays.Pick?.Invoke(position, kind);
 
     IDisposable Register(PluginBuilder plugin, Func<PluginEntry, Action> install)
     {
@@ -93,17 +99,18 @@ partial class Editor
         PluginBuilder plugin,
         string id,
         int order,
-        Action<Editor, DrawingContext> draw
+        Action<Editor, DrawingContext> draw,
+        Func<Editor, Avalonia.Point, Key?>? pick = null
     ) => Register(plugin, _ =>
         {
             if (plugins.Resolve(p => p.Overlays).Any(o => o.Id == id) || plugin.Overlays.ContainsKey(id))
                 throw new ArgumentException("Choose a unique overlay ID.");
-            plugin.Overlays.Add(id, (order, draw));
-            overlays = plugins.DrawOverlays(this);
+            plugin.Overlays.Add(id, (order, draw, pick));
+            overlays = plugins.ResolveOverlays(this);
             return () =>
             {
                 plugin.Overlays.Remove(id);
-                overlays = plugins.DrawOverlays(this);
+                overlays = plugins.ResolveOverlays(this);
             };
         });
 

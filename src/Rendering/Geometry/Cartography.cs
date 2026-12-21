@@ -18,6 +18,19 @@ public readonly record struct PenStyle(
     bool Arterial = false
 );
 
+/// <summary>How a label shares its anchor with a symbol.</summary>
+public enum LabelMarker
+{
+    /// <summary>Center the label at the anchor.</summary>
+    None,
+
+    /// <summary>Reserve space even if the label is hidden. Another layer draws the symbol.</summary>
+    Existing,
+
+    /// <summary>Reserve and draw a symbol only with an accepted label.</summary>
+    Overlay,
+}
+
 /// <summary>Cartography for one shape. Colors are 0xRRGGBB. Null Label omits text.</summary>
 public readonly record struct FeatureStyle(
     PenStyle Stroke,
@@ -26,4 +39,11 @@ public readonly record struct FeatureStyle(
     float Size,
     string? Label,
     int Priority
-);
+)
+{
+    /// <summary>Choose a symbol at the label anchor. Size gives its diameter in logical pixels.</summary>
+    public LabelMarker Marker { get; init; }
+
+    /// <summary>Space in logical pixels between the symbol and the label above it.</summary>
+    public double LabelGap { get; init; }
+}

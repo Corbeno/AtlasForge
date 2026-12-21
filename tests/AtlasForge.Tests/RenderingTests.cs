@@ -271,6 +271,63 @@ public class RenderingTests
     }
 
     [Fact]
+    public void CustomStyleCanPlaceAMarkerOnALineWithoutVectorMap()
+    {
+        var doc = new Document();
+        var a = doc.Node(new(10, 10));
+        var b = doc.Node(new(40, 10));
+        var line = doc.Way([a.Key.Id, b.Key.Id], false);
+        doc.Commit([a, b, line]);
+        var mesh = Mesh.Build(default, [doc.Index.Shapes[line.Key]], _ => new FeatureStyle
+        {
+            Label = "Review",
+            Marker = LabelMarker.Overlay,
+            Size = 16,
+            LabelGap = 7,
+        });
+        var label = Assert.Single(mesh.Labels);
+        Assert.Equal(LabelMarker.Overlay, label.Marker);
+        Assert.Equal(8, label.MarkerRadius);
+        Assert.Equal(85, label.Background(new(50, 100), new(40, 12)).Bottom);
+    }
+
+    [Fact]
+    public void AreaMarkerCannotCoverANamedNodeAtTheSameAnchor()
+    {
+        var camera = new Camera
+        {
+            Zoom = 18,
+            Size = new(800, 600),
+            Center = new(100, 100),
+        };
+        var doc = new Document();
+        var a = doc.Node(new(0, 0));
+        var b = doc.Node(new(200, 0));
+        var c = doc.Node(new(100, 200));
+        var area = doc.Way([a.Key.Id, b.Key.Id, c.Key.Id, a.Key.Id], true) with
+        {
+            Tags = new Dictionary<string, string> { ["area"] = "yes", ["name"] = "Apartments" },
+        };
+        doc.Commit([a, b, c, area]);
+        var mesh = Mesh.Build(default, [doc.Index.Shapes[area.Key]], s => Cartography.Default(s, default));
+        var label = Assert.Single(mesh.Labels);
+        var anchor = camera.Screen(label.Position);
+        Assert.True(label.MarkerRadius > 0);
+        Assert.True(label.Background(anchor, new(80, 14)).Bottom < anchor.Y - label.MarkerRadius);
+        var layout = new LabelLayout();
+        layout.Update(camera, 1, [mesh], _ => new(80, 14));
+        Assert.Equal(label, Assert.Single(layout.Accepted));
+        var node = new Label(Key.N(100), label.Position, "Cafe", 2)
+        {
+            Marker = LabelMarker.Existing,
+            MarkerRadius = 4,
+            Gap = 4,
+        };
+        layout.Update(camera, 2, [mesh with { Labels = [label, node] }], _ => new(80, 14));
+        Assert.Equal(node, Assert.Single(layout.Accepted));
+    }
+
+    [Fact]
     public void PanningAndOverlappingDataDoNotMoveAnAcceptedLabel()
     {
         var camera = new Camera { Zoom = 19, Size = new(1024, 768) };

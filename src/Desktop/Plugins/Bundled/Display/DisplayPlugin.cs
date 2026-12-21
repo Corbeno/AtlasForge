@@ -19,7 +19,12 @@ public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
             labelsLayer = new(e) { Names = e.Preferences.Get("Labels", true) };
             Nodes = e.Preferences.Get("Nodes", true);
         });
-        p.Overlay("display.labels", 200, (e, dc) => labelsLayer.Draw(e, dc));
+        p.Overlay(
+            "display.labels",
+            200,
+            (e, dc) => labelsLayer.Draw(e, dc),
+            (_, point) => labelsLayer.Pick(point)
+        );
         p.Add("display", UiSlot.ViewMenu, DisplayControls, 10);
     }
 

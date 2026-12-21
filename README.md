@@ -110,6 +110,8 @@ Roads use the [iD editor's highway colors and casings](https://github.com/openst
 
 Street names sit at fixed points along their ways. Label placement uses map coordinates and preserves previously accepted labels across data arrivals. Long roads can have more than one label, spaced apart. A pan usually translates the existing labels without recalculating their positions.
 
+Click the dot beneath an area name to select the area, or right-click it for the feature menu. The dot disappears with the label. It adds no OSM node and drawing tools do not snap to it.
+
 After the map stops moving for 350 ms, the editor requests JSON for missing zoom-16 cells, starting near the center. It skips loaded and in-flight cells and cancels downloads outside the current view. The editing API gets one request at a time, with at least 500 ms between starts, including subdivisions for dense areas. AtlasForge honors the server's Retry-After header even if you resume early. Without a retry time, HTTP 429 and 509 trigger a one-minute cooldown. Existing edits take precedence over incoming data.
 
 ## Controls
@@ -124,7 +126,7 @@ After the map stops moving for 350 ms, the editor requests JSON for missing zoom
 | Zoom in on the overview | Double-click |
 | Edit a location from the overview | Shift + double-click |
 | Select or move a node | 0, then click or drag. Alt-click picks a way through a node |
-| Select an area | Hover or click the shaded band inside the outline. It stays 24 pixels wide through zoom 19 and widens smoothly to 64 pixels at zoom 23. Small and narrow areas are shaded throughout. Buildings draw and pick above other areas. Nodes and line features still take priority |
+| Select an area | Click the dot beneath its name or use the shaded band inside the outline. The band stays 24 pixels wide through zoom 19 and widens smoothly to 64 pixels at zoom 23. Small and narrow areas are shaded throughout. Buildings draw and pick above other areas. Nodes and line features take priority over the band |
 | Select multiple features | In Select mode, left-drag from empty space or an unselected edge. Shift-drag adds enclosed features. Shift-click toggles a feature |
 | Move a selected way or group | Drag a selected edge or the interior of a selected area. Dragging a node moves just that vertex. Shared vertices stay connected |
 | Feature actions | Right-click a node, edge or shaded area, or press the Menu key or Shift+F10 |

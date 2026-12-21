@@ -411,7 +411,10 @@ public class ExtensionTests : IDisposable
         var registry = new PluginRegistry();
         registry.Start(installed.Entries, temp.FullName, target: entry.Id);
         Assert.Equal(42, await registry.RunCli(entry.Id, "asset", [], default));
-        Assert.Equal(2, installed.Entries.Count(e => e.Active));
+        Assert.Equal(
+            ["editing", "fixture"],
+            installed.Entries.Where(e => e.Active).Select(e => e.Id).Order()
+        );
         File.AppendAllText(entry.InstalledPath!, "changed");
         Assert.False(new PluginStore(temp.FullName).Entries.Single(e => e.Id == entry.Id).Enabled);
     }
