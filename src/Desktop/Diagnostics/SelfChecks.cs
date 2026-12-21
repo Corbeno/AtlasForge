@@ -168,18 +168,20 @@ static partial class Checks
         Label first = new(Key.N(20), c.Center, "Central", 2);
         Label other = new(Key.N(21), c.Center + new Point(3, 0), "Central", 2);
         Mesh batch = new(c.View, [], [], [], [first, other]);
-        layout.Update(c, 1, [batch], _ => 60);
+        layout.Update(c, 1, [batch], _ => new(60, 14));
         Require(layout.Accepted.Single() == first, "Duplicate suppression");
         var original = c.Screen(first.Position);
         c.Center += new Point(125 / c.Scale, 0);
-        layout.Update(c, 1, [batch], _ => 60);
+        layout.Update(c, 1, [batch], _ => new(60, 14));
         Require(
             layout.Updates == 1
                 && Math.Abs(original.X - c.Screen(layout.Accepted.Single().Position).X - 125) < 0.001,
             "Pan translation"
         );
         c.Center += new Point(120 / c.Scale, 0);
-        layout.Update(c, 2, [batch with { Labels = [other with { Key = Key.N(5) }, first] }], _ => 60);
+        layout.Update(c, 2, [batch with { Labels = [other with { Key = Key.N(5) }, first] }], _ =>
+            new(60, 14)
+        );
         Require(
             layout.Updates == 2 && layout.Accepted.Single() == first,
             "Label retention across pan and merge"

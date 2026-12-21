@@ -36,6 +36,20 @@ public readonly record struct Stroke(
 /// <param name="Priority">Lower numbers appear at lower zoom levels and win more collisions.</param>
 public record Label(Key Key, Point Position, string Text, int Priority)
 {
+    /// <summary>Node marker radius in logical pixels. Ignored for ways.</summary>
+    public double MarkerRadius { get; init; } = RenderMetrics.AmenityWidth / 2d;
+
+    /// <summary>Place the label background around a way anchor or four pixels above a node.</summary>
+    /// <param name="anchor">Projected feature position in logical pixels.</param>
+    /// <param name="text">Measured text size before padding.</param>
+    public Rect Background(Point anchor, Size text)
+    {
+        var width = text.Width + 10;
+        var height = text.Height + 4;
+        var top = Key.Type == Kind.Node ? anchor.Y - MarkerRadius - 4 - height : anchor.Y - height / 2;
+        return new Rect(anchor.X - width / 2, top, width, height);
+    }
+
     /// <summary>Choose the center of a point or area, or the halfway point along a line.</summary>
     public static Point Anchor(Shape shape)
     {
@@ -173,7 +187,9 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
             var paint = styleFor(s);
             bounds = bounds.Union(s.Box.Inflate(0.1));
             if (paint.Label is { Length: > 0 } name)
-                labels.Add(new(f.Key, Label.Anchor(s), name, paint.Priority));
+                labels.Add(
+                    new(f.Key, Label.Anchor(s), name, paint.Priority) { MarkerRadius = paint.Size / 2d }
+                );
             if (pts.Length == 1)
             {
                 if (s.HoverOnly)

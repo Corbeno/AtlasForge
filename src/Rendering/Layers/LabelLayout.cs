@@ -11,7 +11,18 @@ public class LabelLayout
     public readonly List<Label> Accepted = new();
     readonly List<Label> candidates = new();
     readonly HashSet<Key> retained = new();
-    readonly Dictionary<(int, int), List<(Rect Box, Label Label)>> grid = new();
+    readonly Dictionary<(int, int), List<(Rect Box, Label? Label)>> grid = new();
+
+    static int Bin(double coordinate) => (int)Math.Floor(coordinate / RenderMetrics.LabelGrid);
+
+    void Reserve(Rect box, Label? label)
+    {
+        var bin = (Bin(box.Center.X), Bin(box.Center.Y));
+        if (!grid.TryGetValue(bin, out var bucket))
+            grid[bin] = bucket = new();
+        bucket.Add((box, label));
+    }
+
     Rect safe;
     long revision = -1;
     double zoom = -1;
@@ -23,13 +34,8 @@ public class LabelLayout
     /// <param name="camera">Current view and scale.</param>
     /// <param name="sceneRevision">MapRenderer.Revision, or a number that changes with your meshes.</param>
     /// <param name="scene">Meshes containing label candidates.</param>
-    /// <param name="measure">Return the rendered text width in logical pixels.</param>
-    public void Update(
-        Camera camera,
-        long sceneRevision,
-        IEnumerable<Mesh> scene,
-        Func<string, double> measure
-    )
+    /// <param name="measure">Return the rendered text size in logical pixels before padding.</param>
+    public void Update(Camera camera, long sceneRevision, IEnumerable<Mesh> scene, Func<string, Size> measure)
     {
         var view = camera.View;
         if (
@@ -57,12 +63,18 @@ public class LabelLayout
             if (!mesh.Bounds.Intersects(coverage))
                 continue;
             foreach (var l in mesh.Labels)
+            {
+                if (!coverage.Contains(l.Position))
+                    continue;
+                // Protect named markers even when their own text loses a collision.
+                if (l.Key.Type == Kind.Node)
+                    Reserve(new Rect(l.Position * scale, default(Size)).Inflate(l.MarkerRadius), null);
                 if (
                     l.Text.Length <= RenderMetrics.LabelMaxChars
-                    && coverage.Contains(l.Position)
                     && zoom >= RenderMetrics.LabelZoom + l.Priority * RenderMetrics.LabelPriorityStep
                 )
                     candidates.Add(l);
+            }
         }
         candidates.Sort(
             (a, b) =>
@@ -78,16 +90,14 @@ public class LabelLayout
         foreach (var l in candidates)
         {
             // Use fixed global bins only to find neighbors. The decision uses actual map distances.
-            var p = l.Position * scale;
-            int x = (int)Math.Floor(p.X / RenderMetrics.LabelGrid);
-            int y = (int)Math.Floor(p.Y / RenderMetrics.LabelGrid);
-            var width = Math.Min(measure(l.Text), RenderMetrics.LabelMaxWidth) + RenderMetrics.LabelPadding;
-            var rect = new Rect(
-                p.X - width / 2,
-                p.Y - RenderMetrics.LabelHeight / 2d,
-                width,
-                RenderMetrics.LabelHeight
-            );
+            var text = measure(l.Text);
+            var background = l.Background(l.Position * scale, text);
+            var p = background.Center;
+            int x = Bin(p.X);
+            int y = Bin(p.Y);
+            var width = Math.Min(text.Width, RenderMetrics.LabelMaxWidth) + RenderMetrics.LabelPadding;
+            var height = Math.Max(background.Height, RenderMetrics.LabelHeight);
+            var rect = new Rect(p.X - width / 2, p.Y - height / 2, width, height);
             bool blocked = false;
             for (int i = x - 1; i <= x + 1 && !blocked; i++)
             for (int j = y - 1; j <= y + 1 && !blocked; j++)
@@ -96,11 +106,14 @@ public class LabelLayout
                     continue;
                 foreach (var (other, label) in neighbors)
                     if (
-                        other.Intersects(rect)
-                        || (
-                            label.Text == l.Text
-                            && (other.Center - p).ToVector().Length < RenderMetrics.LabelRepeatDistance
-                        )
+                        label is null
+                            ? other.Intersects(background)
+                            : other.Intersects(rect)
+                                || (
+                                    label.Text == l.Text
+                                    && (other.Center - p).ToVector().Length
+                                        < RenderMetrics.LabelRepeatDistance
+                                )
                     )
                     {
                         blocked = true;
@@ -109,9 +122,7 @@ public class LabelLayout
             }
             if (blocked)
                 continue;
-            if (!grid.TryGetValue((x, y), out var bucket))
-                grid[(x, y)] = bucket = new();
-            bucket.Add((rect, l));
+            Reserve(rect, l);
             Accepted.Add(l);
         }
     }

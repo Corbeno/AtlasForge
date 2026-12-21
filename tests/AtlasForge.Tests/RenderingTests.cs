@@ -230,6 +230,47 @@ public class RenderingTests
     }
 
     [Fact]
+    public void NodeNameClearsTheStyledMarkerAndOtherLabelsRespectItsLocation()
+    {
+        var camera = new Camera
+        {
+            Zoom = 19.5,
+            Size = new(1024, 768),
+            Center = new(100, 100),
+        };
+        var doc = new Document();
+        var node = doc.Node(camera.Center) with
+        {
+            Tags = new Dictionary<string, string> { ["name"] = "Cafe" },
+        };
+        doc.Commit([node]);
+        var mesh = Mesh.Build(default, [doc.Index.Shapes[node.Key]], s =>
+            Cartography.Default(s, default) with
+            {
+                Size = 24,
+            }
+        );
+        var name = Assert.Single(mesh.Labels);
+        var text = new Size(80, 32);
+        var anchor = camera.Screen(node.Position);
+        var box = name.Background(anchor, text);
+        Assert.Equal(anchor.X, box.Center.X);
+        Assert.Equal(anchor.Y - Assert.Single(mesh.Lines).Width / 2 - 4, box.Bottom);
+
+        var road = new Label(new(Kind.Way, 1), camera.Center, "Main", 0);
+        Assert.Equal(anchor, road.Background(anchor, text).Center);
+        var neighbor = road with
+        {
+            Key = new(Kind.Way, 2),
+            Position = camera.World(box.Center),
+            Priority = 3,
+        };
+        var layout = new LabelLayout();
+        layout.Update(camera, 1, [mesh with { Labels = [road, name, neighbor] }], _ => text);
+        Assert.Equal(name, Assert.Single(layout.Accepted));
+    }
+
+    [Fact]
     public void PanningAndOverlappingDataDoNotMoveAnAcceptedLabel()
     {
         var camera = new Camera { Zoom = 19, Size = new(1024, 768) };
@@ -237,11 +278,11 @@ public class RenderingTests
         var duplicate = original with { Key = Key.N(1), Position = camera.Center + new Point(2, 0) };
         var mesh = new Mesh(camera.View, [], [], [], [original]);
         var layout = new LabelLayout();
-        layout.Update(camera, 1, [mesh], _ => 40);
+        layout.Update(camera, 1, [mesh], _ => new(40, 14));
         camera.Center += new Point(10, 0);
-        layout.Update(camera, 1, [mesh], _ => 40);
+        layout.Update(camera, 1, [mesh], _ => new(40, 14));
         Assert.Equal(1, layout.Updates);
-        layout.Update(camera, 2, [mesh with { Labels = [duplicate, original] }], _ => 40);
+        layout.Update(camera, 2, [mesh with { Labels = [duplicate, original] }], _ => new(40, 14));
         Assert.Equal(original, Assert.Single(layout.Accepted));
     }
 

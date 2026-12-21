@@ -63,15 +63,20 @@ internal sealed class Labels(Editor editor) : OverlayText
     {
         if (!Names || camera.Zoom < RenderMetrics.LabelZoom)
             return;
-        labels.Update(camera, map.Revision, map.Scene.Values, s => TextFor(s).Width);
+        Size Measure(string name)
+        {
+            var text = TextFor(name);
+            return new(text.Width, text.Height);
+        }
+        labels.Update(camera, map.Revision, map.Scene.Values, Measure);
         foreach (var l in labels.Accepted)
         {
-            var p = camera.Screen(l.Position);
+            var text = TextFor(l.Text);
+            var rect = l.Background(camera.Screen(l.Position), new(text.Width, text.Height));
+            var p = rect.Center;
             if (p.Y < 20 || p.Y > Bounds.Height - 20 || p.X < 0 || p.X > Bounds.Width)
                 continue;
-            var text = TextFor(l.Text);
             var start = p - new Point(text.Width / 2, text.Height / 2);
-            var rect = new Rect(start, new Size(text.Width, text.Height)).Inflate(new Thickness(5, 2));
             if (rect.Left < 5 || rect.Right > Bounds.Width - 5)
                 continue;
             if (rect.Top < 72 && rect.Right > Bounds.Width / 2 - 220 && rect.Left < Bounds.Width / 2 + 220)

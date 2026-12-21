@@ -702,7 +702,9 @@ See [FilesPlugin](src/Desktop/Plugins/Bundled/Files/FilesPlugin.cs) for file pic
 
 ## Build a mesh
 
-A mesh contains the geometry and labels for one square of the map, called a cell. If you just need to adjust labels or geometry, you can reuse the existing rendering passes. This example removes label candidates while keeping the default fills and strokes.
+A mesh contains the geometry and labels for one square of the map, called a cell. For custom node labels, keep `Label.Position` at the node and set `MarkerRadius` to half the marker diameter in logical pixels. `Mesh.Build` does this automatically. Pass the unpadded text size to `LabelLayout.Update` through its measurement callback. Use `label.Background(camera.Screen(label.Position), textSize)` to draw at the same location the layout checked.
+
+If you just need to adjust labels or geometry, you can reuse the existing rendering passes. This example removes label candidates while keeping the default fills and strokes.
 
 ```csharp
 plugin.On(EditorEvent.Starting, editor =>

@@ -13,6 +13,14 @@ Read [README.md](README.md) for app behavior, build instructions and diagnostics
 
 **Build features as plugins.** A plugin should own its controls, behavior, state, rendering and cleanup. For example, imagery controls belong in ImageryPlugin. Avoid adding feature-specific methods to Editor that a plugin merely calls. When an extension point is missing, expose a reusable primitive that an imported plugin could also use.
 
+## Shared OSM logic
+
+Put reusable OpenStreetMap logic in [src/Core/Osm](src/Core/Osm). This includes tag interpretation and validation, feature classification and naming, relation roles, and OSM data formats. **Check the [shared helpers](PLUGINS.md#shared-osm-helpers) first.** Plugins should reuse `Osm` and `TagText` whenever possible. If a rule is missing, add it there with unit tests so other plugins and headless commands can use it without an editor.
+
+- Use `Osm.IsArea`, `Osm.IsBuilding` and `Osm.Describe` for standard OSM conventions. Use `doc.IsArea`, `doc.Geometry` and `doc.Title` when the active document’s rules should apply.
+- Keep styling, interaction, editing workflows and network requests in their owning plugins. For example, `Osm.IsBuilding` recognizes buildings. VectorMap uses it to set their drawing and picking priority.
+- Register overrides with `GeometryRule`, `FeatureTitle` or `AreaPriority`. Return null to defer. Use the indexed `Shape.IsArea` and `Shape.AreaPriority` in mesh workers so rendering and picking agree.
+
 ## Plugin conventions
 
 AtlasForge is in early development and has no published plugins. Change APIs directly and update callers and documentation together. Skip compatibility shims, reserved IDs and tests that only assert removed features are absent.
