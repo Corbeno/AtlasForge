@@ -42,7 +42,7 @@ public class TagTextTests
     [Fact]
     public void TagLengthsAreChecked()
     {
-        string max = new('a', MapDefaults.MaxTagLength);
+        string max = new('a', Osm.MaxTagLength);
         Assert.Null(TagText.Parse(max + "=" + max, out _));
         Assert.NotNull(TagText.Parse(max + "x=value", out _));
         Assert.NotNull(TagText.Parse("key=" + max + "x", out _));

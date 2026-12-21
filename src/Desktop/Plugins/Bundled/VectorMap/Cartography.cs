@@ -7,13 +7,9 @@ public static class Cartography
     {
         if (Osm.IsBuilding(f))
             return MapColors.BuildingFill;
-        if (f.Get("natural") == "water" || f.Tags.ContainsKey("water") || f.Tags.ContainsKey("waterway"))
+        if (Osm.IsWater(f) || f.Tags.ContainsKey("waterway"))
             return MapColors.WaterFill;
-        if (
-            f.Get("natural") is "wood" or "grassland" or "scrub"
-            || f.Get("landuse") is "grass" or "forest" or "meadow" or "recreation_ground"
-            || f.Tags.ContainsKey("leisure")
-        )
+        if (Osm.IsVegetated(f) || f.Get("landuse") == "recreation_ground" || f.Tags.ContainsKey("leisure"))
             return MapColors.GreenFill;
         if (f.Get("amenity") == "parking")
             return MapColors.ParkingFill;
@@ -54,16 +50,13 @@ public static class Cartography
         {
             if (Osm.IsBuilding(f))
                 return StrokeStyles.Building;
-            if (f.Get("natural") == "water" || f.Tags.ContainsKey("water"))
+            if (Osm.IsWater(f))
                 return StrokeStyles.WaterArea;
             if (f.Tags.ContainsKey("leisure") || f.Tags.ContainsKey("landuse"))
                 return StrokeStyles.GreenArea;
             return StrokeStyles.OtherArea;
         }
-        var h = f.Get("highway");
-        bool link = h.EndsWith("_link", StringComparison.Ordinal);
-        if (link)
-            h = h[..^5];
+        var (h, link) = Osm.Highway(f);
         PenStyle Major(uint color) =>
             new(
                 color,
@@ -102,10 +95,7 @@ public static class Cartography
                     f.Get("footway") == "sidewalk" ? MapColors.Sidewalk : MapColors.Footway,
                     MapColors.Road
                 ),
-                "path"
-                or "cycleway"
-                    when f.Get("foot") == "designated"
-                        && (h == "cycleway" || f.Get("bicycle") == "designated") => StrokeStyles.Path(
+                "path" or "cycleway" when Osm.IsSharedPath(f) => StrokeStyles.Path(
                     MapColors.SharedPath,
                     MapColors.Road
                 ),

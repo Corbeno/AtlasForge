@@ -376,8 +376,8 @@ sealed class PresetPicker : Window
         var invalid = draft.Any(pair =>
             feature.Get(pair.Key) != pair.Value
             && (
-                pair.Key.Length > MapDefaults.MaxTagLength
-                || pair.Value.Length > MapDefaults.MaxTagLength
+                pair.Key.Length > Osm.MaxTagLength
+                || pair.Value.Length > Osm.MaxTagLength
                 || pair.Value == "*"
             )
         );

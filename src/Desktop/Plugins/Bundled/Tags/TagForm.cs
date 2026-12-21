@@ -226,8 +226,8 @@ sealed class TagForm : StackPanel
             syncing = true;
             Raw.Text = TagText.Format(Draft);
             syncing = false;
-            Error = Draft.Values.Any(v => v.Length > MapDefaults.MaxTagLength)
-                ? $"Tag values may contain at most {MapDefaults.MaxTagLength} characters."
+            Error = Draft.Values.Any(v => v.Length > Osm.MaxTagLength)
+                ? $"Tag values may contain at most {Osm.MaxTagLength} characters."
                 : null;
             warning.Text = Error;
             warning.IsVisible = Error != null;

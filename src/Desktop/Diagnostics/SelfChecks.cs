@@ -155,7 +155,7 @@ static partial class Checks
         using var input = new MemoryStream(
             """{"elements":[{"type":"node","id":9999999999,"lat":41,"lon":-87,"version":8,"tags":{"name":"Point"}},{"type":"way","id":1,"nodes":[9999999999,2]},{"type":"relation","id":2,"members":[{"type":"way","ref":1,"role":"outer"}]}]}"""u8.ToArray()
         );
-        var parsed = Downloader.Parse(input);
+        var parsed = Osm.ReadJson(input);
         Require(
             parsed.Count == 3
                 && parsed[0].Version == 8

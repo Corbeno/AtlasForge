@@ -12,9 +12,6 @@ public static class MapDefaults
     /// <summary>Upper zoom limit applied by Camera.Constrain.</summary>
     public const int MaxZoom = 23;
 
-    /// <summary>Maximum tag length used by the editor.</summary>
-    public const int MaxTagLength = 255;
-
     /// <summary>Width of one spatial index cell in world units.</summary>
     public const int SpatialCellSize = 128;
 

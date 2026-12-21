@@ -33,12 +33,12 @@ internal sealed class MapRequests(HttpClient client, TimeProvider clock)
             await Task.Delay(next - now, clock, ct);
         ct.ThrowIfCancellationRequested();
         next = clock.GetUtcNow().AddMilliseconds(500);
-        string url = "https://api.openstreetmap.org/api/0.6/map.json?bbox=" + Tile.Query(bounds);
+        string url = "https://api.openstreetmap.org/api/0.6/map.json?bbox=" + Osm.FormatBounds(bounds);
         using var response = await client.GetAsync(url, ct);
         if (response.IsSuccessStatusCode)
         {
             using var stream = await response.Content.ReadAsStreamAsync(ct);
-            return Downloader.Parse(stream);
+            return Osm.ReadJson(stream);
         }
 
         var status = response.StatusCode;

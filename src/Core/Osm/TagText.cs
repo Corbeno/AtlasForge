@@ -65,8 +65,8 @@ public static class TagText
             var value = Read(line, ref index, false);
             if (key.Length == 0 || string.IsNullOrWhiteSpace(value))
                 return $"Line {number} needs a key and value separated by =.";
-            if (key.Length > MapDefaults.MaxTagLength || value.Length > MapDefaults.MaxTagLength)
-                return $"Line {number} exceeds {MapDefaults.MaxTagLength} characters in a key or value.";
+            if (key.Length > Osm.MaxTagLength || value.Length > Osm.MaxTagLength)
+                return $"Line {number} exceeds {Osm.MaxTagLength} characters in a key or value.";
             if (!tags.TryAdd(key, value))
                 return $"Line {number} repeats the key “{key}”.";
         }

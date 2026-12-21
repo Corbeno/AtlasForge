@@ -263,12 +263,7 @@ public class Document
 
     /// <summary>Classify the feature as point, vertex, line, area or relation using its tags and loaded parents.</summary>
     public string Geometry(Feature f) =>
-        f.Key.Type switch
-        {
-            Kind.Node => Users(f.Key).Any(k => k.Type == Kind.Way) ? "vertex" : "point",
-            Kind.Way => IsArea(f) ? "area" : "line",
-            _ => "relation",
-        };
+        Osm.Geometry(f, f.Key.Type == Kind.Node && Users(f.Key).Any(k => k.Type == Kind.Way), IsArea(f));
 
     /// <summary>Look up a live feature. Returns null for deleted or unloaded objects.</summary>
     public Feature? Find(Key key) => items.GetValueOrDefault(key);

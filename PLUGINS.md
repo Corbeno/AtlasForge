@@ -398,6 +398,19 @@ Use `doc.Title(feature)`, `doc.IsArea(feature)` and `doc.Geometry(feature)` to i
 
 The integer returned by `AreaPriority` controls drawing and picking. Higher values draw later and win overlapping area hits. Unmatched areas use 0. VectorMap registers `vector.buildings` at order 0 and returns 100 for building footprints and parts. The example places parks above buildings. Use a few shared levels to keep draw calls low. Keep rules fast and free of side effects. The index captures `Shape.IsArea` and `Shape.AreaPriority` for both picking and mesh workers. For a standalone document, install callbacks with `doc.SetFeatureRules(area, title, areaPriority)`.
 
+### Shared OSM helpers
+
+These helpers ship in `AtlasForge.Core` and work in headless commands and worker code. They do not access the active editor or change the current document.
+
+| Task | API |
+| --- | --- |
+| Interpret tags | `Osm.Highway(feature)` returns the highway class and a link flag. `Osm.IsWater`, `Osm.IsVegetated` and `Osm.IsSharedPath` check common tag combinations. |
+| Classify geometry | `Osm.Geometry(feature, vertex, area)` accepts parent and area information. Use `doc.Geometry(feature)` when you have a document. |
+| Reverse direction | `Osm.Reversed(feature, preserveTravel: true)` returns a copy with reversed node order and directional tags. Use false to leave the explicit one-way tag unchanged. |
+| Work with tags | `Osm.MergeTags(features)` rejects conflicting values. `Osm.MaxTagLength` limits each key and value. `TagText.Parse` and `TagText.Format` handle escaped drafts. |
+| Assign relation roles | `Osm.MultipolygonRoles(rings)` returns inner and outer roles in input order for closed, non-touching rings. |
+| Read map data | `Osm.ReadJson(stream)` reads an OSM elements response. `Osm.Read(stream)` reads XML. `Osm.FormatBounds(rect)` converts a projected rectangle to an API bounding box. |
+
 ### Combine providers and layers
 
 Use `plugin.Layer("example.weather", "Weather", source, order: 20, attribution: "Weather team")` with an `IMapLayer`. Implement `ViewChanged` to request data, `Draw` to paint cached graphics, or both. Respect local mode, cancel old requests on `Reset` and release resources on `Closed`. Reset can run several times. Layers draw in ascending order above base tiles and below overlays. View lists each layer with visibility and opacity controls. From `Ready`, use `editor.Layers` to change those values. Hiding a layer resets it. `RemoveLayer(id)` suppresses an earlier registration.

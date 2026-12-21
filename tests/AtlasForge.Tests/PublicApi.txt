@@ -185,7 +185,6 @@ AtlasForge.Core AtlasForge.Core.MapDefaults Public, Static, Literal, HasDefault 
 AtlasForge.Core AtlasForge.Core.MapDefaults Public, Static, Literal, HasDefault Double MaxFitZoom=20
 AtlasForge.Core AtlasForge.Core.MapDefaults Public, Static, Literal, HasDefault Double WheelStep=0.45
 AtlasForge.Core AtlasForge.Core.MapDefaults Public, Static, Literal, HasDefault Int32 MaxPickCells=128
-AtlasForge.Core AtlasForge.Core.MapDefaults Public, Static, Literal, HasDefault Int32 MaxTagLength=255
 AtlasForge.Core AtlasForge.Core.MapDefaults Public, Static, Literal, HasDefault Int32 MaxZoom=23
 AtlasForge.Core AtlasForge.Core.MapDefaults Public, Static, Literal, HasDefault Int32 PickGridScale=8
 AtlasForge.Core AtlasForge.Core.MapDefaults Public, Static, Literal, HasDefault Int32 ReferenceZoom=16
@@ -220,10 +219,24 @@ AtlasForge.Core AtlasForge.Core.Mercator Public, Static, Literal, HasDefault Dou
 AtlasForge.Core AtlasForge.Core.Network : System.Object Public, Abstract, Sealed, BeforeFieldInit
 AtlasForge.Core AtlasForge.Core.Network Public, Static, HideBySig System.Net.Http.HttpClient Create(Int32) (maxConnectionsPerServer=2)
 AtlasForge.Core AtlasForge.Core.Osm : System.Object Public, Abstract, Sealed, BeforeFieldInit
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig AtlasForge.Core.Feature Reversed(AtlasForge.Core.Feature, Boolean) (f,preserveTravel)
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig Boolean IsArea(AtlasForge.Core.Feature) (feature)
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig Boolean IsBuilding(AtlasForge.Core.Feature) (feature)
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig Boolean IsSharedPath(AtlasForge.Core.Feature) (feature)
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig Boolean IsVegetated(AtlasForge.Core.Feature) (feature)
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig Boolean IsWater(AtlasForge.Core.Feature) (feature)
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.Collections.Generic.Dictionary`2[System.String,System.String] MergeTags(System.Collections.Generic.IEnumerable`1[AtlasForge.Core.Feature]) (features)
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.Collections.Generic.List`1[AtlasForge.Core.Feature] Open(System.String) (path)
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.Collections.Generic.List`1[AtlasForge.Core.Feature] Read(System.IO.Stream) (stream)
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.Collections.Generic.List`1[AtlasForge.Core.Feature] ReadJson(System.IO.Stream) (stream)
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.String Describe(AtlasForge.Core.Feature, System.Nullable`1[System.Boolean]) (feature,area=null)
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.String FormatBounds(Avalonia.Rect) (r)
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.String Geometry(AtlasForge.Core.Feature, Boolean, System.Nullable`1[System.Boolean]) (feature,vertex=False,area=null)
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.String[] MultipolygonRoles(System.Collections.Generic.IReadOnlyList`1[Avalonia.Point[]]) (rings)
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.ValueTuple`2[System.String,System.Boolean] Highway(AtlasForge.Core.Feature) (feature)
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig Void Save(System.String, AtlasForge.Core.Feature[], Boolean) (path,items,diff)
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig Void Write(System.IO.Stream, AtlasForge.Core.Feature[], Boolean) (stream,items,diff)
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, Literal, HasDefault Int32 MaxTagLength=255
 AtlasForge.Core AtlasForge.Core.PluginValue : System.Object Public, Sealed, BeforeFieldInit System.IEquatable`1[AtlasForge.Core.PluginValue]
 AtlasForge.Core AtlasForge.Core.PluginValue Public, Final, Virtual, HideBySig, VtableLayoutMask Boolean Equals(AtlasForge.Core.PluginValue) (other)
 AtlasForge.Core AtlasForge.Core.PluginValue Public, HideBySig AtlasForge.Core.PluginValue <Clone>$() ()

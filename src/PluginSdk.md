@@ -2,6 +2,8 @@
 
 To make an editor plugin, create a .NET 10 class library and reference `AtlasForge.PluginApi` from the SDK feed for your installed app. NuGet will also install `AtlasForge.Core` for map data and `AtlasForge.Rendering` for drawing. All three packages include XML help. Hover over a method in your C# editor to read it.
 
+Use `AtlasForge.Core.Osm` for shared OSM classification, naming, directional tags, relation roles, XML and JSON. Use `editor.Doc.IsArea(feature)` and `editor.Doc.Title(feature)` to include plugin overrides. Register overrides with `GeometryRule`, `FeatureTitle` and `AreaPriority`. Higher area priorities draw above and pick before lower ones.
+
 ## Show the selected object's name
 
 Replace the generated class with this file. Pick a unique plugin ID before sharing it.

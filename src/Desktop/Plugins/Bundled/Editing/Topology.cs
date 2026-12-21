@@ -95,19 +95,6 @@ internal sealed partial class FeatureEdit
         Focus = focus;
     }
 
-    static Dictionary<string, string> MergeTags(IEnumerable<Feature> features)
-    {
-        var tags = new Dictionary<string, string>();
-        foreach (var f in features)
-        foreach (var (key, value) in f.Tags)
-        {
-            if (tags.TryGetValue(key, out var old) && old != value)
-                throw new InvalidOperationException($"Resolve conflicting {key} values before combining.");
-            tags[key] = value;
-        }
-        return tags;
-    }
-
     public void Combine()
     {
         var features = Selected();
@@ -128,13 +115,13 @@ internal sealed partial class FeatureEdit
                         Nodes = [.. Valid(w, w.Nodes.Select(id => ids.Contains(id) ? keep.Key.Id : id))],
                     }
                 );
-            Put(keep with { Tags = MergeTags(nodes) });
+            Put(keep with { Tags = Osm.MergeTags(nodes) });
         }
         else if (nodes.Length > 0)
         {
             if (ways.Count != 1 || nodes.Any(n => doc.Users(n.Key).Any()))
                 throw new InvalidOperationException("Combine standalone points with a single way.");
-            Put(keep with { Tags = MergeTags(features) });
+            Put(keep with { Tags = Osm.MergeTags(features) });
         }
         else if (ways.All(w => doc.IsArea(w)))
         {
@@ -156,14 +143,14 @@ internal sealed partial class FeatureEdit
                 ways.Remove(next);
                 var append = next.Nodes[0] == joined[^1] || next.Nodes[^1] == joined[^1];
                 if (append ? next.Nodes[0] != joined[^1] : next.Nodes[^1] != joined[0])
-                    next = Reversed(next, true);
+                    next = Osm.Reversed(next, true);
                 if (append)
                     joined.AddRange(next.Nodes[1..]);
                 else
                     joined.InsertRange(0, next.Nodes[..^1]);
                 ordered.Add(next);
             }
-            Put(keep with { Nodes = [.. Valid(keep, joined)], Tags = MergeTags(ordered) });
+            Put(keep with { Nodes = [.. Valid(keep, joined)], Tags = Osm.MergeTags(ordered) });
         }
         foreach (var f in features.Where(f => f.Key != keep.Key))
             removed[f.Key] = f;
@@ -247,47 +234,12 @@ internal sealed partial class FeatureEdit
         Focus = focus;
     }
 
-    static Feature Reversed(Feature f, bool preserveTravel)
-    {
-        string Flip(string s) =>
-            s switch
-            {
-                "left" => "right",
-                "right" => "left",
-                "forward" => "backward",
-                "backward" => "forward",
-                "up" => "down",
-                "down" => "up",
-                _ => s,
-            };
-        var tags = new Dictionary<string, string>();
-        foreach (var (key, value) in f.Tags)
-        {
-            var name = string.Join(":", key.Split(':').Select(Flip));
-            tags[name] = key switch
-            {
-                "oneway" when preserveTravel => value switch
-                {
-                    "yes" or "1" or "true" => "-1",
-                    "-1" => "yes",
-                    _ => value,
-                },
-                "incline" when value.Length > 0 && (char.IsDigit(value[0]) || value[0] is '-' or '+') =>
-                    value.StartsWith('-') ? value[1..] : "-" + value.TrimStart('+'),
-                "direction" when int.TryParse(value, out var degrees) => ((degrees + 180) % 360).ToString(),
-                "incline" or "direction" or "sidewalk" or "shoulder" or "conveying" => Flip(value),
-                _ => value,
-            };
-        }
-        return f with { Nodes = [.. f.Nodes.Reverse()], Tags = tags };
-    }
-
     public void Reverse()
     {
         foreach (var f in Selected())
         {
             Independent(f);
-            var reversed = Reversed(f, false);
+            var reversed = Osm.Reversed(f, false);
             if (f.Key.Type == Kind.Node && reversed.Tags.SequenceEqual(f.Tags))
                 throw new InvalidOperationException("Select a line or a directional point.");
             Put(reversed);

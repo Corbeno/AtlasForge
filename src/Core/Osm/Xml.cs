@@ -6,7 +6,7 @@ using Avalonia;
 
 namespace AtlasForge.Core;
 
-/// <summary>Default OpenStreetMap conventions and XML support. Run large file operations away from the UI thread.</summary>
+/// <summary>Shared OpenStreetMap conventions and data formats. Run large file operations away from the UI thread.</summary>
 public static partial class Osm
 {
     /// <summary>Read uncompressed OSM XML into features. Merge the result into a document.</summary>
@@ -32,21 +32,8 @@ public static partial class Osm
         {
             if (r.NodeType != XmlNodeType.Element || r.Depth != 1)
                 continue;
-            Kind kind;
-            switch (r.Name)
-            {
-                case "node":
-                    kind = Kind.Node;
-                    break;
-                case "way":
-                    kind = Kind.Way;
-                    break;
-                case "relation":
-                    kind = Kind.Relation;
-                    break;
-                default:
-                    continue;
-            }
+            if (ElementKind(r.Name) is not { } kind)
+                continue;
             var k = new Key(kind, Id("id"));
             int version = int.Parse(r.GetAttribute("version") ?? "0");
             string? action = r.GetAttribute("action");
@@ -57,9 +44,7 @@ public static partial class Osm
             {
                 double lat = XmlConvert.ToDouble(Req("lat"));
                 double lon = XmlConvert.ToDouble(Req("lon"));
-                if (!(Math.Abs(lat) <= 90 && Math.Abs(lon) <= 180))
-                    throw new InvalidDataException("Invalid node coordinates");
-                p = Mercator.Project(lat, lon);
+                p = NodePosition(lat, lon);
             }
             refs.Clear();
             List<Member>? members = null;
@@ -80,7 +65,7 @@ public static partial class Osm
                         case "member":
                             (members ??= new()).Add(
                                 new(
-                                    new(Enum.Parse<Kind>(Req("type"), true), Id("ref")),
+                                    new(ParseKind(Req("type").ToLowerInvariant()), Id("ref")),
                                     r.GetAttribute("role") ?? ""
                                 )
                             );

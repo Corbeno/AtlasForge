@@ -245,7 +245,8 @@ See [Draw on the GPU](PLUGINS.md#draw-on-the-gpu) for a working plugin, pass ord
 | Road, fill and point colors | [MapColors.cs](src/Desktop/Plugins/Bundled/VectorMap/MapColors.cs) |
 | Line widths, outlines and dash patterns | [StrokeStyles.cs](src/Desktop/Plugins/Bundled/VectorMap/StrokeStyles.cs) |
 | Zoom visibility, label spacing and rendering budgets | [RenderMetrics.cs](src/Rendering/Styles/RenderMetrics.cs) |
-| Camera, spatial grid, OSM tag limits | [MapDefaults.cs](src/Core/Map/MapDefaults.cs) |
+| Camera and spatial grid | [MapDefaults.cs](src/Core/Map/MapDefaults.cs) |
+| OSM classification, names, tag limits, relation roles and formats | [Core OSM helpers](src/Core/Osm) |
 | Request concurrency, limits and timing | [DownloadLimits.cs](src/Core/IO/DownloadLimits.cs) |
 
 Use one 24 × 24 SVG per icon. Give the file a unique lowercase name and place its outline in a single path element. Multiple subpaths are fine. The app reads the path's `d` attribute and applies its own stroke and theme color. Flatten transforms before saving. Call `Icon("globe")` for `globe.svg`. The build embeds all icon files so the executable needs no separate assets folder.
