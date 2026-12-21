@@ -2,6 +2,27 @@ namespace AtlasForge.Tests;
 
 public class RenderingTests
 {
+    [Theory]
+    [InlineData(15.5, 24)]
+    [InlineData(19, 24)]
+    [InlineData(20.5, 39)]
+    [InlineData(23, 64)]
+    public void AreaBandMatchesPickingAcrossZoomLevels(double zoom, double width)
+    {
+        var camera = new Camera { Zoom = zoom };
+        var doc = new Document();
+        var a = doc.Node(new(0, 0));
+        var b = doc.Node(new(200, 0));
+        var c = doc.Node(new(0, 200));
+        var ring = doc.Way([a.Key.Id, b.Key.Id, c.Key.Id, a.Key.Id], true);
+        doc.Commit([a, b, c, ring]);
+        var inset = RenderMetrics.AreaInset(zoom) / camera.Scale;
+        Shape? Pick(double pixels) =>
+            doc.Index.Pick(new(50, pixels / camera.Scale), 8 / camera.Scale, areaInset: inset);
+        Assert.Equal(ring.Key, Pick(width - 1)?.Data.Key);
+        Assert.Null(Pick(width + 1));
+    }
+
     [Fact]
     public void MeshKeepsStandalonePointsAndJunctionsAcrossEdits()
     {
@@ -65,7 +86,41 @@ public class RenderingTests
     }
 
     [Fact]
-    public void AreaClosureIsOneCornerAndOnlyHoverPicksTheInterior()
+    public void BuildingBandWinsOverSmallerLandUseAndItsEdge()
+    {
+        var doc = new Document();
+        var registry = new PluginRegistry();
+        registry.Start(BundledPlugins.Create().Where(p => p.Id == "vector-map").ToList(), Path.GetTempPath());
+        registry.BindRules(doc);
+        Feature Square(int start, int end, string tag, string value)
+        {
+            var nodes = new[] { new Point(start, start), new(end, start), new(end, end), new(start, end) }
+                .Select(p => doc.Node(p))
+                .ToArray();
+            var way = doc.Way([.. nodes.Select(n => n.Key.Id), nodes[0].Key.Id], true) with
+            {
+                Tags = new Dictionary<string, string> { [tag] = value },
+            };
+            doc.Commit([.. nodes, way]);
+            return way;
+        }
+        var grass = Square(15, 80, "landuse", "grass");
+        var building = Square(0, 100, "building", "warehouse");
+        var mesh = Mesh.Build(default, [doc.Index.Shapes[building.Key], doc.Index.Shapes[grass.Key]], s =>
+            Cartography.Default(s, default)
+        );
+        Assert.Equal([grass.Key, building.Key], mesh.FillRings.Select(r => r.Area.Data.Key));
+        Assert.Equal(8, mesh.AreaOutlines.Length);
+        Assert.Equal([0, 100], mesh.AreaLayers.Select(layer => layer.Priority));
+        Key? Pick(double x) => doc.Index.Pick(new(x, 50), 2, areaInset: 24)?.Data.Key;
+        Assert.Equal(building.Key, Pick(15));
+        Assert.Equal(building.Key, Pick(21));
+        Assert.Equal(grass.Key, Pick(30));
+        Assert.Equal(grass.Key, doc.Index.Pick(new(15, 50), 2)?.Data.Key);
+    }
+
+    [Fact]
+    public void AreaPickingIsLimitedToTheInnerBandAndPrefersNodes()
     {
         var doc = new Document();
         var a = doc.Node(new(10, 10));
@@ -75,9 +130,12 @@ public class RenderingTests
         doc.Commit([a, b, c, ring]);
         Assert.Equal(1, doc.Index.Shapes[a.Key].WayUses);
         Assert.Null(doc.Index.Pick(new(20, 20), 1));
-        Assert.Equal(ring.Key, doc.Index.Pick(new(20, 20), 1, includeAreas: true)?.Data.Key);
-        Assert.Null(doc.Index.Pick(new(45, 45), 1, includeAreas: true));
-        Assert.Equal(a.Key, doc.Index.Pick(a.Position, 1, includeAreas: true)?.Data.Key);
+        Assert.Null(doc.Index.Pick(new(20, 20), 1, areaInset: 9));
+        Assert.Null(doc.Index.Pick(new(20, 5), 1, areaInset: 10));
+        Assert.Equal(ring.Key, doc.Index.Pick(new(22, 22), 1, areaInset: 24)?.Data.Key);
+        Assert.Equal(ring.Key, doc.Index.Pick(new(20, 20), 1, areaInset: 10)?.Data.Key);
+        Assert.Null(doc.Index.Pick(new(45, 45), 1, areaInset: 10));
+        Assert.Equal(a.Key, doc.Index.Pick(a.Position, 1, areaInset: 10)?.Data.Key);
     }
 
     [Theory]

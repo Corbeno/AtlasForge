@@ -6,6 +6,7 @@ public sealed class VectorMapPlugin : IAtlasPlugin
     /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
+        p.AreaPriority("vector.buildings", 0, f => Osm.IsBuilding(f) ? 100 : null);
         p.MapStyle("vector.default", 0, Cartography.Default);
         Func<Shape, FeatureStyle> style = null!;
         MeshLayer[] extra = [];
@@ -41,7 +42,7 @@ public sealed class VectorMapPlugin : IAtlasPlugin
         });
         p.EmbeddedShader(GetType().Assembly, "fill");
         p.EmbeddedShader(GetType().Assembly, "line");
-        p.RenderPass("fill", 200, () => new FillPass(() => layers.Any(l => l.Active)), "fill");
+        p.RenderPass("fill", 200, () => new FillPass(() => layers.Any(l => l.Active)), "fill", "line");
         p.RenderPass("line", 300, () => new StrokePass(() => vertices?.Nodes == true, () => extra), "line");
     }
 }

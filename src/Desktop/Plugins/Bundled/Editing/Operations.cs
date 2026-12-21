@@ -227,9 +227,7 @@ public sealed partial class EditingPlugin
                 if (editor.ActiveTool != Drawing.Select)
                     Place(KeyModifiers.None, 1);
                 else
-                    editor.Select(
-                        editor.Doc.Index.Pick(World, UiMetrics.PickRadius / editor.Camera.Scale)?.Data.Key
-                    );
+                    editor.Select(PickAt(editor.Mouse, KeyModifiers.None)?.Data.Key);
                 return;
             }
             if (action == bindings.Follow)

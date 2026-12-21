@@ -252,7 +252,7 @@ Status indicators use `UiSlot.Status`. Replace or remove them by ID. The default
 
 ### Feature menu
 
-The Editing plugin selects the clicked node or way before calling `editor.OpenFeatureMenu()`. Right-clicking a member of a group preserves the group. Menu entries use the current command and its active map shortcuts, including any alternates. Missing commands are skipped. Entries with the same command ID replace earlier ones. Lower orders appear first, with 100 as the default. Supply a shared group name for a submenu.
+The Editing plugin calls `editor.OpenFeatureMenu(key)` without opening the inspector. Availability callbacks and map overlays see the targeted feature in `Selection` and `Selected`. The temporary selection lasts while the menu is open and does not fire `SelectionChanged`. Choosing a command selects that feature before the command runs. Dismissing the menu leaves the original selection intact. Right-clicking a member of a group or calling `editor.OpenFeatureMenu()` targets the current selection. Menu entries use the current command and its active map shortcuts, including any alternates. Missing commands are skipped. Entries with the same command ID replace earlier ones. Lower orders appear first, with 100 as the default. Supply a shared group name for a submenu.
 
 For example, add this to `Configure` to offer an action only for a single node.
 
@@ -388,9 +388,15 @@ plugin.FeatureTitle("example.ref", 100, f =>
     f.Get("ref") is { Length: > 0 } code ? code : null);
 plugin.GeometryRule("example.track", 100, f =>
     f.Get("sport") == "running" ? false : null);
+plugin.AreaPriority("example.parks", 50, f =>
+    f.Get("leisure") == "park" ? 200 : null);
 ```
 
-Higher orders run first. Return null to defer to another rule or the standard OSM rules. Only closed ways can become areas. Use `doc.Title(feature)`, `doc.IsArea(feature)` and `doc.Geometry(feature)` for the current document. The original `Feature.Title` and `Feature.Area` give defaults. Keep rules fast and free of side effects. Worker code reads the captured `Shape.IsArea`.
+The [shared OSM helpers](src/Core/Osm) work without an editor or plugins. Call `Osm.IsArea(feature)` for the default classification, `Osm.IsBuilding(feature)` to recognize buildings and building parts, and `Osm.Describe(feature)` for the default display name.
+
+Use `doc.Title(feature)`, `doc.IsArea(feature)` and `doc.Geometry(feature)` to include plugin overrides. Higher rule orders run first. Return null to try the next rule. If every rule defers, the document uses the shared OSM defaults. Only closed ways can become areas. The title fallback respects the document’s area classification.
+
+The integer returned by `AreaPriority` controls drawing and picking. Higher values draw later and win overlapping area hits. Unmatched areas use 0. VectorMap registers `vector.buildings` at order 0 and returns 100 for building footprints and parts. The example places parks above buildings. Use a few shared levels to keep draw calls low. Keep rules fast and free of side effects. The index captures `Shape.IsArea` and `Shape.AreaPriority` for both picking and mesh workers. For a standalone document, install callbacks with `doc.SetFeatureRules(area, title, areaPriority)`.
 
 ### Combine providers and layers
 
@@ -493,7 +499,7 @@ Before editing, check `editor.IsBusy` and call `editor.ApplyPendingEdits()`. Sto
 | Undo or redo | In the editor, use `editor.Run("Undo")` or `editor.Run("Redo")` when registered. For a standalone document use `doc.History(false)` to undo or `doc.History(true)` to redo. |
 | Restore saved objects | `doc.Revert(keys, plugin.Id)` records a new undo step. It can also restore missing members. Refresh the editor afterward. |
 
-For hover previews, use `editor.Doc.Index.Pick(world, radius, includeAreas: true)` to fall back to the enclosing area with the smallest bounding box. Nodes and edges take priority. Use `Shape.Inside(point, ring)` to test a closed ring directly.
+To match area hover and selection, use `editor.Doc.Index.Pick(world, radius, areaInset: RenderMetrics.AreaInset(editor.Camera.Zoom) / editor.Camera.Scale)`. This includes points inside an area within the given world distance of its boundary. Pass `double.PositiveInfinity` for the whole interior. With area picking enabled, nodes and line features take priority. The highest matching area priority wins, including over lower-priority edges. Within each priority the nearest edge wins, followed by the band with the smallest bounding box. Use `Shape.Inside(point, ring)` to test a closed ring directly.
 
 For nodes, the fourth `Shape` constructor argument is `WayUses`. It counts visits by loaded ways, ignoring the final duplicate that closes a ring. Zero means a standalone point. One means a vertex shown on hover. Higher counts set `Shape.Shared`. Use `Shape.HoverOnly` to identify ordinary vertices and nodes shared only by distinct area boundaries. A line joining an area or a way revisiting a node keeps the junction visible. The default vertex layer uses `Camera.EditingZoom` and the Nodes setting.
 
@@ -699,7 +705,7 @@ plugin.On(EditorEvent.Starting, editor =>
 
 Capture the previous function before assigning your own. Calling `editor.Map.BuildMesh` inside its replacement would call the replacement again. The editor builds many cells at once on worker threads. Only use the supplied data and thread-safe state. For style changes after startup, call `editor.Doc.Index.InvalidateAll()` and then `editor.Map.Rebuild(editor.Doc.Index)` on the UI thread.
 
-For a custom [Mesh](src/Rendering/Geometry/Mesh.cs), keep bounds and label positions in world coordinates. Subtract `cell.Origin` from fill vertices and stroke endpoints before converting to floats. Use `Mesh.Rgb(0xFF8800)` to pack a color. Group strokes by `StrokeLayer`. `Starts` holds the first offset for each layer, plus a final offset equal to `Lines.Length`.
+For a custom [Mesh](src/Rendering/Geometry/Mesh.cs), keep bounds and label positions in world coordinates. Subtract `cell.Origin` from fill vertices and stroke endpoints before converting to floats. Use `Mesh.Rgb(0xFF8800)` to pack a color. For the default inner band, populate `FillRings` with each source shape and its exclusive end index in `Fills`, in triangle order. Group rings and `AreaOutlines` by ascending `Shape.AreaPriority`. Each `AreaLayers` entry records the priority and exclusive end offsets in `Fills` and `AreaOutlines`. Omit it for a single priority of zero. Leave `FillRings` empty for solid fills. Group strokes by `StrokeLayer`. `Starts` holds the first offset for each layer, plus a final offset equal to `Lines.Length`.
 
 ## Draw on the GPU
 
@@ -784,7 +790,7 @@ See [the source interfaces](src/Desktop/Plugins/MapSources.cs) and [Live](src/De
 | Pass and shader ID | Order | What it draws |
 | --- | ---: | --- |
 | [imagery](src/Desktop/Plugins/Bundled/Imagery/ImageryPass.cs) | 100 | Satellite tiles |
-| [fill](src/Desktop/Plugins/Bundled/VectorMap/FillPass.cs) | 200 | Polygon interiors |
+| [fill](src/Desktop/Plugins/Bundled/VectorMap/FillPass.cs) | 200 | Area fills and boundaries by priority, using the fill and line shaders |
 | [line](src/Desktop/Plugins/Bundled/VectorMap/StrokePass.cs) | 300 | Roads, outlines and nodes |
 
 - **Change colors or vertex positions** with `p.Shader(id, vertex, fragment)`. Use an existing shader ID and preserve the attributes and uniforms its pass supplies. See the [vector](src/Desktop/Plugins/Bundled/VectorMap/Shaders) and [imagery](src/Desktop/Plugins/Bundled/Imagery/Shaders) stages. Omit `#version`. AtlasForge supplies GLSL 330 core or ES 300.
@@ -912,7 +918,7 @@ The editor supplies the window, map surface, document, selection, settings shell
 | [Editing](src/Desktop/Plugins/Bundled/Editing/EditingPlugin.cs) | Drawing, snapping, dragging, deletion, undo and redo |
 | [Tags](src/Desktop/Plugins/Bundled/Tags/TagsPlugin.cs) | Tag form, validation, connected ways and pending edits |
 | [Presets](src/Desktop/Plugins/Bundled/Presets/PresetsPlugin.cs) | Catalog, preset picker, updates and notifications to the tag form |
-| [Vector map](src/Desktop/Plugins/Bundled/VectorMap/VectorMapPlugin.cs) | Polygon and stroke shaders, visible chunks, vertex buffers and draw calls |
+| [Vector map](src/Desktop/Plugins/Bundled/VectorMap/VectorMapPlugin.cs) | Building priority, polygon and stroke shaders, visible chunks, vertex buffers and draw calls |
 | [Display](src/Desktop/Plugins/Bundled/Display/DisplayPlugin.cs) | Label and node visibility |
 | [Imagery](src/Desktop/Plugins/Bundled/Imagery/ImageryPlugin.cs) | Satellite textures, shaders, alignment, controls, credits and cleanup |
 | [Shortcuts](src/Desktop/Plugins/Bundled/Shortcuts/ShortcutsPlugin.cs) | Shortcut preferences, key editor and gesture list |

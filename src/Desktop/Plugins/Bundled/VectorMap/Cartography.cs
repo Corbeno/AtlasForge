@@ -5,7 +5,7 @@ public static class Cartography
 {
     static uint Land(Feature f)
     {
-        if (f.Get("building") is not ("" or "no") || f.Tags.ContainsKey("building:part"))
+        if (Osm.IsBuilding(f))
             return MapColors.BuildingFill;
         if (f.Get("natural") == "water" || f.Tags.ContainsKey("water") || f.Tags.ContainsKey("waterway"))
             return MapColors.WaterFill;
@@ -50,9 +50,9 @@ public static class Cartography
     /// <summary>Choose a line style from the feature's tags and area status.</summary>
     public static PenStyle For(Feature f, bool? area = null)
     {
-        if (area ?? f.Area)
+        if (area ?? Osm.IsArea(f))
         {
-            if (f.Tags.ContainsKey("building") || f.Tags.ContainsKey("building:part"))
+            if (Osm.IsBuilding(f))
                 return StrokeStyles.Building;
             if (f.Get("natural") == "water" || f.Tags.ContainsKey("water"))
                 return StrokeStyles.WaterArea;

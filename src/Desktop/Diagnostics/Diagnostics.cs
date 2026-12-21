@@ -1278,7 +1278,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         Click(new(400, 400));
         Click(new(300, 500));
         Run("Finish");
-        Test(Doc.Items.Values.Any(f => f.Area), "Draw polygon");
+        Test(Doc.Items.Values.Any(Doc.IsArea), "Draw polygon");
         Test(sidebar.IsVisible, "Inspect newly drawn area");
         Required<TagsPlugin>().tagForm!.Raw.Text =
             "building=apartments\naddr:housenumber=2333\naddr:street=Southwest Plaza Parkway\naddr:city=Ankeny\naddr:state=IA\naddr:postcode=50023\nbuilding:levels=2\nroof:levels=1";
@@ -1299,6 +1299,43 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         UpdateLayout();
         Test(Map.Bounds == canvas && Surface.Bounds == canvas, "Stable map on deselection");
         Test(Selected == null && !sidebar.IsVisible && !splitter.IsVisible, "Deselect inside area");
+        void HoverAt(Point p) =>
+            Move(
+                Surface,
+                new PointerEventArgs(
+                    PointerMovedEvent,
+                    Surface,
+                    pointer,
+                    this,
+                    Root(p),
+                    4,
+                    new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other),
+                    KeyModifiers.None
+                )
+            );
+        HoverAt(new(300, 440));
+        Test(Hover == null, "Clear area center ignores hover");
+        HoverAt(new(300, 418));
+        Test(Hover?.IsArea == true, "Hover inside area band");
+        void CheckMenuOnly(Point position, bool area)
+        {
+            Click(position, right: true);
+            UpdateLayout();
+            Test(
+                featureMenu?.IsOpen == true
+                    && Selected is { Type: Kind.Way } hit
+                    && Doc.Index.Shapes[hit].IsArea == area
+                    && !sidebar.IsVisible
+                    && !splitter.IsVisible,
+                "Right-click highlights the menu target without opening the inspector"
+            );
+            featureMenu!.Close();
+            Test(Selected == null && !sidebar.IsVisible, "Closing the menu leaves the inspector closed");
+        }
+        CheckMenuOnly(new(300, 418), true);
+        Click(new(300, 418));
+        Test(Selected == Hover?.Data.Key && sidebar.IsVisible, "Select inside area band");
+        Click(new(300, 440));
         Click(new(300, 400));
         Test(Selected?.Type == Kind.Way && sidebar.IsVisible, "Inspect area edge");
         PressMapKey(Avalonia.Input.Key.D2);
@@ -1312,8 +1349,13 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         Run("Redo");
         Test(Doc.Items.Values.Any(f => f.Nodes.Length == 3), "Redo insertion");
         CheckDiffHandles();
+        Select(null);
+        CheckMenuOnly(new(250, 350), false);
         Click(new(300, 350), right: true);
-        Test(featureMenu?.IsOpen == true, "Right-click opens vertex menu");
+        Test(
+            featureMenu?.IsOpen == true && Selected?.Type == Kind.Node && !sidebar.IsVisible,
+            "Right-click highlights the vertex"
+        );
         var splitItem = featureMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "Split"));
         Test(
             ((Grid)splitItem.Header!).Children.OfType<TextBlock>().Last().Text == "X",
@@ -1323,8 +1365,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             !featureMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Tag, "Combine")),
             "Hide invalid combine"
         );
-        featureMenu.Close();
-        PressMapKey(Avalonia.Input.Key.X);
+        splitItem.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         Test(Selection.Count == 2, "Split at selected vertex");
         Click(new(250, 350));
         Click(new(350, 350), mods: KeyModifiers.Shift);

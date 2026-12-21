@@ -229,6 +229,14 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         RefreshHint();
     }
 
+    Shape? PickAt(Point position, KeyModifiers modifiers) =>
+        editor.Doc.Index.Pick(
+            editor.Camera.World(position),
+            UiMetrics.PickRadius / editor.Camera.Scale,
+            waysOnly: modifiers.HasFlag(PickWay),
+            areaInset: RenderMetrics.AreaInset(editor.Camera.Zoom) / editor.Camera.Scale
+        );
+
     /// <summary>Routes a map gesture to selection, node dragging or drawing in editing mode.</summary>
     void EditPointer(RoutedEventArgs args)
     {
@@ -245,18 +253,9 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
                     && editor.ApplyPendingEdits()
                 )
                 {
-                    var target = editor.Doc.Index.Pick(
-                        editor.Camera.World(editor.PressPosition),
-                        UiMetrics.PickRadius / editor.Camera.Scale,
-                        waysOnly: release.KeyModifiers.HasFlag(PickWay)
-                    );
+                    var target = PickAt(editor.PressPosition, release.KeyModifiers);
                     if (target != null)
-                    {
-                        var key = target.Data.Key;
-                        if (!editor.Selection.Contains(key))
-                            editor.Select(key);
-                        editor.OpenFeatureMenu();
-                    }
+                        editor.OpenFeatureMenu(target.Data.Key);
                 }
                 return;
             }
@@ -304,11 +303,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
             AcceptTransform();
             return;
         }
-        var shape = editor.Doc.Index.Pick(
-            editor.Camera.World(editor.Mouse),
-            UiMetrics.PickRadius / editor.Camera.Scale,
-            waysOnly: e.KeyModifiers.HasFlag(PickWay)
-        );
+        var shape = PickAt(editor.Mouse, e.KeyModifiers);
         extendSelection = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         if (!extendSelection && shape?.Data.Key.Type == Kind.Node)
         {
@@ -382,13 +377,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         }
         var previous = editor.Hover;
         editor.Hover =
-            editor.ActiveTool == Drawing.Select
-                ? editor.Doc.Index.Pick(
-                    editor.Camera.World(editor.Mouse),
-                    UiMetrics.PickRadius / editor.Camera.Scale,
-                    waysOnly: e.KeyModifiers.HasFlag(PickWay),
-                    includeAreas: true
-                )
+            editor.ActiveTool == Drawing.Select ? PickAt(editor.Mouse, e.KeyModifiers)
             : editor.ActiveTool == Drawing.Point ? null
             : SnapAt(editor.Mouse, e.KeyModifiers);
         if (editor.Hover != previous || Draft.Count > 0)
@@ -416,13 +405,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
                 SelectGroup();
             else
             {
-                var hit = editor
-                    .Doc.Index.Pick(
-                        editor.Camera.World(editor.PressPosition),
-                        UiMetrics.PickRadius / editor.Camera.Scale,
-                        waysOnly: e.KeyModifiers.HasFlag(PickWay)
-                    )
-                    ?.Data.Key;
+                var hit = PickAt(editor.PressPosition, e.KeyModifiers)?.Data.Key;
                 if (!extendSelection)
                     editor.Select(hit);
                 else if (hit is { } key)

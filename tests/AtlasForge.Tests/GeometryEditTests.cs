@@ -183,7 +183,7 @@ public class GeometryEditTests
             Assert.Equal(3, doc.Items[m.Ref].Nodes.Length);
         });
         doc.History(false);
-        Assert.True(doc.Items[Line].Area);
+        Assert.True(doc.IsArea(doc.Items[Line]));
         Assert.Empty(doc.Users(Line));
     }
 

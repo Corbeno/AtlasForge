@@ -1,6 +1,5 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
-using System.Globalization;
 using Avalonia;
 
 namespace AtlasForge.Core;
@@ -96,43 +95,6 @@ public sealed record Feature
     /// <summary>True for a way with at least four node references that starts and ends on the same node.</summary>
     public bool Closed => Nodes.Length >= 4 && Nodes[0] == Nodes[^1];
 
-    /// <summary>Default area classification. Use Document.IsArea for plugin rules.</summary>
-    public bool Area =>
-        Closed
-        && Get("area") != "no"
-        && (
-            Get("area") == "yes"
-            || !Tags.Keys.Any(k =>
-                k is "highway" or "barrier" or "railway" or "waterway" or "route" or "power" or "boundary"
-            )
-                && Get("natural") != "coastline"
-        );
-
     /// <summary>Read a tag, returning an empty string if it is missing. Use Tags.ContainsKey to distinguish missing from empty.</summary>
     public string Get(string key) => Tags.GetValueOrDefault(key, "");
-
-    /// <summary>Default display name. Use Document.Title for plugin rules.</summary>
-    public string Title => Describe(Area);
-
-    internal string Describe(bool area) =>
-        Get("name") is { Length: > 0 } name ? name
-        : new[]
-        {
-            "amenity",
-            "shop",
-            "building",
-            "highway",
-            "leisure",
-            "landuse",
-            "natural",
-            "railway",
-            "tourism",
-            "barrier",
-        }.FirstOrDefault(Tags.ContainsKey)
-            is string k
-            ? CultureInfo.InvariantCulture.TextInfo.ToTitleCase(
-                (Get(k) == "yes" ? k : Get(k)).Replace('_', ' ')
-            )
-        : area ? "Area"
-        : Key.Type.ToString();
 }

@@ -2,22 +2,18 @@ using Silk.NET.OpenGLES;
 
 namespace AtlasForge;
 
-internal sealed class StrokePass(Func<bool> nodes, Func<MeshLayer[]> extra) : VectorPass<Stroke>("line")
+internal sealed class StrokePass(Func<bool> nodes, Func<MeshLayer[]> extra) : VectorPass
 {
     MeshLayer[]? previous;
     int[] order = [];
 
-    protected override Stroke[] Vertices(Mesh mesh) => mesh.Lines;
+    protected override GpuChunk CreateChunk(Cell cell, Mesh mesh) => new(mesh, Upload(mesh.Lines));
 
-    protected override unsafe void DrawVisible(MapRenderer map, uint lineProgram)
+    protected override void DrawVisible(RenderFrame frame)
     {
-        int loc = Begin(lineProgram);
-        for (uint i = 0; i < 4; i++)
-        {
-            gl.EnableVertexAttribArray(i);
-            gl.VertexAttribDivisor(i, 1);
-        }
-        float weight = (float)Math.Clamp(Math.Pow(Camera.Scale / 4, 0.4), 0.28, 1.1);
+        var map = frame.Map;
+        int loc = BeginStrokes(frame.Programs["line"]);
+        float weight = StrokeWeight;
         var custom = extra();
         if (previous != custom)
         {
@@ -45,42 +41,7 @@ internal sealed class StrokePass(Func<bool> nodes, Func<MeshLayer[]> extra) : Ve
                 if (count == 0)
                     continue;
                 Transform(loc, c, weight);
-                gl.BindBuffer(BufferTargetARB.ArrayBuffer, g.Buffer);
-                int stride = sizeof(Stroke);
-                int offset = starts[layer] * stride;
-                gl.VertexAttribPointer(
-                    0,
-                    4,
-                    VertexAttribPointerType.Float,
-                    false,
-                    (uint)stride,
-                    (void*)offset
-                );
-                gl.VertexAttribPointer(
-                    1,
-                    1,
-                    VertexAttribPointerType.Float,
-                    false,
-                    (uint)stride,
-                    (void*)(offset + 16)
-                );
-                gl.VertexAttribPointer(
-                    2,
-                    4,
-                    VertexAttribPointerType.UnsignedByte,
-                    true,
-                    (uint)stride,
-                    (void*)(offset + 20)
-                );
-                gl.VertexAttribPointer(
-                    3,
-                    2,
-                    VertexAttribPointerType.Float,
-                    false,
-                    (uint)stride,
-                    (void*)(offset + 24)
-                );
-                gl.DrawArraysInstanced(PrimitiveType.TriangleStrip, 0, 4, (uint)count);
+                DrawStrokes(g.Buffer, starts[layer], count);
                 map.Draws++;
             }
         }

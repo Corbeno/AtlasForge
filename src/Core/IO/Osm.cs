@@ -6,8 +6,8 @@ using Avalonia;
 
 namespace AtlasForge.Core;
 
-/// <summary>Read and write OpenStreetMap XML. Run large file operations away from the UI thread.</summary>
-public static class Osm
+/// <summary>Default OpenStreetMap conventions and XML support. Run large file operations away from the UI thread.</summary>
+public static partial class Osm
 {
     /// <summary>Read uncompressed OSM XML into features. Merge the result into a document.</summary>
     public static List<Feature> Read(Stream stream)

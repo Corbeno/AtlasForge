@@ -4,6 +4,15 @@ public sealed partial class PluginBuilder
 {
     internal readonly Dictionary<string, (int Order, Func<Feature, string?> Run)?> Titles = new();
     internal readonly Dictionary<string, (int Order, Func<Feature, bool?> Run)?> Areas = new();
+    internal readonly Dictionary<string, (int Order, Func<Feature, int?> Run)?> AreaPriorities = new();
+
+    /// <summary>Set drawing and picking priority for areas. Higher rule orders run first. Return null to defer.</summary>
+    /// <param name="id">Unique rule ID. Reuse an ID to replace a rule.</param>
+    /// <param name="order">Evaluation order, independent of the priority returned.</param>
+    /// <param name="rule">Higher values draw above and pick before lower values. Unmatched areas use zero.</param>
+    public void AreaPriority(string id, int order, Func<Feature, int?> rule) =>
+        AreaPriorities[id] = (order, rule);
+
     internal readonly Dictionary<string, MeshLayer?> MeshLayers = new();
 
     /// <summary>Supply a display title. Higher orders run first. Return null to try the next rule.</summary>
@@ -19,43 +28,44 @@ public sealed partial class PluginBuilder
     public void RemoveMeshLayer(string id) => MeshLayers[id] = null;
 }
 
-partial class Editor
+internal sealed partial class PluginRegistry
 {
-    void BindRules()
+    internal void BindRules(Document doc)
     {
-        var areas = plugins.Resolve(p => p.Areas).OrderByDescending(x => x.Item.Order).ToArray();
-        var titles = plugins.Resolve(p => p.Titles).OrderByDescending(x => x.Item.Order).ToArray();
-        Doc.SetFeatureRules(
-            areas.Length == 0
-                ? null
-                : f =>
-                {
-                    foreach (var rule in areas)
-                    {
-                        bool? value = null;
-                        if (
-                            rule.Owner.Attempt("geometry/" + rule.Id, () => value = rule.Item.Run(f))
-                            && value != null
-                        )
-                            return value;
-                    }
-                    return null;
-                },
-            f =>
-            {
-                foreach (var rule in titles)
-                {
-                    string? value = null;
-                    if (
-                        rule.Owner.Attempt("title/" + rule.Id, () => value = rule.Item.Run(f))
-                        && value != null
-                    )
-                        return value;
-                }
-                return null;
-            }
+        doc.SetFeatureRules(
+            Rule<bool?>(p => p.Areas, "geometry"),
+            Rule<string?>(p => p.Titles, "title"),
+            Rule<int?>(p => p.AreaPriorities, "areaPriority")
         );
     }
+
+    Func<Feature, T>? Rule<T>(
+        Func<PluginBuilder, Dictionary<string, (int Order, Func<Feature, T> Run)?>> select,
+        string kind
+    )
+    {
+        var rules = Resolve(select).OrderByDescending(x => x.Item.Order).ToArray();
+        if (rules.Length == 0)
+            return null;
+        return feature =>
+        {
+            foreach (var rule in rules)
+            {
+                T value = default!;
+                if (
+                    rule.Owner.Attempt(kind + "/" + rule.Id, () => value = rule.Item.Run(feature))
+                    && value is not null
+                )
+                    return value;
+            }
+            return default!;
+        };
+    }
+}
+
+partial class Editor
+{
+    void BindRules() => plugins.BindRules(Doc);
 
     /// <summary>Resolved additional geometry generators. Capture on Ready before building worker meshes.</summary>
     public IReadOnlyList<MeshLayer> MeshLayers =>

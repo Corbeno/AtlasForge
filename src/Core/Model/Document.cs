@@ -42,18 +42,28 @@ public class Document
 
     Func<Feature, bool?>? areaRule;
     Func<Feature, string?>? titleRule;
+    Func<Feature, int?>? priorityRule;
+
+    internal int AreaPriority(Feature feature) => priorityRule?.Invoke(feature) ?? 0;
 
     /// <summary>Resolve area classification for closed ways. Open ways cannot be filled.</summary>
-    public bool IsArea(Feature feature) => feature.Closed && (areaRule?.Invoke(feature) ?? feature.Area);
+    public bool IsArea(Feature feature) =>
+        feature.Closed && (areaRule?.Invoke(feature) ?? Osm.IsArea(feature));
 
-    /// <summary>Display name supplied by a plugin or the standard OSM description.</summary>
-    public string Title(Feature feature) => titleRule?.Invoke(feature) ?? feature.Describe(IsArea(feature));
+    /// <summary>Use the first matching title rule or the standard OSM description.</summary>
+    public string Title(Feature feature) =>
+        titleRule?.Invoke(feature) ?? Osm.Describe(feature, IsArea(feature));
 
     /// <summary>Install document-specific rules. Return null for the default. In an editor use PluginBuilder instead.</summary>
-    public void SetFeatureRules(Func<Feature, bool?>? area, Func<Feature, string?>? title)
+    public void SetFeatureRules(
+        Func<Feature, bool?>? area,
+        Func<Feature, string?>? title,
+        Func<Feature, int?>? areaPriority = null
+    )
     {
         CheckWritable();
-        var rebuild = areaRule != null || area != null;
+        var rebuild = areaRule != null || area != null || priorityRule != null || areaPriority != null;
+        priorityRule = areaPriority;
         areaRule = area;
         titleRule = title;
         if (rebuild)

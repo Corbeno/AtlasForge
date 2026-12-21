@@ -96,4 +96,8 @@ public static class RenderMetrics
 
     /// <summary>Dash length for paths.</summary>
     public const int PathDash = 6;
+
+    /// <summary>Width of the selectable fill inside an area, in logical pixels.</summary>
+    /// <param name="zoom">Current camera zoom, including fractional levels.</param>
+    public static double AreaInset(double zoom) => 24 + 10 * Math.Clamp(zoom - 19, 0, 4);
 }

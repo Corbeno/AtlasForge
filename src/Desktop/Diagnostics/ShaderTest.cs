@@ -48,24 +48,44 @@ partial class SmokeEditor
         {
             try
             {
-                Camera.Zoom = 20;
+                Camera.Zoom = 23;
                 var doc = new Document();
-                doc.Merge(Synthetic(10));
+                var footprint = Synthetic(1).TakeLast(5).ToArray();
+                var origin = footprint[0].Position;
+                doc.Merge(
+                    footprint.Select(f =>
+                        f.Key.Type == Kind.Node ? f with { Position = origin + (f.Position - origin) * 3 } : f
+                    )
+                );
+                Camera.Center = doc.Index.Shapes.Values.Single(s => s.IsArea).Box.Center;
+                // A smaller grass strip crosses the right band, including its outline.
+                var strip = new[] { new Avalonia.Point(110, -15), new(190, -15), new(190, 15), new(110, 15) }
+                    .Select(p => doc.Node(Camera.Center + p / Camera.Scale))
+                    .ToArray();
+                var grass = doc.Way([.. strip.Select(n => n.Key.Id), strip[0].Key.Id], true) with
+                {
+                    Tags = new Dictionary<string, string> { ["landuse"] = "grass" },
+                };
+                doc.Commit([.. strip, grass]);
                 Replace(doc, "Shader test", false);
                 var timeout = TimeSpan.FromSeconds(10);
                 var center = Camera.Center;
                 if (await next.Task.WaitAsync(timeout) is string initialError)
                     throw new InvalidOperationException(initialError);
 
+                int width = 0;
+                int height = 0;
                 async Task<byte[]> Pixels()
                 {
                     var frame = new TaskCompletionSource<byte[]>(
                         TaskCreationOptions.RunContinuationsAsynchronously
                     );
-                    Map.FrameTest = (_, _, error, capture) =>
+                    Map.FrameTest = (w, h, error, capture) =>
                     {
                         if (Map.Draws == 0)
                             return;
+                        width = w;
+                        height = h;
                         Map.FrameTest = null;
                         if (error != 0)
                             frame.TrySetException(new Exception($"OpenGL error {error}"));
@@ -80,6 +100,31 @@ partial class SmokeEditor
                 if (!before.AsSpan(0, 4).SequenceEqual(new byte[] { 0, 255, 255, 255 }))
                     throw new Exception("Plugin shader did not draw the cyan corner");
                 Program.Log("Custom plugin shader readback passed.");
+                // At zoom 23 the building spans 326 by 207 pixels. Its inner edge is at x = ±99.
+                uint Sample(byte[] frame, double dx) =>
+                    BitConverter.ToUInt32(
+                        frame,
+                        4 * ((height / 2) * width + (int)(width * (0.5 + dx / Camera.Size.Width)))
+                    );
+                var band = Sample(before, 120);
+                if (
+                    band != Sample(before, -120)
+                    || band != Sample(before, 110)
+                    || band == Sample(before, 175)
+                )
+                    throw new Exception("Building band must cover both grass fill and outline");
+                if (
+                    band == Sample(before, 210)
+                    || Sample(before, 0) != Sample(before, 210)
+                    || Sample(before, -96) == band
+                    || Sample(before, -102) != band
+                )
+                    throw new Exception("Expected a filled inner band and a clear building center");
+                Camera.Zoom = 22;
+                if (Sample(await Pixels(), 0) != band)
+                    throw new Exception("Expected the smaller building to be completely filled");
+                Camera.Zoom = 23;
+                Program.Log("Area band and small building fill readback passed.");
                 var revision = Map.Revision;
                 var file = Path.Combine(scratch.FullName, "line.frag");
                 var original = File.ReadAllText(file);

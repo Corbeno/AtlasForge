@@ -463,7 +463,7 @@ public sealed class PresetCatalog
         foreach (var a in next.Fields.Select(id => Fields[id]))
             if (a.Default != "" && a.Key != "" && a.Supports(geometry) && a.Eligible(result))
                 result.TryAdd(a.Key, a.Default);
-        bool Area(Feature f) => document?.IsArea(f) ?? f.Area;
+        bool Area(Feature f) => document?.IsArea(f) ?? Osm.IsArea(f);
         if (geometry == "area" && !next.Add.ContainsKey("area"))
         {
             result.Remove("area");

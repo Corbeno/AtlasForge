@@ -60,7 +60,10 @@ public record Shape(
     }
 
     /// <summary>Area classification captured when this shape was indexed.</summary>
-    public bool IsArea { get; init; } = Data.Area;
+    public bool IsArea { get; init; } = Osm.IsArea(Data);
+
+    /// <summary>Higher values draw above and pick before other areas. The default is zero.</summary>
+    public int AreaPriority { get; init; }
 
     /// <summary>Cell containing the center of the bounding rectangle.</summary>
     public Cell Bucket => Cell.At(Box.Center);
@@ -190,6 +193,7 @@ public class SpatialIndex
             }
         }
         int uses = k.Type == Kind.Node ? doc.WayUses(k.Id) : 0;
+        bool isArea = doc.IsArea(f);
         var s = new Shape(
             f,
             System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(pts),
@@ -197,7 +201,8 @@ public class SpatialIndex
             uses
         )
         {
-            IsArea = doc.IsArea(f),
+            IsArea = isArea,
+            AreaPriority = isArea ? doc.AreaPriority(f) : 0,
             HoverOnly = doc.HoverOnly(k, uses),
         };
         shapes[k] = s;
@@ -232,20 +237,21 @@ public class SpatialIndex
     /// <param name="radius">Search distance in world units, capped at 10. Divide a screen distance by Camera.Scale.</param>
     /// <param name="nodesOnly">Ignore way segments.</param>
     /// <param name="waysOnly">Ignore nodes. Leave nodesOnly false when using this option.</param>
-    /// <param name="includeAreas">Fall back to the smallest enclosing area by bounding box.</param>
+    /// <param name="areaInset">Also pick inside areas within this world distance of an edge. Zero disables it.</param>
     public Shape? Pick(
         Point p,
         double radius,
         bool nodesOnly = false,
         bool waysOnly = false,
-        bool includeAreas = false
+        double areaInset = 0
     )
     {
         radius = Math.Min(radius, 10);
         Shape? node = null;
         Shape? way = null;
         Shape? area = null;
-        double areaSize = double.PositiveInfinity;
+        double areaScore = double.PositiveInfinity;
+        bool areaEdge = false;
         double bestNode = radius * radius;
         double bestWay = bestNode;
         void Test(Shape s)
@@ -267,25 +273,41 @@ public class SpatialIndex
             }
             if (nodesOnly)
                 return;
-            if (includeAreas && way == null && node == null && s.IsArea && s.Box.Contains(p))
-            {
-                double size = s.Box.Width * s.Box.Height;
-                if (size < areaSize && Shape.Inside(p, s.Points.AsSpan()))
-                {
-                    area = s;
-                    areaSize = size;
-                }
-            }
+            double nearest = double.PositiveInfinity;
             for (int i = 1; i < s.Points.Length; i++)
             {
                 var d = Shape.Closest(p, s.Points[i - 1], s.Points[i]) - p;
                 var ds = d.X * d.X + d.Y * d.Y;
-                if (ds < bestWay)
+                nearest = Math.Min(nearest, ds);
+            }
+            if (!s.IsArea || areaInset <= 0)
+            {
+                if (nearest < bestWay)
                 {
                     way = s;
-                    bestWay = ds;
+                    bestWay = nearest;
                 }
+                return;
             }
+            if (node != null || way != null || area != null && s.AreaPriority < area.AreaPriority)
+                return;
+            // Within one priority prefer the nearest edge, then the smallest enclosing band.
+            bool edge = nearest < radius * radius;
+            double score = edge ? nearest : s.Box.Width * s.Box.Height;
+            if (area?.AreaPriority == s.AreaPriority && (edge == areaEdge ? score >= areaScore : areaEdge))
+                return;
+            if (
+                !edge
+                && (
+                    nearest > areaInset * areaInset
+                    || !s.Box.Contains(p)
+                    || !Shape.Inside(p, s.Points.AsSpan())
+                )
+            )
+                return;
+            area = s;
+            areaEdge = edge;
+            areaScore = score;
         }
         foreach (
             var cell in Cell.Over(

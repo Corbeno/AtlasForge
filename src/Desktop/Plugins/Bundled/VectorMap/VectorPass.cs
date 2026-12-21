@@ -2,18 +2,17 @@ using Silk.NET.OpenGLES;
 
 namespace AtlasForge;
 
-internal abstract class VectorPass<T>(string shader) : IRenderPass
-    where T : unmanaged
+internal abstract class VectorPass : IRenderPass
 {
     protected GL gl = null!;
     protected Camera Camera = null!;
     readonly Dictionary<Cell, GpuChunk> resident = new();
     protected readonly List<(Cell Cell, GpuChunk Gpu)> draw = new();
 
-    protected record GpuChunk(Mesh Source, uint Buffer);
+    protected record GpuChunk(Mesh Source, uint Buffer, uint Texture = 0, uint OutlineBuffer = 0);
 
-    protected abstract T[] Vertices(Mesh mesh);
-    protected abstract void DrawVisible(MapRenderer map, uint program);
+    protected abstract GpuChunk CreateChunk(Cell cell, Mesh mesh);
+    protected abstract void DrawVisible(RenderFrame frame);
 
     public void Draw(RenderFrame frame)
     {
@@ -22,25 +21,35 @@ internal abstract class VectorPass<T>(string shader) : IRenderPass
         gl = frame.Gl;
         Camera = frame.Map.Camera;
         PrepareVisibleChunks(frame.Map);
-        DrawVisible(frame.Map, frame.Programs[shader]);
+        DrawVisible(frame);
     }
 
     public void Release(GL gl)
     {
         foreach (var chunk in resident.Values)
-            gl.DeleteBuffer(chunk.Buffer);
+            DeleteChunk(chunk);
     }
 
-    unsafe uint Upload(T[] data)
+    void DeleteChunk(GpuChunk chunk)
+    {
+        gl.DeleteBuffer(chunk.Buffer);
+        if (chunk.OutlineBuffer != 0)
+            gl.DeleteBuffer(chunk.OutlineBuffer);
+        if (chunk.Texture != 0)
+            gl.DeleteTexture(chunk.Texture);
+    }
+
+    protected unsafe uint Upload<TData>(TData[] data)
+        where TData : unmanaged
     {
         if (data.Length == 0)
             return 0;
         var buf = gl.GenBuffer();
         gl.BindBuffer(BufferTargetARB.ArrayBuffer, buf);
-        fixed (T* p = data)
+        fixed (TData* p = data)
             gl.BufferData(
                 BufferTargetARB.ArrayBuffer,
-                (nuint)(data.Length * sizeof(T)),
+                (nuint)(data.Length * sizeof(TData)),
                 p,
                 BufferUsageARB.StaticDraw
             );
@@ -55,7 +64,7 @@ internal abstract class VectorPass<T>(string shader) : IRenderPass
         foreach (var (c, g) in resident)
             if (!g.Source.Bounds.Intersects(keep) || map.Scene.GetValueOrDefault(c) != g.Source)
             {
-                gl.DeleteBuffer(g.Buffer);
+                DeleteChunk(g);
                 resident.Remove(c);
             }
         foreach (var (c, m) in map.Scene)
@@ -63,11 +72,56 @@ internal abstract class VectorPass<T>(string shader) : IRenderPass
             if (!m.Bounds.Intersects(view))
                 continue;
             if (!resident.TryGetValue(c, out var gpu))
-                resident[c] = gpu = new(m, Upload(Vertices(m)));
+                resident[c] = gpu = CreateChunk(c, m);
             draw.Add((c, gpu));
         }
         draw.Sort((a, b) => b.Gpu.Source.Bounds.Width.CompareTo(a.Gpu.Source.Bounds.Width));
         map.Visible = draw.Count;
+    }
+
+    protected float StrokeWeight => (float)Math.Clamp(Math.Pow(Camera.Scale / 4, 0.4), 0.28, 1.1);
+
+    protected int BeginStrokes(uint program)
+    {
+        for (uint i = 0; i < 4; i++)
+        {
+            gl.EnableVertexAttribArray(i);
+            gl.VertexAttribDivisor(i, 1);
+        }
+        return Begin(program);
+    }
+
+    protected unsafe void DrawStrokes(uint buffer, int first, int count)
+    {
+        gl.BindBuffer(BufferTargetARB.ArrayBuffer, buffer);
+        int stride = sizeof(Stroke);
+        int offset = first * stride;
+        gl.VertexAttribPointer(0, 4, VertexAttribPointerType.Float, false, (uint)stride, (void*)offset);
+        gl.VertexAttribPointer(
+            1,
+            1,
+            VertexAttribPointerType.Float,
+            false,
+            (uint)stride,
+            (void*)(offset + 16)
+        );
+        gl.VertexAttribPointer(
+            2,
+            4,
+            VertexAttribPointerType.UnsignedByte,
+            true,
+            (uint)stride,
+            (void*)(offset + 20)
+        );
+        gl.VertexAttribPointer(
+            3,
+            2,
+            VertexAttribPointerType.Float,
+            false,
+            (uint)stride,
+            (void*)(offset + 24)
+        );
+        gl.DrawArraysInstanced(PrimitiveType.TriangleStrip, 0, 4, (uint)count);
     }
 
     protected int Begin(uint prog)

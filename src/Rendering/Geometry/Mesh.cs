@@ -109,6 +109,15 @@ public readonly record struct MeshLayer(
 /// <param name="Labels">Label candidates with absolute world positions.</param>
 public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Label[] Labels)
 {
+    /// <summary>Source rings in draw order with exclusive end offsets in Fills. Omit for solid triangles.</summary>
+    public (Shape Area, int End)[] FillRings { get; init; } = [];
+
+    /// <summary>Ascending priorities with exclusive end offsets in Fills and AreaOutlines. Omit for a single layer at zero.</summary>
+    public (int Priority, int FillEnd, int OutlineEnd)[] AreaLayers { get; init; } = [];
+
+    /// <summary>Area boundaries drawn after each priority's fills.</summary>
+    public Stroke[] AreaOutlines { get; init; } = [];
+
     /// <summary>Number of stroke groups. Allocate Layers + 1 offsets in Starts.</summary>
     public static readonly int Layers = Enum.GetValues<StrokeLayer>().Length;
 
@@ -132,7 +141,10 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
             .Range(0, Layers + (extra?.Count ?? 0))
             .Select(_ => new List<Stroke>())
             .ToArray();
+        List<(int Priority, int FillEnd, int OutlineEnd)> areaLayers = new();
+        List<Stroke> areaOutlines = new();
         List<Fill> fills = new();
+        List<(Shape, int)> rings = new();
         List<Label> labels = new();
         Rect bounds = new(origin, new Size(Cell.Span, Cell.Span));
         void Line(
@@ -142,15 +154,19 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
             float width,
             uint color,
             float dash = 0,
-            float distance = 0
+            float distance = 0,
+            bool areaStroke = false
         )
         {
             a -= origin;
             b -= origin;
-            layers[(int)layer]
-                .Add(new((float)a.X, (float)a.Y, (float)b.X, (float)b.Y, width, Rgb(color), dash, distance));
+            (areaStroke ? areaOutlines : layers[(int)layer]).Add(
+                new((float)a.X, (float)a.Y, (float)b.X, (float)b.Y, width, Rgb(color), dash, distance)
+            );
         }
-        foreach (var s in features.OrderByDescending(s => s.Box.Width * s.Box.Height))
+        foreach (
+            var s in features.OrderBy(s => s.AreaPriority).ThenByDescending(s => s.Box.Width * s.Box.Height)
+        )
         {
             var f = s.Data;
             var pts = s.Points;
@@ -171,13 +187,24 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
                 continue;
             }
             if (s.IsArea)
+            {
                 Triangulate(pts, origin, Rgb(paint.Fill), fills);
+                rings.Add((s, fills.Count));
+            }
             var style = paint.Stroke;
+            bool areaStroke = s.IsArea;
             float distance = 0;
             for (int i = 1; i < pts.Length; i++)
             {
                 if (style.Outer > 0)
-                    Line(StrokeLayer.Casing, pts[i - 1], pts[i], style.Outer, style.Casing);
+                    Line(
+                        StrokeLayer.Casing,
+                        pts[i - 1],
+                        pts[i],
+                        style.Outer,
+                        style.Casing,
+                        areaStroke: areaStroke
+                    );
                 Line(
                     style.Outer == 0 ? StrokeLayer.Outline
                         : style.Arterial ? StrokeLayer.Arterial
@@ -187,10 +214,19 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
                     style.Width,
                     style.Color,
                     style.Dash,
-                    distance
+                    distance,
+                    areaStroke
                 );
                 if (style.Dash > 0)
                     distance += (float)(pts[i] - pts[i - 1]).ToVector().Length;
+            }
+            if (s.IsArea)
+            {
+                var layer = (s.AreaPriority, fills.Count, areaOutlines.Count);
+                if (areaLayers.Count > 0 && areaLayers[^1].Priority == s.AreaPriority)
+                    areaLayers[^1] = layer;
+                else
+                    areaLayers.Add(layer);
             }
         }
         if (extra != null)
@@ -206,7 +242,12 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
         var lines = new Stroke[starts[^1]];
         for (int i = 0; i < layers.Length; i++)
             layers[i].CopyTo(lines, starts[i]);
-        return new(bounds, fills.ToArray(), lines, starts, labels.ToArray());
+        return new(bounds, fills.ToArray(), lines, starts, labels.ToArray())
+        {
+            FillRings = rings.ToArray(),
+            AreaOutlines = areaOutlines.ToArray(),
+            AreaLayers = areaLayers.ToArray(),
+        };
     }
 
     static void Triangulate(

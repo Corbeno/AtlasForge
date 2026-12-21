@@ -15,6 +15,8 @@ public sealed partial class EditingPlugin
     static IBrush Ink(string hex) => new SolidColorBrush(Color.Parse("#" + hex));
 
     readonly IBrush wash = Ink("3060E2BF");
+    readonly Pen selectedFill = new(Ink("3060E2BF"), lineJoin: PenLineJoin.Round);
+    readonly Pen hoverFill = new(Ink("28FFFFFF"), lineJoin: PenLineJoin.Round);
     readonly Pen selected = new(accent, 3);
     readonly Pen hover = new(Brushes.White, 2);
     readonly Pen guide = new(accent, 2, DashStyle.Dash);
@@ -26,6 +28,8 @@ public sealed partial class EditingPlugin
         var cam = editor.Camera;
         if (cam.Overview)
             return;
+        // The geometry clip keeps only the inner half of the stroke.
+        selectedFill.Thickness = hoverFill.Thickness = 2 * RenderMetrics.AreaInset(cam.Zoom);
         void Mark(Point pt, bool active = false) =>
             dc.DrawEllipse(active ? accent : foreground, dot, pt, active ? 5 : 4, active ? 5 : 4);
         void Outline(Shape s, bool focused)
@@ -51,7 +55,12 @@ public sealed partial class EditingPlugin
                     g.LineTo(Pos(i));
                 g.EndFigure(s.Data.Closed);
             }
-            dc.DrawGeometry(focused && s.IsArea ? wash : null, focused ? selected : hover, path);
+            if (s.IsArea)
+            {
+                using var clip = dc.PushGeometryClip(path);
+                dc.DrawGeometry(null, focused ? selectedFill : hoverFill, path);
+            }
+            dc.DrawGeometry(null, focused ? selected : hover, path);
         }
         var doc = editor.Doc;
         void Handles(Shape way)

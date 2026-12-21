@@ -7,18 +7,23 @@ partial class Editor
 {
     internal ContextMenu? featureMenu;
 
-    /// <summary>Show the available commands for Selection at the map pointer.</summary>
-    public void OpenFeatureMenu()
-    {
-        OpenContextMenu("feature");
-    }
+    /// <summary>Highlight the menu selection on the map. Dismissing the menu restores the previous selection without changing the inspector.</summary>
+    /// <param name="target">Use the current selection if omitted or already selected. Otherwise target this feature alone.</param>
+    public void OpenFeatureMenu(Key? target = null) => ShowContextMenu("feature", target);
 
     /// <summary>Open a named menu at the map pointer. Commands receive the original pointer location. A changed selection, tool, document or mode cancels the click.</summary>
-    public void OpenContextMenu(string name)
+    public void OpenContextMenu(string name) => ShowContextMenu(name, null);
+
+    void ShowContextMenu(string name, Key? targetKey)
     {
-        if ((name == "feature" && (Camera.Overview || Selected == null)) || !ApplyPendingEdits())
+        if (
+            (name == "feature" && (Camera.Overview || (targetKey ?? Selected) == null))
+            || !ApplyPendingEdits()
+        )
             return;
         featureMenu?.Close();
+        if (targetKey is { } key && Doc.Find(key) == null)
+            return;
         var menu = new ContextMenu { Placement = PlacementMode.Pointer };
         var groups = new Dictionary<string, MenuItem>();
         var position = Mouse;
@@ -26,7 +31,24 @@ partial class Editor
         var document = Doc;
         var overview = Camera.Overview;
         var tool = ActiveTool;
-        foreach (var (id, item, keys) in plugins.FeatureMenu(this, name))
+        IReadOnlyList<Key> targets = targetKey is { } hit && !selection.Contains(hit) ? [hit] : selection;
+        // Availability callbacks read Selection. Evaluate them synchronously without
+        // publishing a selection change or rebuilding the inspector.
+        var entries = AvailableEntries();
+        (string Id, FeatureAction Item, string Keys)[] AvailableEntries()
+        {
+            Selection = targets;
+            try
+            {
+                return plugins.FeatureMenu(this, name).ToArray();
+            }
+            finally
+            {
+                if (Selection == targets)
+                    Selection = selection;
+            }
+        }
+        foreach (var (id, item, keys) in entries)
         {
             ItemsControl target = menu;
             if (item.Group.Length > 0)
@@ -51,7 +73,8 @@ partial class Editor
             {
                 if (
                     Doc != document
-                    || Selection != selection
+                    || Selection != targets
+                    || (targetKey is { } idKey && Doc.Find(idKey) == null)
                     || Camera.Overview != overview
                     || ActiveTool != tool
                 )
@@ -59,18 +82,31 @@ partial class Editor
                 menu.Close();
                 Mouse = position;
                 Surface.Focus();
+                if (targets != selection)
+                    SelectMany(targets);
                 Run(id);
             };
             target.Items.Add(action);
         }
-        if (menu.Items.Count == 0)
+        if (menu.Items.Count == 0 || Selection != selection)
             return;
         featureMenu = menu;
         menu.Closed += (_, _) =>
         {
-            if (featureMenu == menu)
-                featureMenu = null;
+            if (featureMenu != menu)
+                return;
+            featureMenu = null;
+            if (Selection == targets && targets != selection)
+            {
+                Selection = selection;
+                overlay.InvalidateVisual();
+            }
         };
         menu.Open(overlay);
+        if (menu.IsOpen && targets != selection)
+        {
+            Selection = targets;
+            overlay.InvalidateVisual();
+        }
     }
 }

@@ -137,6 +137,64 @@ public class ExtensionTests : IDisposable
     }
 
     [Fact]
+    public void FeatureRulesCanBeReplacedAndRemovedOnLoadedData()
+    {
+        var doc = new Document();
+        var a = doc.Node(new(10, 10));
+        var b = doc.Node(new(90, 10));
+        var c = doc.Node(new(50, 90));
+        Feature Ring(string tag, string value) =>
+            doc.Way([a.Key.Id, b.Key.Id, c.Key.Id, a.Key.Id], false) with
+            {
+                Tags = new Dictionary<string, string> { [tag] = value },
+            };
+        var park = Ring("leisure", "dog_park");
+        var wall = Ring("building:part", "yes");
+        var road = Ring("highway", "path");
+        doc.Merge([a, b, c, park, wall, road]);
+        var registry = new PluginRegistry();
+        var plugins = BundledPlugins.Create();
+        Assert.Equal("Dog Park", Osm.Describe(park));
+        Assert.True(Osm.IsBuilding(wall));
+        Assert.False(Osm.IsBuilding(Ring("building", "no")));
+        Assert.True(Osm.IsArea(park));
+        Assert.False(Osm.IsArea(road));
+        Assert.False(Osm.IsArea(Ring("area", "yes") with { Nodes = [a.Key.Id, b.Key.Id] }));
+        Assert.Equal("Dog Park", doc.Title(park));
+        Assert.False(doc.IsArea(road));
+        Assert.True(doc.IsArea(wall));
+        Assert.Equal(0, doc.Index.Shapes[wall.Key].AreaPriority);
+
+        registry.Activate(plugins.Single(p => p.Id == "vector-map"), temp.FullName);
+        registry.Activate(Entry("custom", p =>
+            {
+                p.GeometryRule("custom.path", 10, f => f.Key == road.Key ? true : null);
+                p.FeatureTitle("custom.name", 10, f => f.Key == park.Key ? "Park" : null);
+                p.AreaPriority("custom.order", 10, f =>
+                    f.Key == road.Key ? -10
+                    : f.Key == park.Key ? 200
+                    : null
+                );
+            }), temp.FullName);
+        registry.BindRules(doc);
+        Assert.Equal("Park", doc.Title(park));
+        Assert.Equal("Dog Park", Osm.Describe(park));
+        Assert.True(doc.IsArea(road));
+        Assert.False(Osm.IsArea(road));
+        var shapes = new[] { park, wall, road }.Select(f => doc.Index.Shapes[f.Key]).ToArray();
+        var mesh = Mesh.Build(default, shapes, s => Cartography.Default(s, default));
+        Assert.Equal([-10, 100, 200], mesh.AreaLayers.Select(l => l.Priority));
+        Assert.Equal([road.Key, wall.Key, park.Key], mesh.FillRings.Select(r => r.Area.Data.Key));
+        Assert.Equal(park.Key, doc.Index.Pick(new(50, 10), 2, areaInset: 16)?.Data.Key);
+        Assert.Equal(park.Key, doc.Index.Pick(new(50, 20), 2, areaInset: 16)?.Data.Key);
+        new PluginRegistry().BindRules(doc);
+        Assert.Equal("Dog Park", doc.Title(park));
+        Assert.True(doc.Index.Shapes[park.Key].IsArea);
+        Assert.False(doc.Index.Shapes[road.Key].IsArea);
+        Assert.Equal(0, doc.Index.Shapes[park.Key].AreaPriority);
+    }
+
+    [Fact]
     public void GeometryRulesRebuildExistingShapesAndMeshExtensionsKeepStandardOffsets()
     {
         var doc = new Document();

@@ -21,7 +21,7 @@ AtlasForge remembers the center and zoom of the last place you viewed, including
 
 Keep the **Bundled** directory beside the executable when copying or distributing AtlasForge. It contains twelve independent plugin DLLs, including the vector renderer, preset archives and shaders. Only the recognized files in this directory are treated as bundled.
 
-Open **Settings → Plugins** to toggle bundled or imported features. Restart AtlasForge to apply the changes. The base window, map surface, document and plugin settings remain available with all twelve bundled plugins off. Geometry editing provides selection for the tag inspector and presets. Leave OSM files enabled to save edits.
+Open **Settings → Plugins** to toggle bundled or imported features. Restart AtlasForge to apply the changes. The base window, map surface, document and plugin settings remain available with all twelve bundled plugins off. Core classifies closed ways and supplies display names even when plugins are disabled. Plugins can [override these defaults and area priority](PLUGINS.md#customize-names-and-areas). Geometry editing provides selection for the tag inspector and presets. Leave OSM files enabled to save edits.
 
 Each entry shows its ID, author, version, dependencies and failures. Enable a plugin to review the other plugins it requires. Approve each imported DLL or package in the group individually. Disabling a provider lets you disable its required dependents together. Optional features stay usable without their providers. Missing dependencies require manual installation. Click **Done** and choose **Restart now** or **Later**.
 
@@ -124,9 +124,10 @@ After the map stops moving for 350 ms, the editor requests JSON for missing zoom
 | Zoom in on the overview | Double-click |
 | Edit a location from the overview | Shift + double-click |
 | Select or move a node | 0, then click or drag. Alt-click picks a way through a node |
+| Select an area | Hover or click the shaded band inside the outline. It stays 24 pixels wide through zoom 19 and widens smoothly to 64 pixels at zoom 23. Small and narrow areas are shaded throughout. Buildings draw and pick above other areas. Nodes and line features still take priority |
 | Select multiple features | In Select mode, left-drag from empty space or an unselected edge. Shift-drag adds enclosed features. Shift-click toggles a feature |
 | Move a selected way or group | Drag a selected edge or the interior of a selected area. Dragging a node moves just that vertex. Shared vertices stay connected |
-| Feature actions | Right-click a node or edge, or press the Menu key or Shift+F10 |
+| Feature actions | Right-click a node, edge or shaded area, or press the Menu key or Shift+F10 |
 | Zoom to selection | Z |
 | Step through vertices | [ and ] or Home and End. Shift+[ and Shift+] or Page Up and Page Down jump to the ends |
 | Select parent way or child node | Ctrl+Up or Ctrl+Down. Backslash or Pause cycles through parent ways |
@@ -157,7 +158,7 @@ After the map stops moving for 350 ms, the editor requests JSON for missing zoom
 | Undo or redo | Ctrl+Z or Ctrl+Y (also Ctrl+Shift+Z) |
 | Open, save a copy, export edits | Ctrl+O, Ctrl+S, Ctrl+Shift+S |
 
-Right-click a highlighted feature to act on the whole selection. The menu shows available actions and current shortcuts. Right-click another feature to switch to it. The inspector edits the last selected feature. Click empty space or the interior of an area to deselect. Drag the inspector divider to widen long tag fields. A shared node moves for every way that uses it. New objects use negative IDs. Areas are closed ways, initially tagged `area=yes`. Add appropriate descriptive tags before using the data elsewhere.
+Right-click a highlighted feature to act on the whole selection. The menu shows available actions and current shortcuts. Right-click another feature to highlight it on the map and see its actions without opening the inspector. Dismissing the menu restores the previous selection. Choosing an action targets that feature. Left-click to inspect it. The inspector edits the last selected feature. Click empty space or the unshaded center of an area to deselect. Drag the inspector divider to widen long tag fields. A shared node moves for every way that uses it. New objects use negative IDs. Areas are closed ways, initially tagged `area=yes`. Add appropriate descriptive tags before using the data elsewhere.
 
 These defaults follow [iD’s geometry shortcuts](https://github.com/openstreetmap/iD/blob/develop/data/shortcuts.json). To square a building, select its outline and press **Q**. Squaring fits perpendicular axes to the whole way. It leaves individual nodes, already squared outlines and shapes that would fold or overlap unchanged. Check shared walls after reshaping. Undo restores the entire operation.
 
