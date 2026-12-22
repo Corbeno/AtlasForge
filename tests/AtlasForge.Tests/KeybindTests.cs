@@ -72,6 +72,24 @@ public class KeybindTests
             Assert.Contains(keys[tool.ToString()], keys.Values);
     }
 
+    [Theory]
+    [InlineData(K.Up)]
+    [InlineData(K.Down)]
+    [InlineData(K.Left)]
+    [InlineData(K.Right)]
+    public void ArrowsNudgeTheSelectionAndAltIncreasesTheStep(K direction)
+    {
+        var arrow = new KeyEventArgs { Key = direction };
+        var large = new KeyEventArgs { Key = direction, KeyModifiers = KeyModifiers.Alt };
+        var map = keys.Values.Where(b => b.Scope.Overlaps(ShortcutScope.Map));
+        var nudge = Assert.Single(map, b => b.Matches(arrow));
+        var more = Assert.Single(map, b => b.Matches(large));
+        Assert.Equal($"Nudge{direction}", nudge.Id);
+        Assert.Equal($"Nudge{direction}More", more.Id);
+        Assert.Equal(ShortcutScope.Editing, nudge.Scope);
+        Assert.Equal(ShortcutScope.Editing, more.Scope);
+    }
+
     [Fact]
     public void ConflictsFollowDispatchContextsAndIncludeAlternates()
     {

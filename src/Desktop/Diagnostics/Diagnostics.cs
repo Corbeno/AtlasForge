@@ -358,6 +358,16 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         if (IsLocal || Downloads.Live || Camera.Overview)
             return;
         var canvas = Map.Bounds;
+        var openIn = this.GetVisualDescendants()
+            .OfType<Button>()
+            .Single(b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Open in"));
+        if (openIn.Flyout is not MenuFlyout sites)
+            throw new Exception("Missing Open in menu");
+        sites.ShowAt(openIn);
+        await Task.Delay(100);
+        if (!sites.IsOpen || sites.Items.Count != 3)
+            throw new Exception("Open in did not show the web maps");
+        sites.Hide();
         viewMenu.ShowAt(ViewButton);
         await Task.Delay(100);
         if (!viewMenu.IsOpen || !Required<ImageryPlugin>().backgrounds.IsEffectivelyVisible)

@@ -3,6 +3,27 @@ namespace AtlasForge.Tests;
 public class MapViewTests
 {
     [Fact]
+    public void WebMapsUseTheCurrentCameraForEachLink()
+    {
+        var camera = new Camera { Center = Mercator.Project(-33.865143, 151.2099), Zoom = 16.75 };
+        Assert.Equal(
+            new[]
+            {
+                "https://www.openstreetmap.org/#map=16.75/-33.8651430/151.2099000",
+                "https://rapideditor.org/edit#map=16.75/-33.8651430/151.2099000",
+                "https://www.openstreetmap.org/edit?editor=id#map=16.75/-33.8651430/151.2099000",
+            },
+            WebMap.Sites.Select(site => site.Location(camera).AbsoluteUri)
+        );
+
+        camera.Center = Mercator.Project(41.5868, -93.625);
+        camera.Zoom = 5;
+        Assert.All(WebMap.Sites, site =>
+            Assert.Equal("#map=5/41.5868000/-93.6250000", site.Location(camera).Fragment)
+        );
+    }
+
+    [Fact]
     public void OpeningALocalMapShowsItsNodesInTheViewport()
     {
         var camera = new Camera { Size = new(1200, 800), Zoom = 19 };

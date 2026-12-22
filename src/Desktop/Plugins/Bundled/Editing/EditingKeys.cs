@@ -344,7 +344,7 @@ internal sealed class EditingKeys
         "Transform",
         "Nudge Up",
         ShortcutScope.Editing,
-        [new(K.Up, KeyModifiers.Shift)]
+        [new(K.Up)]
     );
 
     /// <summary>Nudge Down.</summary>
@@ -353,7 +353,7 @@ internal sealed class EditingKeys
         "Transform",
         "Nudge Down",
         ShortcutScope.Editing,
-        [new(K.Down, KeyModifiers.Shift)]
+        [new(K.Down)]
     );
 
     /// <summary>Nudge Left.</summary>
@@ -362,7 +362,7 @@ internal sealed class EditingKeys
         "Transform",
         "Nudge Left",
         ShortcutScope.Editing,
-        [new(K.Left, KeyModifiers.Shift)]
+        [new(K.Left)]
     );
 
     /// <summary>Nudge Right.</summary>
@@ -371,7 +371,7 @@ internal sealed class EditingKeys
         "Transform",
         "Nudge Right",
         ShortcutScope.Editing,
-        [new(K.Right, KeyModifiers.Shift)]
+        [new(K.Right)]
     );
 
     /// <summary>Grow.</summary>
@@ -398,7 +398,7 @@ internal sealed class EditingKeys
         "Transform",
         "Nudge Up more",
         ShortcutScope.Editing,
-        [new(K.Up, KeyModifiers.Alt | KeyModifiers.Shift)]
+        [new(K.Up, KeyModifiers.Alt)]
     );
 
     /// <summary>Nudge Down more.</summary>
@@ -407,7 +407,7 @@ internal sealed class EditingKeys
         "Transform",
         "Nudge Down more",
         ShortcutScope.Editing,
-        [new(K.Down, KeyModifiers.Alt | KeyModifiers.Shift)]
+        [new(K.Down, KeyModifiers.Alt)]
     );
 
     /// <summary>Nudge Left more.</summary>
@@ -416,7 +416,7 @@ internal sealed class EditingKeys
         "Transform",
         "Nudge Left more",
         ShortcutScope.Editing,
-        [new(K.Left, KeyModifiers.Alt | KeyModifiers.Shift)]
+        [new(K.Left, KeyModifiers.Alt)]
     );
 
     /// <summary>Nudge Right more.</summary>
@@ -425,7 +425,7 @@ internal sealed class EditingKeys
         "Transform",
         "Nudge Right more",
         ShortcutScope.Editing,
-        [new(K.Right, KeyModifiers.Alt | KeyModifiers.Shift)]
+        [new(K.Right, KeyModifiers.Alt)]
     );
 
     /// <summary>Grow more.</summary>

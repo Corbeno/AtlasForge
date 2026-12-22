@@ -17,6 +17,8 @@ AtlasForge saves display and snapping preferences in `AtlasForge/preferences.jso
 
 AtlasForge remembers the center and zoom of the last place you viewed, including places in tile mode. It saves after navigation settles and when the window closes. Returning to the full world or opening a local file leaves your place intact. Start with `--world` to bypass restoration. To reset the location, close AtlasForge and delete `AtlasForge/view.json` under local application data (or under `ATLASFORGE_DATA` if set). This file stores only latitude, longitude and zoom. Save your edits separately.
 
+Choose **Open in** in the header to view the current area on OpenStreetMap or edit it in Rapid or iD in your default browser. The link includes the map center and zoom. Local files and unsaved edits stay in AtlasForge.
+
 ## Plugins
 
 Keep the **Bundled** directory beside the executable when copying or distributing AtlasForge. It contains twelve independent plugin DLLs, including the vector renderer, preset archives and shaders. Only the recognized files in this directory are treated as bundled.
@@ -118,7 +120,7 @@ After the map stops moving for 350 ms, the editor requests JSON for missing zoom
 
 | Action | Shortcut or gesture |
 | --- | --- |
-| Pan | Right or middle drag in every tool, or use the arrow keys. Alt+arrows pans farther. Left drag also pans in the world overview |
+| Pan | Right or middle drag in every tool. Left drag also pans in the world overview |
 | Zoom at center | = or −, or keypad + or −. Hold Alt for two levels |
 | Zoom around the pointer | Wheel |
 | Search OpenStreetMap worldwide | Ctrl+Shift+F |
@@ -151,7 +153,8 @@ After the map stops moving for 350 ms, the editor requests JSON for missing zoom
 | Square corners, straighten, circularize | Q, S, O |
 | Move or rotate | M or R, then move the pointer. Click or press Enter to apply, Escape to cancel |
 | Reflect across the long or short axis | T or Y |
-| Nudge or scale selection | Shift+arrows or Shift+plus/minus. Add Alt for a larger step |
+| Nudge selection | Arrow keys. Add Alt for a larger step |
+| Scale selection | Shift+plus/minus. Add Alt for a larger step |
 | Copy selection and paste at the pointer | Ctrl+C and Ctrl+V in the same editor window |
 | Delete selection | Delete or Ctrl+Backspace. Deleting a way removes its vertices, including tagged nodes, unless a remaining way or relation uses them |
 | Edit tags | Edits apply automatically. Enter applies a field edit immediately and inserts a new line in Tags |

@@ -107,17 +107,10 @@ public sealed class NavigationPlugin : IAtlasPlugin
         p.Command(bindings.World, _ => WorldMap());
         p.Command(bindings.ZoomIn, _ => Zoom(1));
         p.Command(bindings.ZoomOut, _ => Zoom(-1));
-        p.Command(bindings.PanLeft, _ => Pan(-1, 0, false));
-        p.Command(bindings.PanLeftMore, _ => Pan(-1, 0, true));
-        p.Command(bindings.PanRight, _ => Pan(1, 0, false));
-        p.Command(bindings.PanRightMore, _ => Pan(1, 0, true));
-        p.Command(bindings.PanUp, _ => Pan(0, -1, false));
-        p.Command(bindings.PanUpMore, _ => Pan(0, -1, true));
-        p.Command(bindings.PanDown, _ => Pan(0, 1, false));
-        p.Command(bindings.PanDownMore, _ => Pan(0, 1, true));
         p.Command(bindings.ZoomInMore, _ => Zoom(2));
         p.Command(bindings.ZoomOutMore, _ => Zoom(-2));
         p.Add("navigation", UiSlot.Map, _ => Navigation());
+        p.Add("navigation.open-in", UiSlot.HeaderLeft, WebMap.Menu, 24);
         p.On(EditorEvent.PointerCaptureLost, _ => panning = false);
         p.On(EditorEvent.ToolChanged, _ => panning = false);
         p.On(EditorEvent.OverviewChanged, _ => panning = false);
@@ -127,15 +120,6 @@ public sealed class NavigationPlugin : IAtlasPlugin
         p.Gesture("Edit at pointer in overview", $"{JumpToEdit} + double-click");
         // Panning handles presses only after editing tools and overlays have declined them.
         p.Input((_, args) => Navigate(args), priority: -100);
-    }
-
-    void Pan(int x, int y, bool more)
-    {
-        var cam = editor.Camera;
-        var distance = more ? 0.5 : 0.1;
-        cam.Center += new Point(x * cam.Size.Width, y * cam.Size.Height) * (distance / cam.Scale);
-        editor.Hover = null;
-        editor.View();
     }
 
     /// <summary>Builds the zoom and world buttons beside the map.</summary>
