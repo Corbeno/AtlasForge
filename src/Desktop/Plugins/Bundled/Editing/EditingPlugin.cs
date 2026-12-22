@@ -88,7 +88,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
     {
         pluginId = p.Id;
         selectIcon = p.Icon("editing.select", GetType().Assembly, "AtlasForge.Icons.select.svg");
-        var trash = p.Icon("editing.delete", GetType().Assembly, "AtlasForge.Icons.trash.svg");
         p.Service<ISnappingService>(this);
         p.Overlay("editing.selection", 300, DrawSelection);
         p.Overlay("editing.draft", 400, DrawDraft);
@@ -141,9 +140,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         );
         p.Add("drawing", UiSlot.Tools, _ => DrawingTools(), 10);
         p.Add("hint", UiSlot.Map, _ => DrawingHint());
-        p.Add("delete", UiSlot.InspectorActions, e =>
-            e.CommandButton("Delete", trash, bindings.Delete, flat: true)
-        );
         p.Settings("editing", "Editing", _ => EditingSettings(), 10);
         p.On(EditorEvent.DocumentChanged, UpdateHistory);
         p.On(EditorEvent.DocumentReplaced, UpdateHistory);

@@ -36,7 +36,7 @@ public enum UiSlot
     /// <summary>Details for the selected feature. Read Editor.Selected each time you build the control.</summary>
     Inspector,
 
-    /// <summary>Buttons at the bottom of the inspector. Read Editor.Selected when clicked.</summary>
+    /// <summary>Footer controls dock left by default. Use DockPanel.SetDock for right alignment. Read Editor.Selected when clicked.</summary>
     InspectorActions,
 
     /// <summary>A full sidebar panel. Use Panel to supply a visibility rule.</summary>

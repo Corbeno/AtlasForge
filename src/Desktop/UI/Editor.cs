@@ -494,15 +494,14 @@ public partial class Editor : Window
         };
         Grid.SetRow(inspectorScroll, 1);
         pane.Children.Add(inspectorScroll);
-        var buttons = Row(4);
+        var buttons = new DockPanel { LastChildFill = false };
         plugins.Populate(UiSlot.InspectorActions, buttons, this);
         hasActions = buttons.Children.Count > 0;
-        buttons.HorizontalAlignment = HorizontalAlignment.Right;
         var actions = new Border
         {
             BorderBrush = Edge,
             BorderThickness = new(0, 1, 0, 0),
-            Padding = new(16, 6),
+            Padding = new(16, 3),
             Child = buttons,
             IsVisible = buttons.Children.Count > 0,
         };

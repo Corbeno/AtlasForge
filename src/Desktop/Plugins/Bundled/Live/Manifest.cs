@@ -6,5 +6,5 @@ using AtlasForge;
     "Live map downloads",
     "1.0.0",
     Author = "AtlasForge",
-    Description = "Download visible OpenStreetMap data."
+    Description = "Download visible OpenStreetMap data and view feature history."
 )]

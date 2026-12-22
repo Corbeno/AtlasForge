@@ -32,7 +32,7 @@ public class ContributionTests
         Assert.All(registry.ToolIds, id => Assert.Equal("editing", registry.Tool(id)!.Value.Owner.Id));
         Assert.IsAssignableFrom<IPendingOperation>(registry.Tool("editing.area")!.Value.Tool);
         Assert.NotNull(registry.GetIcon("files.save")?.Data);
-        Assert.NotNull(registry.GetIcon("editing.delete")?.Data);
+        Assert.NotNull(registry.GetIcon("editing.select")?.Data);
         Assert.IsType<LivePlugin>(registry.GetService<IDataSource>());
         Assert.IsType<LivePlugin>(registry.GetService<ITileSource>());
         Assert.IsType<ImageryPlugin>(registry.GetService<IBackgroundLayer>());

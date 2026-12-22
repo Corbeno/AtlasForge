@@ -9,6 +9,7 @@ namespace AtlasForge;
 public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource
 {
     internal Downloader Downloads = null!;
+    internal readonly FeatureHistory History = new();
     internal Overview Tiles = null!;
     readonly TextBlock progress = T("", UiMetrics.SmallFont, Muted);
     public bool Online
@@ -91,6 +92,7 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource
     public void Configure(PluginBuilder p)
     {
         p.DataSource(this);
+        History.Register(p);
         p.TileSource(this);
         p.Add("live.error", UiSlot.Map, _ => toast, 1000);
         p.Add("live.progress", UiSlot.Status, _ => progress, 30);

@@ -36,16 +36,54 @@ internal sealed record WebMap(string Name, string Url)
         foreach (var site in Sites)
         {
             var item = new MenuItem { Header = site.Name };
-            item.Click += async (_, _) => await site.Open(editor);
+            item.Click += async (_, _) => await Open(editor, site.Name, site.Location(editor.Camera));
             menu.Items.Add(item);
         }
         button.Flyout = menu;
         return button;
     }
 
-    async Task Open(Editor editor)
+    internal static Uri? FeatureLink(Key? key) =>
+        key is { Id: > 0, Type: Kind.Node or Kind.Way } k
+            ? new Uri($"https://www.openstreetmap.org/{k.Type.ToString().ToLowerInvariant()}/{k.Id}")
+            : null;
+
+    internal static void RegisterFeatureLink(PluginBuilder plugin)
     {
-        var location = Location(editor.Camera);
+        Button? button = null;
+        void Update(Editor editor)
+        {
+            if (button != null)
+                button.IsVisible = FeatureLink(editor.Selected) != null;
+        }
+        plugin.Add(
+            "navigation.open-feature",
+            UiSlot.InspectorActions,
+            editor =>
+            {
+                button = Btn(
+                    "Open in OSM",
+                    () =>
+                    {
+                        if (FeatureLink(editor.Selected) is { } location)
+                            _ = Open(editor, "OpenStreetMap", location);
+                    },
+                    tip: "Open this feature on OpenStreetMap in your browser",
+                    flat: true
+                );
+                button.Padding = new(9, 4);
+                button.Margin = new(8, 0, 0, 0);
+                DockPanel.SetDock(button, Dock.Right);
+                Update(editor);
+                return button;
+            },
+            10
+        );
+        plugin.On(EditorEvent.SelectionChanged, Update);
+    }
+
+    static async Task Open(Editor editor, string name, Uri location)
+    {
         try
         {
             if (await editor.Launcher.LaunchUriAsync(location))
@@ -53,8 +91,8 @@ internal sealed record WebMap(string Name, string Url)
         }
         catch (Exception ex)
         {
-            PluginHost.Log($"Could not launch browser for {Name}. {ex.Message}");
+            PluginHost.Log($"Could not launch browser for {name}. {ex.Message}");
         }
-        await editor.Alert($"Could not open {Name}", $"Open this link in your browser:\n\n{location}");
+        await editor.Alert($"Could not open {name}", $"Open this link in your browser:\n\n{location}");
     }
 }

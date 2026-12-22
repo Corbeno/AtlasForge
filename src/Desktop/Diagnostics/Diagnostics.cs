@@ -1105,6 +1105,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
     {
         long id = 1;
         var building = new Dictionary<string, string> { { "building", "yes" } };
+        var revision = new OsmRevision("Example", DateTimeOffset.UnixEpoch, 1);
         for (int i = -radius; i < radius; i++)
         for (int j = -radius; j < radius; j++)
         {
@@ -1118,7 +1119,10 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                 default,
                 [first, first + 1, first + 2, first + 3, first],
                 building
-            );
+            )
+            {
+                Revision = revision,
+            };
         }
     }
 
@@ -1165,9 +1169,100 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         Program.Log("Diff pixel check passed for vertex, edge and selected way.");
     }
 
+    async Task ExerciseHistory()
+    {
+        var history = Required<LivePlugin>().History;
+        var lookup = history.Lookup;
+        var area = Doc.Items.Values.First(f => f.Closed);
+        Feature Version(int number) =>
+            number == 1
+                ? area
+                : area with
+                {
+                    Version = number,
+                    Revision = new("Sample mapper", DateTimeOffset.UnixEpoch, 32),
+                    Tags = new Dictionary<string, string>
+                    {
+                        ["building"] = number % 2 == 0 ? "house" : "yes",
+                        [number % 2 == 0 ? "name" : "historic"] = number % 2 == 0 ? "Oak House" : "yes",
+                        ["description"] = number > 75 ? "Corner building" : new string('x', number % 5 * 65),
+                    },
+                };
+        var versions = Enumerable.Range(1, 80).Select(Version).Reverse().ToArray();
+        var entries = versions
+            .Select((v, i) => new FeatureHistory.Entry(v, versions.ElementAtOrDefault(i + 1)))
+            .ToArray();
+        history.Lookup = (key, _) => Task.FromResult<FeatureHistory.Entry[]>(key == area.Key ? entries : []);
+        try
+        {
+            Select(area.Key);
+            UpdateLayout();
+            var label = this.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Single(t =>
+                    t.Text == $"Last edited by: Example - {DateTimeOffset.UnixEpoch.LocalDateTime:d MMM yyyy}"
+                    && t.IsEffectivelyVisible
+                );
+            var footer = label.FindAncestorOfType<DockPanel>()!;
+            var link = footer.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Open in OSM");
+            var historyButton = label.FindAncestorOfType<Button>()!;
+            var linkButton = link.FindAncestorOfType<Button>()!;
+            void CheckFooter()
+            {
+                if (
+                    !link.IsEffectivelyVisible
+                    || historyButton.Bounds.X != 0
+                    || historyButton.Bounds.Right > linkButton.Bounds.Left
+                    || Math.Abs(linkButton.Bounds.Right - footer.Bounds.Width) > 1
+                )
+                    throw new Exception("Inspector actions must fit on opposite sides of the footer.");
+            }
+            CheckFooter();
+            footer.Width = 285;
+            UpdateLayout();
+            CheckFooter();
+            footer.Width = double.NaN;
+            UpdateLayout();
+            historyButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var dialog = OwnedWindows.Single(w => w.Title == $"OpenStreetMap history — {area.Key}");
+            dialog.UpdateLayout();
+            var list = dialog.GetVisualDescendants().OfType<ItemsControl>().Single();
+            var first = list.ContainerFromIndex(0)!.GetVisualDescendants().OfType<TextBlock>().ToArray();
+            if (
+                !first.Any(t => t.Text == DateTimeOffset.UnixEpoch.LocalDateTime.ToString("d MMM yyyy"))
+                || first.Where(t => t.Text is "+" or "−" or "~").Select(t => t.Foreground).Distinct().Count()
+                    != 3
+            )
+                throw new Exception("Expected a date and three distinct history change colors.");
+            foreach (var index in new[] { 12, 42, 79, 20, 0, 79 })
+            {
+                dialog.Width = index % 2 == 0 ? 410 : 750;
+                dialog.Height = index % 2 == 0 ? 320 : 650;
+                list.ScrollIntoView(index);
+                await Task.Delay(60);
+                dialog.UpdateLayout();
+            }
+            var labels = dialog.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            if (
+                !labels.Contains("Sample mapper")
+                || !labels.Contains("yes → house")
+                || !labels.Any(t => t?.StartsWith("Created") == true)
+            )
+                throw new Exception("Missing area history details.");
+            dialog.Close();
+            Program.Log("History scrolling, resizing and area version comparison passed.");
+        }
+        finally
+        {
+            history.Lookup = lookup;
+            Select(null);
+        }
+    }
+
     /// <summary>Simulates pointer and keyboard actions to check drawing, tag editing and navigation.</summary>
     async Task Exercise()
     {
+        await ExerciseHistory();
         const string iconPrefix = "AtlasForge.Icons.";
         foreach (string resource in typeof(IconAssets).Assembly.GetManifestResourceNames())
         {

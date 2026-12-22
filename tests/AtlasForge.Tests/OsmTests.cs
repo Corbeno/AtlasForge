@@ -33,7 +33,8 @@ public class OsmTests
     {
         using var json = new MemoryStream(
             """
-            {"elements":[{"type":"node","id":20,"version":1,"lat":41.1,"lon":-87.2},
+            {"elements":[{"type":"node","id":20,"version":1,"lat":41.1,"lon":-87.2,
+            "timestamp":"2025-05-06T07:08:09Z","user":"A & B","changeset":123},
             {"type":"relation","id":30,"version":2,"members":[{"type":"node","ref":20,"role":"label"}]}]}
             """u8.ToArray()
         );
@@ -44,6 +45,13 @@ public class OsmTests
         Osm.Write(xml, [.. items], false);
         xml.Position = 0;
         var roundTrip = Osm.Read(xml);
+        var revision = new OsmRevision("A & B", new DateTimeOffset(2025, 5, 6, 7, 8, 9, TimeSpan.Zero), 123);
+        Assert.Equal(revision, items[0].Revision);
+        Assert.Equal(revision, roundTrip[0].Revision);
+        Assert.Null(roundTrip[1].Revision);
+        using var diff = new MemoryStream();
+        Osm.Write(diff, [items[0] with { Action = "modify" }], true);
+        Assert.DoesNotContain("changeset=", System.Text.Encoding.UTF8.GetString(diff.ToArray()));
         Assert.Equal(items[1].Members[0], roundTrip[1].Members[0]);
         Assert.True((roundTrip[0].Position - items[0].Position).ToVector().Length < 0.01);
     }

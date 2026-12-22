@@ -288,7 +288,7 @@ Use a [Ui](src/Desktop/UI/Design.cs) helper or return an Avalonia control. Each 
 | `Map` | On top of the map. Set alignment and margins to position it. |
 | `ViewMenu` | A section in the View menu |
 | `Inspector` | Details for the selected feature. The editor rebuilds this control when selection changes. |
-| `InspectorActions` | Buttons below the details. Read the selection when the button is clicked. |
+| `InspectorActions` | Footer controls dock left by default. Use `DockPanel.SetDock(control, Dock.Right)` to dock right. Earlier controls get space first. Read the selection when clicked. |
 | `Attribution` | Below the OpenStreetMap credit |
 | `Status` | Right side of the bottom bar |
 | `Settings` | A settings page. Use `plugin.Settings(...)` for this slot. |
@@ -399,6 +399,8 @@ Use `doc.Title(feature)`, `doc.IsArea(feature)` and `doc.Geometry(feature)` to i
 The integer returned by `AreaPriority` controls drawing and picking. Higher values draw later and win overlapping area hits. Unmatched areas use 0. VectorMap registers `vector.buildings` at order 0 and returns 100 for building footprints and parts. The example places parks above buildings. Use a few shared levels to keep draw calls low. Keep rules fast and free of side effects. The index captures `Shape.IsArea` and `Shape.AreaPriority` for both picking and mesh workers. For a standalone document, install callbacks with `doc.SetFeatureRules(area, title, areaPriority)`.
 
 ### Shared OSM helpers
+
+`Feature.Revision` carries the published OSM user, timestamp, changeset and visibility when available. Local edits keep this metadata. Full XML saves preserve it and change exports omit it. `Osm.ReadJson` preserves repeated keys in history responses. Compare versions before merging them into a document. The Live plugin contributes the history button in `InspectorActions`.
 
 These helpers ship in `AtlasForge.Core` and work in headless commands and worker code. They do not access the active editor or change the current document.
 

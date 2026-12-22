@@ -8,6 +8,7 @@ public class LiveRequestTests
 {
     sealed class Server(Func<HttpResponseMessage> reply) : HttpMessageHandler
     {
+        public Uri? Url { get; private set; }
         public int Calls { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(
@@ -16,8 +17,42 @@ public class LiveRequestTests
         )
         {
             Calls++;
+            Url = request.RequestUri;
             return Task.FromResult(reply());
         }
+    }
+
+    [Fact]
+    public async Task AreaHistoryUsesWayVersionsAndComparesAdjacentEdits()
+    {
+        using var server = new Server(() =>
+            new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """
+                    {"elements":[
+                      {"type":"way","id":42,"version":1,"nodes":[1,2,3,1],"tags":{"name":"Old","shop":"yes"}},
+                      {"type":"way","id":42,"version":2,"nodes":[1,3,2,1],"tags":{"name":"New","building":"yes"}},
+                      {"type":"way","id":42,"version":3,"visible":false},
+                      {"type":"way","id":42,"version":4,"nodes":[1,3,2,1]},
+                      {"type":"way","id":42,"version":6,"nodes":[1,3,2,1]}]}
+                    """
+                ),
+            }
+        );
+        using var client = new HttpClient(server);
+        var rows = await FeatureHistory.Fetch(client, new(Kind.Way, 42), default);
+        Assert.Equal("/api/0.6/way/42/history.json", server.Url?.AbsolutePath);
+        Assert.Equal([6, 4, 3, 2, 1], rows.Select(row => row.Version.Version));
+        Assert.Contains("Previous version unavailable", FeatureHistory.Details(rows[0]));
+        Assert.Contains("Restored", FeatureHistory.Details(rows[1]));
+        Assert.Equal("Deleted", Assert.Single(FeatureHistory.Details(rows[2])));
+        Assert.Equal("Node references or order changed", Assert.Single(FeatureHistory.Details(rows[3])));
+        Assert.Equal<FeatureHistory.TagChange>(
+            [new("building", null, "yes"), new("name", "Old", "New"), new("shop", "yes", null)],
+            FeatureHistory.Tags(rows[3])
+        );
+        Assert.Contains("Created", FeatureHistory.Details(rows[4]));
     }
 
     [Theory]

@@ -3,6 +3,18 @@ namespace AtlasForge.Tests;
 public class MapViewTests
 {
     [Fact]
+    public void FeatureLinksUsePublishedObjectTypeAndId()
+    {
+        Assert.Equal("https://www.openstreetmap.org/node/42", WebMap.FeatureLink(Key.N(42))?.AbsoluteUri);
+        Assert.Equal(
+            "https://www.openstreetmap.org/way/42",
+            WebMap.FeatureLink(new(Kind.Way, 42))?.AbsoluteUri
+        );
+        Assert.Null(WebMap.FeatureLink(Key.N(-1)));
+        Assert.Null(WebMap.FeatureLink(null));
+    }
+
+    [Fact]
     public void WebMapsUseTheCurrentCameraForEachLink()
     {
         var camera = new Camera { Center = Mercator.Project(-33.865143, 151.2099), Zoom = 16.75 };

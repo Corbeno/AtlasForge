@@ -111,6 +111,7 @@ public sealed class NavigationPlugin : IAtlasPlugin
         p.Command(bindings.ZoomOutMore, _ => Zoom(-2));
         p.Add("navigation", UiSlot.Map, _ => Navigation());
         p.Add("navigation.open-in", UiSlot.HeaderLeft, WebMap.Menu, 24);
+        WebMap.RegisterFeatureLink(p);
         p.On(EditorEvent.PointerCaptureLost, _ => panning = false);
         p.On(EditorEvent.ToolChanged, _ => panning = false);
         p.On(EditorEvent.OverviewChanged, _ => panning = false);

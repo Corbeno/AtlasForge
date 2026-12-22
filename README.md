@@ -19,6 +19,8 @@ AtlasForge remembers the center and zoom of the last place you viewed, including
 
 Choose **Open in** in the header to view the current area on OpenStreetMap or edit it in Rapid or iD in your default browser. The link includes the map center and zoom. Local files and unsaved edits stay in AtlasForge.
 
+Select a node, way or area to see the last editor and date for the loaded version at the bottom of the inspector. Click **Last edited by** to view public versions, newest first. Choose **Open in OSM** to open the object's OpenStreetMap page in your browser. Both actions send the object type and ID even for local files or when live downloads are paused. New local objects have no published history or page. Live map downloads supplies history and Navigation supplies the browser link.
+
 ## Plugins
 
 Keep the **Bundled** directory beside the executable when copying or distributing AtlasForge. It contains twelve independent plugin DLLs, including the vector renderer, preset archives and shaders. Only the recognized files in this directory are treated as bundled.

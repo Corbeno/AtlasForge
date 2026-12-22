@@ -34,6 +34,18 @@ public readonly record struct Key(Kind Type, long Id)
 /// <param name="Role">How this object participates, such as outer or inner. Use an empty string for no role.</param>
 public record Member(Key Ref, string Role);
 
+/// <summary>Metadata for a published OSM version. Local edits retain their source revision.</summary>
+/// <param name="User">Contributor display name when available.</param>
+/// <param name="Timestamp">Time this version was published.</param>
+/// <param name="Changeset">OSM changeset number.</param>
+/// <param name="Visible">False for a deletion in the version history.</param>
+public sealed record OsmRevision(
+    string? User,
+    DateTimeOffset? Timestamp,
+    long? Changeset,
+    bool Visible = true
+);
+
 /// <summary>Immutable OSM data. Use a with expression to prepare a replacement.</summary>
 public sealed record Feature
 {
@@ -72,6 +84,9 @@ public sealed record Feature
 
     /// <summary>OSM server version. Local edits keep the current version.</summary>
     public int Version { get; init; }
+
+    /// <summary>Published version details, if supplied by the source.</summary>
+    public OsmRevision? Revision { get; init; }
 
     /// <summary>Node position in projected world coordinates. Use Camera.Screen to draw it.</summary>
     public Point Position { get; init; }

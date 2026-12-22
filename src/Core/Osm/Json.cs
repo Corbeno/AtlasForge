@@ -23,6 +23,10 @@ internal sealed record ApiMember(string Type, long Ref, string Role);
 /// <param name="Nodes">Ordered node IDs for ways.</param>
 /// <param name="Tags">Optional key-value pairs.</param>
 /// <param name="Members">Ordered references for relations.</param>
+/// <param name="User">Contributor display name.</param>
+/// <param name="Timestamp">Publication time.</param>
+/// <param name="Changeset">Changeset number.</param>
+/// <param name="Visible">False for a deleted version.</param>
 internal sealed record ApiElement(
     string Type,
     long Id,
@@ -31,7 +35,11 @@ internal sealed record ApiElement(
     double Lon,
     long[]? Nodes,
     Dictionary<string, string>? Tags,
-    ApiMember[]? Members
+    ApiMember[]? Members,
+    string? User,
+    DateTimeOffset? Timestamp,
+    long? Changeset,
+    bool? Visible
 )
 {
     /// <summary>Build an immutable feature. Throws InvalidDataException for an unknown object type.</summary>
@@ -41,11 +49,14 @@ internal sealed record ApiElement(
         return new(
             new(kind, Id),
             Version,
-            kind == Kind.Node ? Osm.NodePosition(Lat, Lon) : default,
+            kind == Kind.Node && Visible != false ? Osm.NodePosition(Lat, Lon) : default,
             Nodes ?? [],
             Tags,
             Members?.Select(m => new Member(new(Osm.ParseKind(m.Type), m.Ref), m.Role)).ToArray()
-        );
+        )
+        {
+            Revision = Osm.Revision(User, Timestamp, Changeset, Visible ?? true),
+        };
     }
 }
 

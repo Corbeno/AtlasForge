@@ -9,6 +9,16 @@ namespace AtlasForge.Core;
 /// <summary>Shared OpenStreetMap conventions and data formats. Run large file operations away from the UI thread.</summary>
 public static partial class Osm
 {
+    internal static OsmRevision? Revision(
+        string? user,
+        DateTimeOffset? timestamp,
+        long? changeset,
+        bool visible
+    ) =>
+        user == null && timestamp == null && changeset == null && visible
+            ? null
+            : new(user, timestamp, changeset, visible);
+
     /// <summary>Read uncompressed OSM XML into features. Merge the result into a document.</summary>
     public static List<Feature> Read(Stream stream)
     {
@@ -36,11 +46,27 @@ public static partial class Osm
                 continue;
             var k = new Key(kind, Id("id"));
             int version = int.Parse(r.GetAttribute("version") ?? "0");
+            var revision = Revision(
+                r.GetAttribute("user"),
+                DateTimeOffset.TryParse(
+                    r.GetAttribute("timestamp"),
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal,
+                    out var time
+                )
+                    ? time
+                    : null,
+                long.TryParse(r.GetAttribute("changeset"), out var changeset) ? changeset : null,
+                r.GetAttribute("visible") != "false"
+            );
             string? action = r.GetAttribute("action");
             if (k.Id < 0 && action != "delete")
                 action = "create";
             Point p = default;
-            if (kind == Kind.Node && (action != "delete" || r.GetAttribute("lat") != null))
+            if (
+                kind == Kind.Node
+                && (action != "delete" && revision?.Visible != false || r.GetAttribute("lat") != null)
+            )
             {
                 double lat = XmlConvert.ToDouble(Req("lat"));
                 double lon = XmlConvert.ToDouble(Req("lon"));
@@ -72,7 +98,9 @@ public static partial class Osm
                             break;
                     }
                 }
-            data.Add(new(k, version, p, refs.ToArray(), tags, members?.ToArray(), action));
+            data.Add(
+                new(k, version, p, refs.ToArray(), tags, members?.ToArray(), action) { Revision = revision }
+            );
         }
         return data;
     }
@@ -108,6 +136,20 @@ public static partial class Osm
             Num("id", f.Key.Id);
             if (f.Version != 0)
                 Num("version", f.Version);
+            if (!diff && f.Revision is { } revision)
+            {
+                if (revision.User != null)
+                    Attr("user", revision.User);
+                if (revision.Timestamp is { } time)
+                    Attr(
+                        "timestamp",
+                        XmlConvert.ToString(time.UtcDateTime, XmlDateTimeSerializationMode.Utc)
+                    );
+                if (revision.Changeset is { } changeset)
+                    Num("changeset", changeset);
+                if (!revision.Visible)
+                    Attr("visible", "false");
+            }
             if (!diff && f.Action is "modify" or "delete")
                 Attr("action", f.Action);
             if (f.Key.Type == Kind.Node)
