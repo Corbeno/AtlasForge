@@ -20,6 +20,7 @@ internal static class BundledPlugins
         "AtlasForge.Bundled.Display",
         "AtlasForge.Bundled.Imagery",
         "AtlasForge.Bundled.Shortcuts",
+        "AtlasForge.Bundled.Buildings",
     ];
 
     internal static string PathFor(string name) =>

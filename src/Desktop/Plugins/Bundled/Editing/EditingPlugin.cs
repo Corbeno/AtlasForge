@@ -11,15 +11,21 @@ using Palette = AtlasForge.Theme;
 namespace AtlasForge;
 
 /// <summary>Registers drawing tools, editing commands and pointer gestures.</summary>
-public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
+public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAreaToolFactory
 {
     internal readonly List<Feature> Draft = [];
     Feature? Drag;
     Point DragAt;
     bool OwnsTool => editor.CurrentTool is DrawingTool;
 
+    IEditorTool IAreaToolFactory.CreateAreaTool(IAreaDrawing behavior) =>
+        new DrawingTool(this, Drawing.Area) { Behavior = behavior };
+
     sealed class DrawingTool(EditingPlugin owner, string id) : IEditorTool, IPendingOperation
     {
+        internal IAreaDrawing? Behavior { get; init; }
+        internal bool IsArea => id == Drawing.Area;
+
         public void Activate(Editor editor) =>
             editor.Surface.Cursor = new(
                 id == Drawing.Select ? StandardCursorType.Arrow : StandardCursorType.Cross
@@ -42,6 +48,11 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         {
             if (owner.transform != null)
                 owner.StopPreview();
+            else if (owner.AreaDrawing != null && owner.Draft.Count > 0)
+            {
+                owner.Draft.Clear();
+                owner.RefreshHint();
+            }
             else
                 owner.editor.FinishTool();
         }
@@ -89,6 +100,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         pluginId = p.Id;
         selectIcon = p.Icon("editing.select", GetType().Assembly, "AtlasForge.Icons.select.svg");
         p.Service<ISnappingService>(this);
+        p.Service<IAreaToolFactory>(this);
         p.Overlay("editing.selection", 300, DrawSelection);
         p.Overlay("editing.draft", 400, DrawDraft);
         p.On(EditorEvent.Starting, e =>
@@ -99,7 +111,12 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         p.On(EditorEvent.Closed, e => e.Surface.PointerExited -= LeaveMap);
         foreach (var tool in Drawing.All)
         {
-            p.Tool(tool, new DrawingTool(this, tool), tool == Drawing.Select);
+            p.Tool(
+                tool,
+                new DrawingTool(this, tool),
+                tool == Drawing.Select,
+                new() { DiscardOnModeSwitch = tool is Drawing.Way or Drawing.Area }
+            );
             p.Command(bindings.ForTool(tool), e => e.ActivateTool(tool));
         }
         p.Command(bindings.Undo, _ => History(false));
@@ -190,6 +207,15 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
         editor.Select(null);
     }
 
+    bool DrawingArea => editor.CurrentTool is DrawingTool { IsArea: true };
+    IAreaDrawing? AreaDrawing => (editor.CurrentTool as DrawingTool)?.Behavior;
+
+    Point DraftPosition(Shape? hit)
+    {
+        var candidate = hit?.Data.Position ?? editor.Camera.World(editor.Mouse);
+        return AreaDrawing?.Project(Draft.AsReadOnly(), candidate) ?? candidate;
+    }
+
     void Place(KeyModifiers mods, int clicks)
     {
         if (editor.ActiveTool == Drawing.Point)
@@ -214,7 +240,15 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
             return;
         }
         var hit = SnapAt(editor.Mouse, mods);
-        var n = hit?.Data ?? editor.Doc.Node(editor.Camera.World(editor.Mouse));
+        var position = DraftPosition(hit);
+        if (AreaDrawing != null && Draft.Count >= 3 && position == Draft[0].Position)
+        {
+            Finish(true);
+            return;
+        }
+        var n = hit != null && hit.Data.Position == position ? hit.Data : editor.Doc.Node(position);
+        if (AreaDrawing != null && Draft.LastOrDefault()?.Position == position)
+            return;
         if (Draft.LastOrDefault()?.Key == n.Key && Draft.Count >= 2)
         {
             Finish();
@@ -475,14 +509,21 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
     /// <param name="close">Join the last node to the first even for a way. Areas always close.</param>
     void Finish(bool close)
     {
-        if (editor.ActiveTool is not (Drawing.Way or Drawing.Area))
+        if (editor.ActiveTool != Drawing.Way && !DrawingArea)
             return;
         var ids = Draft.Select(n => n.Key.Id).ToList();
-        bool area = editor.ActiveTool == Drawing.Area;
+        bool area = DrawingArea;
         if (ids.Distinct().Count() < (area || close ? 3 : 2))
         {
             hint.Text = "Add more distinct nodes";
             return;
+        }
+        var policy = AreaDrawing;
+        Feature? corner = null;
+        if (policy?.ClosingCorner(Draft.AsReadOnly()) is { } extra)
+        {
+            corner = editor.Doc.Node(extra);
+            ids.Add(corner.Key.Id);
         }
         if ((close || area) && ids[^1] != ids[0])
             ids.Add(ids[0]);
@@ -495,15 +536,24 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
                         ? [.. ids.AsEnumerable().Reverse().SkipLast(1), .. extension.Nodes]
                         : [.. extension.Nodes, .. ids.Skip(1)],
                 };
+        if (policy != null)
+            way = way with { Tags = policy.Tags };
         var additions = Draft
+            .Concat(corner == null ? [] : new[] { corner })
             .Where(n => !editor.Doc.Items.ContainsKey(n.Key))
             .DistinctBy(n => n.Key)
             .Append(way)
             .ToArray();
         editor.Doc.Commit(additions, origin: pluginId);
-        editor.FinishTool();
+        if (policy?.KeepActiveAfterDrawing == true)
+        {
+            Draft.Clear();
+            RefreshHint();
+        }
+        else
+            editor.FinishTool();
         editor.RefreshDocument();
-        editor.Select(way.Key);
+        editor.Select(policy?.SelectAfterDrawing == false ? null : way.Key);
     }
 
     void UpdateTool(string? mode)
@@ -533,8 +583,8 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService
             hint.Text = transform.Name + " · Click to apply";
             return;
         }
-        finish.IsVisible = editor.ActiveTool is Drawing.Way or Drawing.Area;
-        finish.IsEnabled = Draft.Count >= (editor.ActiveTool == Drawing.Area ? 3 : 2);
+        finish.IsVisible = editor.ActiveTool == Drawing.Way || DrawingArea;
+        finish.IsEnabled = Draft.Count >= (DrawingArea ? 3 : 2);
         hint.Text =
             editor.ActiveTool == Drawing.Point ? "Click to add a node"
             : Draft.Count == 0 ? "Click to start drawing"

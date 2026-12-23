@@ -272,6 +272,8 @@ AtlasForge.Core AtlasForge.Core.PluginValue Public, Static, HideBySig, SpecialNa
 AtlasForge.Core AtlasForge.Core.PluginValue Public, Virtual, HideBySig Boolean Equals(System.Object) (obj)
 AtlasForge.Core AtlasForge.Core.PluginValue Public, Virtual, HideBySig Int32 GetHashCode() ()
 AtlasForge.Core AtlasForge.Core.PluginValue Public, Virtual, HideBySig System.String ToString() ()
+AtlasForge.Core AtlasForge.Core.PolygonUnion : System.Object Public, Abstract, Sealed, BeforeFieldInit
+AtlasForge.Core AtlasForge.Core.PolygonUnion Public, Static, HideBySig Avalonia.Point[] Join(System.Collections.Generic.IReadOnlyList`1[Avalonia.Point], System.Collections.Generic.IEnumerable`1[AtlasForge.Core.Shape], System.Collections.Generic.List`1[AtlasForge.Core.Key] ByRef) (outline,candidates,joined)
 AtlasForge.Core AtlasForge.Core.Shape : System.Object Public, BeforeFieldInit System.IEquatable`1[AtlasForge.Core.Shape]
 AtlasForge.Core AtlasForge.Core.Shape Family, HideBySig, SpecialName, RTSpecialName Void .ctor(AtlasForge.Core.Shape) (original)
 AtlasForge.Core AtlasForge.Core.Shape Family, Virtual, HideBySig, VtableLayoutMask Boolean PrintMembers(System.Text.StringBuilder) (builder)
@@ -308,6 +310,7 @@ AtlasForge.Core AtlasForge.Core.SpatialIndex Public, HideBySig AtlasForge.Core.C
 AtlasForge.Core AtlasForge.Core.SpatialIndex Public, HideBySig AtlasForge.Core.Shape Pick(Avalonia.Point, Double, Boolean, Boolean, Double) (p,radius,nodesOnly=False,waysOnly=False,areaInset=0)
 AtlasForge.Core AtlasForge.Core.SpatialIndex Public, HideBySig AtlasForge.Core.Shape[] CellShapes(AtlasForge.Core.Cell) (cell)
 AtlasForge.Core AtlasForge.Core.SpatialIndex Public, HideBySig System.Collections.Generic.IEnumerable`1[AtlasForge.Core.Feature] Enclosed(Avalonia.Rect) (bounds)
+AtlasForge.Core AtlasForge.Core.SpatialIndex Public, HideBySig System.Collections.Generic.IEnumerable`1[AtlasForge.Core.Shape] Intersecting(Avalonia.Rect) (bounds)
 AtlasForge.Core AtlasForge.Core.SpatialIndex Public, HideBySig Void InvalidateAll() ()
 AtlasForge.Core AtlasForge.Core.SpatialIndex Public, HideBySig, SpecialName System.Collections.Generic.IEnumerable`1[AtlasForge.Core.Cell] get_Cells() ()
 AtlasForge.Core AtlasForge.Core.SpatialIndex Public, HideBySig, SpecialName System.Collections.Generic.IReadOnlyDictionary`2[AtlasForge.Core.Key,AtlasForge.Core.Shape] get_Shapes() ()
@@ -372,6 +375,7 @@ AtlasForge.PluginApi AtlasForge.Editor Public Avalonia.Point Mouse
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig AtlasForge.Shortcut GetShortcut(System.String) (id)
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig AtlasForge.UiIcon GetIcon(System.String) (id)
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig Avalonia.Controls.Button CommandButton(System.String, AtlasForge.UiIcon, AtlasForge.Shortcut, Boolean, Boolean) (title,icon,shortcut,accent=False,flat=False)
+AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig Boolean ActivateMode(System.String) (id)
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig Boolean ActivateTool(System.String) (id)
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig Boolean ApplyPendingEdits() ()
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig Boolean DispatchShortcut(AtlasForge.ShortcutScope, Avalonia.Input.KeyEventArgs) (scope,key)
@@ -424,6 +428,7 @@ AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig Void SetPreference[T](S
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig Void View(Boolean) (remember=True)
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig, SpecialName AtlasForge.Core.Camera get_Camera() ()
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig, SpecialName AtlasForge.Core.Document get_Doc() ()
+AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig, SpecialName AtlasForge.EditorMode get_ActiveMode() ()
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig, SpecialName AtlasForge.IDataSource get_DataSource() ()
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig, SpecialName AtlasForge.IEditorTool get_CurrentTool() ()
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig, SpecialName AtlasForge.IPendingOperation get_PendingOperation() ()
@@ -440,6 +445,7 @@ AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig, SpecialName Boolean ge
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig, SpecialName Boolean get_IsLocal() ()
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig, SpecialName Boolean get_Unsaved() ()
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig, SpecialName Boolean get_UseDefaultSettingsEscape() ()
+AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig, SpecialName System.Collections.Generic.IEnumerable`1[AtlasForge.EditorMode] get_Modes() ()
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig, SpecialName System.Collections.Generic.IEnumerable`1[AtlasForge.Shortcut] get_Shortcuts() ()
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig, SpecialName System.Collections.Generic.IEnumerable`1[System.String] get_Commands() ()
 AtlasForge.PluginApi AtlasForge.Editor Public, HideBySig, SpecialName System.Collections.Generic.IEnumerable`1[System.String] get_Tools() ()
@@ -466,6 +472,7 @@ AtlasForge.PluginApi AtlasForge.EditorEvent Public, Static, Literal, HasDefault 
 AtlasForge.PluginApi AtlasForge.EditorEvent Public, Static, Literal, HasDefault AtlasForge.EditorEvent DocumentReplaced=8
 AtlasForge.PluginApi AtlasForge.EditorEvent Public, Static, Literal, HasDefault AtlasForge.EditorEvent DocumentSaved=10
 AtlasForge.PluginApi AtlasForge.EditorEvent Public, Static, Literal, HasDefault AtlasForge.EditorEvent InspectorClearing=17
+AtlasForge.PluginApi AtlasForge.EditorEvent Public, Static, Literal, HasDefault AtlasForge.EditorEvent ModeChanged=19
 AtlasForge.PluginApi AtlasForge.EditorEvent Public, Static, Literal, HasDefault AtlasForge.EditorEvent Opened=6
 AtlasForge.PluginApi AtlasForge.EditorEvent Public, Static, Literal, HasDefault AtlasForge.EditorEvent Opening=1
 AtlasForge.PluginApi AtlasForge.EditorEvent Public, Static, Literal, HasDefault AtlasForge.EditorEvent OverviewChanged=18
@@ -479,6 +486,28 @@ AtlasForge.PluginApi AtlasForge.EditorEvent Public, Static, Literal, HasDefault 
 AtlasForge.PluginApi AtlasForge.EditorEvent Public, Static, Literal, HasDefault AtlasForge.EditorEvent Tick=4
 AtlasForge.PluginApi AtlasForge.EditorEvent Public, Static, Literal, HasDefault AtlasForge.EditorEvent ToolChanged=12
 AtlasForge.PluginApi AtlasForge.EditorEvent Public, Static, Literal, HasDefault AtlasForge.EditorEvent ViewChanged=7
+AtlasForge.PluginApi AtlasForge.EditorMode : System.Object Public, Sealed, BeforeFieldInit System.IEquatable`1[AtlasForge.EditorMode]
+AtlasForge.PluginApi AtlasForge.EditorMode Public, Final, Virtual, HideBySig, VtableLayoutMask Boolean Equals(AtlasForge.EditorMode) (other)
+AtlasForge.PluginApi AtlasForge.EditorMode Public, HideBySig AtlasForge.EditorMode <Clone>$() ()
+AtlasForge.PluginApi AtlasForge.EditorMode Public, HideBySig Void Deconstruct(System.String ByRef, System.String ByRef, System.String ByRef, AtlasForge.UiIcon ByRef, System.String ByRef, System.Object ByRef) (Id,Name,Description,Icon,EntryTool,Behavior)
+AtlasForge.PluginApi AtlasForge.EditorMode Public, HideBySig, SpecialName AtlasForge.UiIcon get_Icon() ()
+AtlasForge.PluginApi AtlasForge.EditorMode Public, HideBySig, SpecialName System.Object get_Behavior() ()
+AtlasForge.PluginApi AtlasForge.EditorMode Public, HideBySig, SpecialName System.String get_Description() ()
+AtlasForge.PluginApi AtlasForge.EditorMode Public, HideBySig, SpecialName System.String get_EntryTool() ()
+AtlasForge.PluginApi AtlasForge.EditorMode Public, HideBySig, SpecialName System.String get_Id() ()
+AtlasForge.PluginApi AtlasForge.EditorMode Public, HideBySig, SpecialName System.String get_Name() ()
+AtlasForge.PluginApi AtlasForge.EditorMode Public, HideBySig, SpecialName Void set_Behavior(System.Object) (value)
+AtlasForge.PluginApi AtlasForge.EditorMode Public, HideBySig, SpecialName Void set_Description(System.String) (value)
+AtlasForge.PluginApi AtlasForge.EditorMode Public, HideBySig, SpecialName Void set_EntryTool(System.String) (value)
+AtlasForge.PluginApi AtlasForge.EditorMode Public, HideBySig, SpecialName Void set_Icon(AtlasForge.UiIcon) (value)
+AtlasForge.PluginApi AtlasForge.EditorMode Public, HideBySig, SpecialName Void set_Id(System.String) (value)
+AtlasForge.PluginApi AtlasForge.EditorMode Public, HideBySig, SpecialName Void set_Name(System.String) (value)
+AtlasForge.PluginApi AtlasForge.EditorMode Public, HideBySig, SpecialName, RTSpecialName Void .ctor(System.String, System.String, System.String, AtlasForge.UiIcon, System.String, System.Object) (Id,Name,Description,Icon,EntryTool=null,Behavior=null)
+AtlasForge.PluginApi AtlasForge.EditorMode Public, Static, HideBySig, SpecialName Boolean op_Equality(AtlasForge.EditorMode, AtlasForge.EditorMode) (left,right)
+AtlasForge.PluginApi AtlasForge.EditorMode Public, Static, HideBySig, SpecialName Boolean op_Inequality(AtlasForge.EditorMode, AtlasForge.EditorMode) (left,right)
+AtlasForge.PluginApi AtlasForge.EditorMode Public, Virtual, HideBySig Boolean Equals(System.Object) (obj)
+AtlasForge.PluginApi AtlasForge.EditorMode Public, Virtual, HideBySig Int32 GetHashCode() ()
+AtlasForge.PluginApi AtlasForge.EditorMode Public, Virtual, HideBySig System.String ToString() ()
 AtlasForge.PluginApi AtlasForge.IAtlasPlugin :  Public, ClassSemanticsMask, Abstract, BeforeFieldInit
 AtlasForge.PluginApi AtlasForge.IAtlasPlugin Public, Virtual, HideBySig, VtableLayoutMask, Abstract Void Configure(AtlasForge.PluginBuilder) (plugin)
 AtlasForge.PluginApi AtlasForge.IBackgroundLayer :  Public, ClassSemanticsMask, Abstract, BeforeFieldInit
@@ -538,6 +567,13 @@ AtlasForge.PluginApi AtlasForge.MapLayer Public, HideBySig, SpecialName System.S
 AtlasForge.PluginApi AtlasForge.MapLayer Public, HideBySig, SpecialName System.String get_Title() ()
 AtlasForge.PluginApi AtlasForge.MapLayer Public, HideBySig, SpecialName Void set_Opacity(Double) (value)
 AtlasForge.PluginApi AtlasForge.MapLayer Public, HideBySig, SpecialName Void set_Visible(Boolean) (value)
+AtlasForge.PluginApi AtlasForge.ModeSession : System.Object Public, Sealed, BeforeFieldInit
+AtlasForge.PluginApi AtlasForge.ModeSession Public, HideBySig Void Command(System.String, System.Action`1[AtlasForge.Editor], AtlasForge.Shortcut) (id,run,shortcut=null)
+AtlasForge.PluginApi AtlasForge.ModeSession Public, HideBySig Void Control(AtlasForge.UiSlot, Avalonia.Controls.Control) (slot,control)
+AtlasForge.PluginApi AtlasForge.ModeSession Public, HideBySig Void Hide(System.String) (id)
+AtlasForge.PluginApi AtlasForge.ModeSession Public, HideBySig Void OnExit(System.Action) (action)
+AtlasForge.PluginApi AtlasForge.ModeSession Public, HideBySig Void Tool(System.String, AtlasForge.IEditorTool, AtlasForge.ToolOptions) (id,tool,options=null)
+AtlasForge.PluginApi AtlasForge.ModeSession Public, HideBySig, SpecialName AtlasForge.Editor get_Editor() ()
 AtlasForge.PluginApi AtlasForge.OptionalCapabilityAttribute : System.Attribute Public, Sealed, BeforeFieldInit
 AtlasForge.PluginApi AtlasForge.OptionalCapabilityAttribute Public, HideBySig, SpecialName System.String get_Id() ()
 AtlasForge.PluginApi AtlasForge.OptionalCapabilityAttribute Public, HideBySig, SpecialName System.String get_Version() ()
@@ -570,6 +606,7 @@ AtlasForge.PluginApi AtlasForge.PluginBuilder Public, HideBySig Void Inspector(S
 AtlasForge.PluginApi AtlasForge.PluginBuilder Public, HideBySig Void Layer(System.String, System.String, AtlasForge.IMapLayer, Int32, System.String, Boolean) (id,title,source,order=100,attribution=,visible=True)
 AtlasForge.PluginApi AtlasForge.PluginBuilder Public, HideBySig Void MapStyle(System.String, Int32, System.Func`3[AtlasForge.Core.Shape,AtlasForge.Rendering.FeatureStyle,AtlasForge.Rendering.FeatureStyle]) (id,order,apply)
 AtlasForge.PluginApi AtlasForge.PluginBuilder Public, HideBySig Void MeshLayer(System.String, AtlasForge.Rendering.MeshLayer) (id,layer)
+AtlasForge.PluginApi AtlasForge.PluginBuilder Public, HideBySig Void Mode(AtlasForge.EditorMode, System.Action`1[AtlasForge.ModeSession]) (mode,enter)
 AtlasForge.PluginApi AtlasForge.PluginBuilder Public, HideBySig Void On(AtlasForge.EditorEvent, System.Action`1[AtlasForge.Editor]) (when,run)
 AtlasForge.PluginApi AtlasForge.PluginBuilder Public, HideBySig Void OnDocumentChanged(System.Action`2[AtlasForge.Editor,AtlasForge.Core.DocumentChange]) (run)
 AtlasForge.PluginApi AtlasForge.PluginBuilder Public, HideBySig Void Overlay(System.String, Int32, System.Action`2[AtlasForge.Editor,Avalonia.Media.DrawingContext], System.Func`3[AtlasForge.Editor,Avalonia.Point,System.Nullable`1[AtlasForge.Core.Key]]) (id,order,draw,pick=null)
@@ -696,8 +733,10 @@ AtlasForge.PluginApi AtlasForge.ToolOptions Public, Final, Virtual, HideBySig, V
 AtlasForge.PluginApi AtlasForge.ToolOptions Public, HideBySig AtlasForge.ToolOptions <Clone>$() ()
 AtlasForge.PluginApi AtlasForge.ToolOptions Public, HideBySig Void Deconstruct(Boolean ByRef, Boolean ByRef) (AllowOverview,PreserveSelection)
 AtlasForge.PluginApi AtlasForge.ToolOptions Public, HideBySig, SpecialName Boolean get_AllowOverview() ()
+AtlasForge.PluginApi AtlasForge.ToolOptions Public, HideBySig, SpecialName Boolean get_DiscardOnModeSwitch() ()
 AtlasForge.PluginApi AtlasForge.ToolOptions Public, HideBySig, SpecialName Boolean get_PreserveSelection() ()
 AtlasForge.PluginApi AtlasForge.ToolOptions Public, HideBySig, SpecialName Void set_AllowOverview(Boolean) (value)
+AtlasForge.PluginApi AtlasForge.ToolOptions Public, HideBySig, SpecialName Void set_DiscardOnModeSwitch(Boolean) (value)
 AtlasForge.PluginApi AtlasForge.ToolOptions Public, HideBySig, SpecialName Void set_PreserveSelection(Boolean) (value)
 AtlasForge.PluginApi AtlasForge.ToolOptions Public, HideBySig, SpecialName, RTSpecialName Void .ctor(Boolean, Boolean) (AllowOverview=False,PreserveSelection=False)
 AtlasForge.PluginApi AtlasForge.ToolOptions Public, Static, HideBySig, SpecialName Boolean op_Equality(AtlasForge.ToolOptions, AtlasForge.ToolOptions) (left,right)

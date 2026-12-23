@@ -88,7 +88,7 @@ partial class Editor
         Doc.Changed += DocumentUpdated;
         documentName = name;
         plugins.Notify(EditorEvent.DocumentReplaced, this);
-        ResetTool();
+        ResetTool(Camera.Overview ? null : ActiveMode?.EntryTool);
         Map.Rebuild(Doc.Index);
         View();
     }

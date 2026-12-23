@@ -452,6 +452,14 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         {
             Builder = p;
             p.Tool("probe", this, options: new(AllowOverview: true, PreserveSelection: true));
+            p.Mode(new("probe.inspect", "Inspect", "Inspect geometry", "home"), session =>
+            {
+                session.Command("probe.identify", e => e.Select(null));
+                session.Control(UiSlot.Tools, Ui.Note("Inspect"));
+            });
+            p.Mode(new("probe.review", "Review", "Review changes", "home"), session =>
+                session.Command("probe.review", e => e.Select(null))
+            );
             p.Dock("probe.tab", "Test", DockSide.Left, _ => Ui.Note("Tab"));
             p.Layer("probe.layer", "Test", this);
             p.FeatureTitle("probe.title", 10, _ => "Probe feature");
@@ -494,8 +502,13 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         foreach (var id in Isolated().Entries.Select(entry => entry.Id))
         {
             var isolated = Isolated();
+            var required = isolated
+                .Entries.Single(e => e.Id == id)
+                .Manifest.Dependencies.Where(d => !d.Optional)
+                .Select(d => d.Id)
+                .ToHashSet();
             foreach (var entry in isolated.Entries)
-                entry.Enabled = entry.Id == id;
+                entry.Enabled = entry.Id == id || required.Contains(entry.Id);
             var window = new SmokeEditor(isolated)
             {
                 ShowInTaskbar = false,
@@ -630,7 +643,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                     || window.DataSource?.Online == true
                 )
                     throw new Exception($"Unexpected layer or network activity with {id} enabled");
-                if (isolated.Entries.Single(e => e.Enabled).Error is string error)
+                if (isolated.Entries.Single(e => e.Id == id).Error is string error)
                     throw new Exception($"Isolated plugin {id}: {error}");
             }
             finally
@@ -702,6 +715,15 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                 || !probe.Calls.SequenceEqual(["activate", "input", "input", "cancel", "exit"])
             )
                 throw new Exception("Plugin tool lifecycle failed");
+            if (
+                !shell.ActivateMode("probe.inspect")
+                || !shell.HasCommand("probe.identify")
+                || !shell.ActivateMode("probe.review")
+                || shell.HasCommand("probe.identify")
+                || !shell.ActivateMode(null)
+                || shell.HasCommand("probe.review")
+            )
+                throw new Exception("Mode contributions leaked");
             var pending = shell.AnalyzeAsync(
                 (items, _) => items.Count,
                 _ => throw new Exception("Published stale analysis")
@@ -841,6 +863,10 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                 PluginHost.Log("Dependency approvals and dependent disable review passed.");
             }
             await CheckDependencies();
+            // Pick independent plugins explicitly. Import order may put a dependent first.
+            var toggled = new[] { "files", "changes" }
+                .Select(id => configuration.Entries.Single(e => e.Id == id))
+                .ToArray();
             async Task ClickDone(bool change, bool revert = false)
             {
                 var window = shell.SettingsDialog();
@@ -849,8 +875,12 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                 window.UpdateLayout();
                 if (change)
                 {
-                    foreach (var box in window.GetVisualDescendants().OfType<CheckBox>().Take(2))
+                    foreach (var entry in toggled)
                     {
+                        var box = window
+                            .GetVisualDescendants()
+                            .OfType<CheckBox>()
+                            .Single(b => b.Content as string == entry.Name);
                         box.IsChecked = !box.IsChecked;
                         if (revert)
                             box.IsChecked = !box.IsChecked;
@@ -880,7 +910,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                 .First(b => b.IsCancel)
                 .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            if (shell.Commands.Any() || configuration.Entries.Take(2).Any(e => !e.Enabled))
+            if (shell.Commands.Any() || toggled.Any(e => !e.Enabled))
                 throw new Exception("Deferring restart lost settings or changed the active plugins");
             await ClickDone(false);
             if (shell.OwnedWindows.Any())
@@ -1330,6 +1360,295 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         Replace(new Document(), "UI checks", false);
         void PressMapKey(Avalonia.Input.Key key) =>
             Keys(Surface, new KeyEventArgs { Key = key, Source = Surface });
+        Button WithTip(string tip) =>
+            this.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == tip);
+        Test(ActiveMode == null, "Start in Standard");
+        var selector = WithTip("Choose mode");
+        var modesMenu = (Flyout)selector.Flyout!;
+        modesMenu.ShowAt(selector);
+        await Task.Delay(100);
+        void CaptureMenu(Flyout flyout, string file)
+        {
+            var content = (Control)flyout.Content!;
+            var presenter = content.GetVisualAncestors().OfType<FlyoutPresenter>().First();
+            using var bitmap = new RenderTargetBitmap(
+                new((int)presenter.Bounds.Width, (int)presenter.Bounds.Height)
+            );
+            bitmap.Render(presenter);
+            bitmap.Save(file);
+        }
+        CaptureMenu(modesMenu, "modes.png");
+        var like = ((Control)modesMenu.Content!)
+            .GetVisualDescendants()
+            .OfType<Button>()
+            .Single(b => ToolTip.GetTip(b) as string == "Add favorite");
+        like.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+        WithTip("Buildings").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Test(ActiveTool == "buildings.rectangle", "Enter Buildings from favorite");
+        UpdateLayout();
+        var picker = WithTip("Building type and tags");
+        var buildingBar = picker.GetVisualAncestors().OfType<WrapPanel>().First();
+        var squareToggle = buildingBar
+            .GetVisualDescendants()
+            .OfType<CheckBox>()
+            .Single(c => c.Content as string == "Auto square");
+        var mergeToggle = buildingBar
+            .GetVisualDescendants()
+            .OfType<CheckBox>()
+            .Single(c => c.Content as string == "Auto merge");
+        mergeToggle.IsChecked = false;
+        Test(!Preferences.Get("buildings.merge", true), "Toolbar merge toggle");
+        mergeToggle.IsChecked = true;
+        void CaptureToolbar(string name)
+        {
+            UpdateLayout();
+            var card = buildingBar.GetVisualAncestors().OfType<Border>().First();
+            using var image = new RenderTargetBitmap(
+                new((int)Math.Ceiling(card.Bounds.Width), (int)Math.Ceiling(card.Bounds.Height))
+            );
+            image.Render(card);
+            image.Save(name);
+        }
+        CaptureToolbar("building-bar.png");
+        var fullWidth = buildingBar.MaxWidth;
+        buildingBar.MaxWidth = 580;
+        CaptureToolbar("building-bar-compact.png");
+        Test(
+            buildingBar.Bounds.Height is > 50 and < 90 && buildingBar.Bounds.Width <= 580,
+            "Building controls wrap on narrow maps"
+        );
+        buildingBar.MaxWidth = fullWidth;
+        UpdateLayout();
+        var menu = (Flyout)picker.Flyout!;
+        menu.ShowAt(picker);
+        await Task.Delay(100);
+        CaptureMenu(menu, "buildings.png");
+        async Task MenuClick(string label)
+        {
+            var button = ((Control)menu.Content!)
+                .GetVisualDescendants()
+                .OfType<Button>()
+                .Single(b =>
+                    ToolTip.GetTip(b) as string == label
+                    || b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == label)
+                );
+            button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+        }
+        await MenuClick("All types");
+        CaptureMenu(menu, "building-types.png");
+        await MenuClick("Back to building types");
+        await MenuClick("Edit tags");
+        CaptureMenu(menu, "building-tags.png");
+        var fields = ((Control)menu.Content!).GetVisualDescendants().OfType<TextBox>().ToArray();
+        fields[0].Text = "building=garage\nroof:shape=flat";
+        fields[1].Text = "Flat garage";
+        await Task.Delay(80);
+        await MenuClick("Save preset and apply");
+        Test(
+            Preferences
+                .Get("buildings.configurations", new Dictionary<string, string>())
+                .ContainsKey("Flat garage"),
+            "Save custom building preset"
+        );
+        menu.ShowAt(picker);
+        await Task.Delay(100);
+        CaptureMenu(menu, "building-saved.png");
+        var house = ((Control)menu.Content!)
+            .GetVisualDescendants()
+            .OfType<Button>()
+            .Single(b => ToolTip.GetTip(b) as string == "building=house");
+        house.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Test(Preferences.Get("buildings.tags", "") == "building=house", "Remember selected building type");
+        Run("buildings.square");
+        Test(
+            squareToggle.IsChecked == false && !Preferences.Get("buildings.autoSquare", true),
+            "Toggle auto-square"
+        );
+        Run("buildings.square");
+        foreach (
+            var (command, key, tool) in new[]
+            {
+                ("Point", Avalonia.Input.Key.D1, "editing.point"),
+                ("Way", Avalonia.Input.Key.D2, "editing.way"),
+            }
+        )
+        {
+            UpdateLayout();
+            WithTip(GetShortcut(command)!.Tip)
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Test(ActiveTool == tool, $"Buildings toolbar activates {command}");
+            PressMapKey(Avalonia.Input.Key.D5);
+            PressMapKey(key);
+            Test(ActiveTool == tool, $"Buildings shortcut activates {command}");
+            Click(new(200, 200));
+            if (key == Avalonia.Input.Key.D2)
+            {
+                Click(new(300, 200));
+                Run("Finish");
+            }
+            Test(
+                ActiveMode?.Id == "buildings.trace"
+                    && Selected is { } drawn
+                    && Doc.Find(drawn) is { Closed: false } feature
+                    && feature.Get("building") == "",
+                $"Normal {command} drawing in Buildings"
+            );
+            Run("Undo");
+            PressMapKey(Avalonia.Input.Key.D5);
+        }
+        Click(new(200, 200));
+        Click(new(300, 200));
+        Test(
+            ActivateMode(null) && PendingOperation == null && Doc.Items.Count == 0,
+            "Switch discards rectangle"
+        );
+        PressMapKey(Avalonia.Input.Key.D2);
+        Click(new(200, 200));
+        Click(new(300, 200));
+        Test(
+            PendingOperation != null && ActivateMode("buildings.trace") && PendingOperation == null,
+            "Switch discards line"
+        );
+        PressMapKey(Avalonia.Input.Key.D4);
+        Test(ActiveTool == "buildings.squared-area", "Squared Area shortcut");
+        Click(new(200, 200));
+        Click(new(300, 200));
+        Click(new(300, 300));
+        Test(
+            PendingOperation != null
+                && ActivateMode(null)
+                && PendingOperation == null
+                && Doc.UndoCount == 0
+                && Doc.Items.Count == 0,
+            "Switch discards area without committing it"
+        );
+        Test(ActivateMode("buildings.trace"), "Return to Buildings");
+        Click(new(200, 200));
+        PressMapKey(Avalonia.Input.Key.Escape);
+        Test(PendingOperation == null && ActiveTool == "buildings.rectangle", "Cancel rectangle");
+        Click(new(200, 200));
+        Click(new(300, 200));
+        Click(new(300, 300));
+        var firstBuilding = Doc.Items.Values.Single(f => f.Closed);
+        Test(firstBuilding.Get("building") == "house" && Selected == null, "Building tags and selection");
+        foreach (var bypass in new[] { false, true })
+        {
+            var modifier = bypass ? KeyModifiers.Alt : KeyModifiers.None;
+            Click(new(204, 305), mods: modifier);
+            var start = PendingOperation!.PreviewPoints.Single();
+            Test(
+                (start == Doc.Index.Shapes[firstBuilding.Key].Points[3]) != bypass,
+                "First corner snap and Alt bypass"
+            );
+            Click(new(296, 304), mods: modifier);
+            var end = PendingOperation!.PreviewPoints.Last();
+            Test(
+                (end == Doc.Index.Shapes[firstBuilding.Key].Points[2]) != bypass,
+                "Second corner takes priority over parallel alignment unless Alt is held"
+            );
+            PressMapKey(Avalonia.Input.Key.Escape);
+            Click(new(200, 300));
+            Click(new(211, 204), mods: modifier);
+            Test(
+                (PendingOperation!.PreviewPoints.Last() == Doc.Index.Shapes[firstBuilding.Key].Points[0])
+                    != bypass,
+                "Projected endpoint reaches corner outside pointer radius"
+            );
+            PressMapKey(Avalonia.Input.Key.Escape);
+            Click(new(210, 305), mods: modifier);
+            Click(new(290, 307), mods: modifier);
+            var wall = PendingOperation!.PreviewPoints.ToArray();
+            Test(
+                (wall[0].Y == Doc.Index.Shapes[firstBuilding.Key].Points[3].Y) != bypass,
+                "First edge snap and Alt bypass"
+            );
+            Test((wall[0].Y == wall[1].Y) != bypass, "Nearby wall alignment and Alt bypass");
+            Click(new(290, 370));
+            Test(
+                Doc.Items.Values.Count(f => f.Closed) == (bypass ? 2 : 1),
+                "Shared walls merge and gaps remain separate"
+            );
+            Run("Undo");
+        }
+        Click(new(250, 250));
+        Click(new(350, 250));
+        Click(new(350, 350));
+        Test(Doc.Items.Values.Single(f => f.Closed).Nodes.Length == 9, "Merged footprint");
+        Run("Undo");
+        Test(Doc.Find(firstBuilding.Key) != null && Doc.Items.Count == 5, "Restore building");
+        PressMapKey(Avalonia.Input.Key.Escape);
+        Select(firstBuilding.Key);
+        PressMapKey(Avalonia.Input.Key.D5);
+        Test(ActiveTool == "buildings.rectangle", "Rectangle shortcut");
+        Click(new(420, 200));
+        Click(new(500, 300));
+        Test(Doc.Items.Count == 10, "Two-click aligned rectangle");
+        PressMapKey(Avalonia.Input.Key.D3);
+        Click(new(200, 400));
+        Click(new(300, 400));
+        Click(new(306, 490));
+        Run("Finish");
+        Test(
+            Selected is { } selected
+                && Doc.Find(selected) is { } original
+                && original.Nodes.Length == 4
+                && original.Get("area") == "yes"
+                && original.Get("building") == ""
+                && Math.Abs(Camera.Screen(Doc.Index.Shapes[selected].Points[2]).X - 306) < 0.1,
+            "Ordinary Area keeps geometry and tags in Buildings mode"
+        );
+        Run("Undo");
+        UpdateLayout();
+        WithTip(GetShortcut("buildings.squared-area")!.Tip)
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Test(ActiveTool == "buildings.squared-area", "Select Squared Area");
+        Click(new(200, 400));
+        Click(new(300, 400));
+        Click(new(306, 490));
+        Run("Finish");
+        Test(
+            Doc.Items.Values.Count(f => f.Closed && f.Get("building") == "house" && f.Nodes.Length == 5) == 3
+                && Selected == null,
+            "Squared area"
+        );
+        foreach (var offset in new[] { -18, 18 })
+        {
+            Test(ActiveTool == "buildings.squared-area" && PendingOperation == null, "Ready for next area");
+            var x = offset < 0 ? 370 : 530;
+            Click(new(x, 400));
+            Click(new(x + 100, 400));
+            Click(new(x + 100, 490));
+            Click(new(x + offset, 490));
+            var corner = PendingOperation!.PreviewPoints.Last();
+            Test(Math.Abs(Camera.Screen(corner).X - x) < 0.01, "Snap closing corner from either side");
+            var before = Doc.Items.Count;
+            PressMapKey(Avalonia.Input.Key.Enter);
+            Test(
+                ActiveTool == "buildings.squared-area"
+                    && PendingOperation == null
+                    && Selected == null
+                    && Doc.Items.Count == before + 5
+                    && Doc.Index.Shapes.Values.Any(s =>
+                        s.Data.Closed && s.Points.Length == 5 && s.Points[3] == corner
+                    ),
+                "Enter commits four corners and keeps Squared Area active"
+            );
+        }
+        Test(
+            ActivateMode(null)
+                && !Tools.Contains("buildings.rectangle")
+                && !Tools.Contains("buildings.squared-area")
+                && !HasCommand("buildings.squared-area")
+                && Required<EditingPlugin>().modes[3].IsEffectivelyVisible
+                && !HasCommand("buildings.square")
+                && ActivateMode("buildings.trace")
+                && ActivateMode(null),
+            "Leave and reenter Buildings"
+        );
+        Program.Log("Modes, building rectangles, merge undo, alignment and area defaults passed.");
+        Replace(new Document(), "UI checks", false);
         PressMapKey(Avalonia.Input.Key.D1);
         UpdateLayout();
         var canvas = Map.Bounds;

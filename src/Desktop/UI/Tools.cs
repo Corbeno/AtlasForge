@@ -7,7 +7,11 @@ namespace AtlasForge;
 /// <summary>Settings applied on tool activation.</summary>
 /// <param name="AllowOverview">Keep receiving input while overview tiles are visible.</param>
 /// <param name="PreserveSelection">Keep selected features when entering this tool.</param>
-public sealed record ToolOptions(bool AllowOverview = false, bool PreserveSelection = false);
+public sealed record ToolOptions(bool AllowOverview = false, bool PreserveSelection = false)
+{
+    /// <summary>On a mode switch, skip CanLeave and discard the draft in Deactivate. Tool and zoom changes still check CanLeave.</summary>
+    public bool DiscardOnModeSwitch { get; init; }
+}
 
 /// <summary>One primary editing tool. Keep gesture state on the tool instance.</summary>
 public interface IEditorTool

@@ -213,6 +213,36 @@ public class SpatialIndex
         dirty.Add(s.Bucket);
     }
 
+    /// <summary>Return each shape whose bounding box touches or overlaps the world rectangle once.</summary>
+    public IEnumerable<Shape> Intersecting(Rect bounds)
+    {
+        var grid = new Rect(
+            bounds.TopLeft * MapDefaults.PickGridScale,
+            bounds.Size * MapDefaults.PickGridScale
+        );
+        bool Matches(Shape s) =>
+            s.Box.Left <= bounds.Right
+            && s.Box.Right >= bounds.Left
+            && s.Box.Top <= bounds.Bottom
+            && s.Box.Bottom >= bounds.Top;
+        if ((grid.Width / Cell.Span + 1) * (grid.Height / Cell.Span + 1) > bins.Count)
+        {
+            foreach (var shape in shapes.Values)
+                if (Matches(shape))
+                    yield return shape;
+            yield break;
+        }
+        var seen = new HashSet<Key>();
+        foreach (var cell in Cell.Over(grid))
+            if (bins.TryGetValue(cell, out var bin))
+                foreach (var shape in bin)
+                    if (Matches(shape) && seen.Add(shape.Data.Key))
+                        yield return shape;
+        foreach (var shape in large)
+            if (Matches(shape))
+                yield return shape;
+    }
+
     /// <summary>Find features entirely inside a selection rectangle in world coordinates.</summary>
     public IEnumerable<Feature> Enclosed(Rect bounds)
     {

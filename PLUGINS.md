@@ -496,7 +496,7 @@ plugin.Command(pick, editor =>
 });
 ```
 
-`Pick` tests nodes and way segments, with nodes taking priority. Its radius is capped at ten world units. Use `nodesOnly: true` or `waysOnly: true` to limit the search. For a rectangular selection, `Index.Enclosed` returns features whose entire bounds fit inside a world rectangle. To respect the user's snapping preferences, use the [snapping service](#register-a-primary-map-tool) instead.
+`Pick` tests nodes and way segments, with nodes taking priority. Its radius is capped at ten world units. Use `nodesOnly: true` or `waysOnly: true` to limit the search. Use `Index.Intersecting(bounds)` to get each shape whose bounding box touches or overlaps a world rectangle once. Check its segments for exact distances. For a rectangular selection, `Index.Enclosed` returns features whose entire bounds fit inside a world rectangle. To respect the user's snapping preferences, use the [snapping service](#register-a-primary-map-tool) instead.
 
 To move the camera, set `Center` and `Zoom` or call `ZoomAt(editor.Mouse, 1)`. Finish with `editor.View()`. A zoom increase of one doubles the scale. `View(false)` skips remembering the new location.
 
@@ -584,6 +584,35 @@ if (editor.Doc.PluginState.TryGetValue(key, out var saved) && saved.Version == 1
 Values are copied as JSON when staged. Use a positive schema version. Read an older format with its original type and write the upgraded value in a new transaction. Leave unknown newer versions intact. `edit.RemovePluginState(key)` deletes a value. Undo and redo restore both map and plugin values together. Watch `DocumentChange.PluginKeys` to refresh your UI. Plugin-only edits count toward `Dirty` and leave the OSM export queue unchanged.
 
 Files reads and writes a companion file such as `map.osm.atlasforge.json`. Keep it beside the map. Entries for disabled plugins survive a save. If you implement another file provider, call `doc.LoadPluginState(path)` before editing. Capture `var state = doc.PluginState` alongside the map snapshot, write `Document.SavePluginState(path, state)` on full save and pass that same snapshot to `editor.MarkSaved(changes, name, state)` after both writes succeed. The two files are separate writes. Files restores the previous map if writing the companion fails. A process interruption between writes can still leave the files out of sync. Report the error and keep the document dirty. Never include plugin data in an OSM change export.
+
+## Register a mapping mode
+
+Register any number of modes in `Configure`. To match the selector styling on a plugin flyout, add `"atlas-menu"` to its `FlyoutPresenterClasses`. Use a stable prefixed ID for favorites. The last registration of the same ID wins. The host starts in Standard and shows the selector and favorite buttons when modes exist.
+
+```csharp
+plugin.Mode(new EditorMode(plugin.Id + ".review", "Review",
+    "Inspect features without the drawing toolbar", "home"), mode =>
+{
+    mode.Hide("drawing");
+    mode.Command(plugin.Id + ".clear", editor => editor.Select(null));
+    mode.Control(UiSlot.Tools, Ui.Btn("Clear selection",
+        () => mode.Editor.Run(plugin.Id + ".clear")));
+});
+```
+
+Read `editor.Modes` and `editor.ActiveMode`, listen for `EditorEvent.ModeChanged` and call `editor.ActivateMode(id)` or pass null for Standard. Check the return value. Pending tools or invalid edits can block switching. For disposable drawings, pass `new ToolOptions { DiscardOnModeSwitch = true }` and clear the draft in `Deactivate`. Switching modes then skips `CanLeave` for that tool. Ordinary tool changes and zooming to overview still check `CanLeave`. `EntryTool` chooses the tool on entry to detail. Use `mode.Tool(id, tool, options)` to register a tool for this activation. `mode.Control` and `Hide` work on fixed slots. `mode.Command` accepts a shortcut and can replace a command by ID, inheriting its binding by default. The editor reverses these contributions on exit, failed setup or close. Use `mode.OnExit` for subscriptions and temporary overlay handles.
+
+To replace the standard drawing bar for a task, call `mode.Hide("drawing")` and add your own `mode.Control(UiSlot.Tools, toolbar)`. The original commands and shortcuts still work. Reuse them with `editor.CommandButton` and restore the normal bar automatically on exit. See the [Buildings toolbar](src/Desktop/Plugins/Bundled/Buildings/BuildingToolbar.cs).
+
+For a separate area tool, reference Editing, declare `RequiresPlugin("editing")` and implement [IAreaDrawing](src/Desktop/Plugins/Bundled/Editing/IAreaDrawing.cs). Supply `Tags` and optionally project draft positions, add a closing corner or change selection after creation. Set `KeepActiveAfterDrawing` to true to start a fresh draft with the same tool after each commit. In the mode callback, register a fresh tool with its own ID.
+
+```csharp
+var factory = mode.Editor.RequireService<IAreaToolFactory>("editing");
+mode.Tool("survey.water", factory.CreateAreaTool(this),
+    new ToolOptions { DiscardOnModeSwitch = true });
+```
+
+Editing uses these choices only for that tool. The regular Area command stays unchanged. [Buildings](src/Desktop/Plugins/Bundled/Buildings/BuildingsPlugin.cs) uses this for Squared Area (`buildings.squared-area`, **4**). Rectangle (`buildings.rectangle`) follows it on the toolbar and defaults to **5**. Core's `PolygonUnion.Join` accepts projected vertices and candidate shapes, returning the single outline and IDs that share an edge or overlap in area. Point contact alone leaves shapes separate. A null result means the operation could not produce a simple ring.
 
 ## Register a primary map tool
 
@@ -930,7 +959,7 @@ Each bundled folder contains a project and a [manifest](src/Desktop/Plugins/Bund
 dotnet build src/Desktop/Plugins/Bundled/Editing/Editing.csproj -c Release
 ```
 
-The result is `src/Desktop/Plugins/Bundled/Editing/bin/Release/net10.0/AtlasForge.Bundled.Editing.dll`. The application build copies all twelve DLLs to `Bundled/` beside the executable. Publish keeps this directory external even with `PublishSingleFile=true`. Distribute the directory with the executable. The app recognizes installed bundled files from a fixed list. Additional plugins belong in the user import flow.
+The result is `src/Desktop/Plugins/Bundled/Editing/bin/Release/net10.0/AtlasForge.Bundled.Editing.dll`. The application build copies all thirteen DLLs to `Bundled/` beside the executable. Publish keeps this directory external even with `PublishSingleFile=true`. Distribute the directory with the executable. The app recognizes installed bundled files from a fixed list. Additional plugins belong in the user import flow.
 
 A bundled plugin can also be installed as an import in a host without that bundled copy. To run a fork alongside an installed copy, give the fork a distinct manifest ID and assembly name. Disable the original when both would handle the same events. Rebuild old plugins against `AtlasForge.PluginApi` and add a manifest. Replace direct collection writes with transactions, history stack reads with counts and assignments to Doc with Replace. Use ActivateTool for tool changes.
 
@@ -944,6 +973,7 @@ Use `plugin.EmbeddedShader(GetType().Assembly, "line")` with resources named `At
 | Navigation | `navigation` | `live` |
 | Search | `search` | `live` |
 | Editing | `editing` | — |
+| Buildings (requires `editing`) | `buildings` | `presets` |
 | Tags | `tags` | `presets` |
 | Presets | `presets` | — |
 | VectorMap | `vector-map` | — |
@@ -962,6 +992,7 @@ The editor supplies the window, map surface, document, selection, settings shell
 | [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs) | Download switch, tile requests and editable data requests |
 | [Navigation](src/Desktop/Plugins/Bundled/Navigation/NavigationPlugin.cs) | Pan, zoom, world view and overview gestures |
 | [Search](src/Desktop/Plugins/Bundled/Search/SearchPlugin.cs) | Photon autocomplete, ranking by place type and map center, recent places and fitting results to the map (`search.open`) |
+| [Buildings](src/Desktop/Plugins/Bundled/Buildings/BuildingsPlugin.cs) | Building mode, drawing defaults, alignment, rectangle unions and configurations |
 | [Editing](src/Desktop/Plugins/Bundled/Editing/EditingPlugin.cs) | Drawing, snapping, dragging, deletion, undo and redo |
 | [Tags](src/Desktop/Plugins/Bundled/Tags/TagsPlugin.cs) | Tag form, validation, connected ways and pending edits |
 | [Presets](src/Desktop/Plugins/Bundled/Presets/PresetsPlugin.cs) | Catalog, preset picker, updates and notifications to the tag form |
@@ -972,7 +1003,9 @@ The editor supplies the window, map surface, document, selection, settings shell
 
 <a id="verify-all-eleven-plugins-against-the-packaged-sdk"></a>
 
-### Verify all twelve plugins against the packaged SDK
+<a id="verify-all-twelve-plugins-against-the-packaged-sdk"></a>
+
+### Verify all thirteen plugins against the packaged SDK
 
 Build the Release app and [pack the SDK](#build-without-a-source-checkout) first. From the repository root run the following commands. The public build uses a separate output directory. Tags retains its declared optional reference to the Presets project. The host API comes from NuGet.
 
@@ -980,13 +1013,13 @@ Build the Release app and [pack the SDK](#build-without-a-source-checkout) first
 dotnet msbuild tests/PublicPlugins.proj -m:1 -warnaserror
 ```
 
-From a writable scratch directory such as `bin/verify-ui`, run the following command on a desktop with a GPU. Only use DLLs you built and trust. This test explicitly approves the twelve DLLs from `bin/public-plugins` in a temporary profile.
+From a writable scratch directory such as `bin/verify-ui`, run the following command on a desktop with a GPU. Only use DLLs you built and trust. This test explicitly approves the thirteen DLLs from `bin/public-plugins` in a temporary profile.
 
 ```sh
 dotnet ../Release/net10.0/AtlasForge.dll --smoke --presets --detail --imports --sdk-plugins
 ```
 
-Check the end of `results.txt` for `All 12 plugins ran and stopped as imports.` Omit `--sdk-plugins` to test the DLLs shipped with the app.
+Check the end of `results.txt` for `All 13 plugins ran and stopped as imports.` Omit `--sdk-plugins` to test the DLLs shipped with the app.
 
 ## Replace a built-in action
 

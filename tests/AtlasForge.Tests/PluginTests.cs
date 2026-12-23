@@ -46,12 +46,41 @@ public class PluginTests : IDisposable
 
     public void Dispose() => temp.Delete(true);
 
+    sealed class WaterOutline : IAreaDrawing
+    {
+        public IReadOnlyDictionary<string, string> Tags { get; } =
+            new Dictionary<string, string> { ["natural"] = "water" };
+    }
+
+    [Fact]
+    public void AreaFactoryOffersTheEditingDraftWorkflowWithoutBuildings()
+    {
+        var registry = new PluginRegistry();
+        var editing = new EditingPlugin();
+        registry.Activate(new PluginEntry("editing", "Editing", () => editing), temp.FullName);
+        var factory = Assert.IsAssignableFrom<IAreaToolFactory>(
+            registry.GetService<IAreaToolFactory>("editing")
+        );
+        IAreaDrawing water = new WaterOutline();
+        Assert.False(water.KeepActiveAfterDrawing);
+        var lake = factory.CreateAreaTool(water);
+        var draft = Assert.IsAssignableFrom<IPendingOperation>(lake);
+        var doc = new Document();
+        editing.Draft.Add(doc.Node(new(10, 10)));
+        editing.Draft.Add(doc.Node(new(20, 10)));
+        Assert.True(draft.IsPending);
+        Assert.False(draft.CanCommit);
+        editing.Draft.Add(doc.Node(new(20, 20)));
+        Assert.True(draft.CanCommit);
+        Assert.Equal(3, draft.PreviewPoints.Count());
+    }
+
     [Fact]
     public void EveryBundledPluginInstallsAndActivatesFromItsOwnAssembly()
     {
         var store = new PluginStore(temp.FullName, includeBundled: false);
         var expected = BundledPlugins.Create().Select(e => e.Id).Order().ToArray();
-        Assert.Equal(12, expected.Length);
+        Assert.Equal(13, expected.Length);
         foreach (var path in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Bundled"), "*.dll"))
         {
             using var file = File.OpenRead(path);

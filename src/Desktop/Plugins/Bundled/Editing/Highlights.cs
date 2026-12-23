@@ -119,10 +119,21 @@ public sealed partial class EditingPlugin
                 dc.DrawLine(selected, points[i - 1], points[i]);
             foreach (var p in points)
                 dc.DrawEllipse(accent, dot, p, 5, 5);
-            var end = editor.Hover == null ? editor.Mouse : cam.Screen(editor.Hover.Points[0]);
+            var end = cam.Screen(DraftPosition(editor.Hover));
             dc.DrawLine(guide, points[^1], end);
-            if (editor.ActiveTool == Drawing.Area)
+            if (DrawingArea)
+            {
+                if (AreaDrawing is { } policy && Draft.Count >= 2)
+                {
+                    var projected = new Feature(default, 0, cam.World(end), []);
+                    if (policy.ClosingCorner([.. Draft, projected]) is { } extra)
+                    {
+                        dc.DrawLine(guide, end, cam.Screen(extra));
+                        end = cam.Screen(extra);
+                    }
+                }
                 dc.DrawLine(guide, end, points[0]);
+            }
         }
     }
 }

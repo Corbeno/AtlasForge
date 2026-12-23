@@ -111,6 +111,9 @@ public enum EditorEvent
 
     /// <summary>The camera switched between the tile overview and editable map.</summary>
     OverviewChanged,
+
+    /// <summary>After entering a task or returning to Standard.</summary>
+    ModeChanged,
 }
 
 /// <summary>Implement this on a plugin that holds edits outside the document, such as an open form.</summary>

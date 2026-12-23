@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
 using Avalonia.OpenGL;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
@@ -107,6 +108,19 @@ class App : Application
     {
         RequestedThemeVariant = ThemeVariant.Dark;
         Styles.Add(new FluentTheme());
+        Styles.Add(
+            new Style(s => s.OfType<FlyoutPresenter>().Class("atlas-menu"))
+            {
+                Setters =
+                {
+                    new Setter(TemplatedControl.BackgroundProperty, Theme.Panel),
+                    new Setter(TemplatedControl.BorderBrushProperty, Theme.Edge),
+                    new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1)),
+                    new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(10)),
+                    new Setter(TemplatedControl.PaddingProperty, new Thickness(10)),
+                },
+            }
+        );
     }
 
     public override void OnFrameworkInitializationCompleted()

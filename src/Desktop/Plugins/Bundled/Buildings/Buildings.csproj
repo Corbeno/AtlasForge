@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="../Plugin.props" />
+    <ItemGroup>
+        <ProjectReference Include="../Editing/Editing.csproj" Private="false" />
+        <ProjectReference Include="../Presets/Presets.csproj" Private="false" />
+    </ItemGroup>
+</Project>

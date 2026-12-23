@@ -554,8 +554,11 @@ internal sealed partial class PluginRegistry
     public void Populate(UiSlot slot, Panel panel, Editor editor)
     {
         slots[slot] = panel;
-        foreach (var (_, control) in Build(slot, editor))
+        foreach (var (item, control) in Build(slot, editor))
+        {
+            fixedControls[item] = control;
             panel.Children.Add(control);
+        }
     }
 
     public void Notify(EditorEvent when, Editor editor)

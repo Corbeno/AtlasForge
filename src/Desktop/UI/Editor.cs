@@ -407,6 +407,7 @@ public partial class Editor : Window
         logo.Margin = new(0, 0, 15, 0);
         var left = Row(4, logo);
         plugins.Populate(UiSlot.HeaderLeft, left, this);
+        BuildModes();
         var right = Row(6);
         plugins.Populate(UiSlot.HeaderRight, right, this);
         if (
@@ -422,11 +423,12 @@ public partial class Editor : Window
         right.Children.Add(Btn("Settings", () => ShowSettings(), "settings", "Settings", flat: true));
         var header = new Border
         {
+            MinHeight = 60,
             Padding = new(17, 11),
             Background = Palette.Panel,
             BorderBrush = Edge,
             BorderThickness = new(0, 0, 0, 1),
-            Child = Columns("Auto,*,Auto", left, new Border(), right),
+            Child = Columns("*,Auto", new WrapPanel { Children = { left, modeButtons } }, right),
         };
         var mapControls = new Grid { ClipToBounds = true };
         plugins.Populate(UiSlot.OverviewTools, overviewTools, this);
@@ -542,7 +544,7 @@ public partial class Editor : Window
             Background = Base,
             Child = indicators,
         };
-        var root = new Grid { RowDefinitions = new("60,*,36") };
+        var root = new Grid { RowDefinitions = new("Auto,*,36") };
         var center = DockWorkspace(mapArea);
         Grid.SetRow(center, 1);
         Grid.SetRow(bottom, 2);
@@ -584,11 +586,12 @@ public partial class Editor : Window
         Closed += (_, _) =>
         {
             runtimeReady = false;
+            DeactivateTool();
+            modeSession?.Dispose();
             foreach (var layer in Layers)
                 layer.Reset();
             foreach (var handle in temporary.ToArray())
                 handle.Dispose();
-            DeactivateTool();
             Doc.Changed -= DocumentUpdated;
             plugins.EndLifetime(false);
             CompleteLifecycle(plugins.ShutdownAsync(this));
@@ -698,7 +701,7 @@ public partial class Editor : Window
             RefreshPanels();
             overlay.Cursor = new(browse ? StandardCursorType.Hand : StandardCursorType.Arrow);
             if (!browse && ActiveTool == null)
-                ResetTool();
+                ResetTool(ActiveMode?.EntryTool);
             plugins.Notify(EditorEvent.OverviewChanged, this);
         }
         plugins.WithSource<IDataSource>(s => s.ViewChanged(this));
