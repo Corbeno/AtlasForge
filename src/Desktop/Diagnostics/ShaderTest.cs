@@ -120,6 +120,17 @@ partial class SmokeEditor
                     || Sample(before, -102) != band
                 )
                     throw new Exception("Expected a filled inner band and a clear building center");
+                // The left inner edge must include at least one partially covered pixel.
+                var clear = Sample(before, 0);
+                bool blended = false;
+                for (double dx = -102; dx < -96; dx += 0.125)
+                {
+                    var pixel = Sample(before, dx);
+                    if (pixel != clear && pixel != band)
+                        blended = true;
+                }
+                if (!blended)
+                    throw new Exception("Expected an antialiased inner edge");
                 Camera.Zoom = 22;
                 if (Sample(await Pixels(), 0) != band)
                     throw new Exception("Expected the smaller building to be completely filled");
