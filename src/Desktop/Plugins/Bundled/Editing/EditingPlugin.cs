@@ -86,8 +86,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
     bool snap => editor.Preferences.Get("Snap", true);
     bool extendSelection;
     internal readonly Button[] modes = new Button[Drawing.All.Length];
-    Button? undo;
-    Button? redo;
     Button finish = null!;
     Border? hintBox;
     readonly TextBlock hint = T("", UiMetrics.SmallFont, Palette.Text, true);
@@ -143,23 +141,9 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
                 RefreshHint();
             }
         });
-        p.Add(
-            "history",
-            UiSlot.HeaderLeft,
-            e =>
-            {
-                undo = e.CommandButton("", "undo", bindings.Undo, flat: true);
-                redo = e.CommandButton("", "redo", bindings.Redo, flat: true);
-                UpdateHistory(e);
-                return Row(4, Rule(true), undo, redo);
-            },
-            30
-        );
         p.Add("drawing", UiSlot.Tools, _ => DrawingTools(), 10);
         p.Add("hint", UiSlot.Map, _ => DrawingHint());
         p.Settings("editing", "Editing", _ => EditingSettings(), 10);
-        p.On(EditorEvent.DocumentChanged, UpdateHistory);
-        p.On(EditorEvent.DocumentReplaced, UpdateHistory);
         p.On(EditorEvent.ToolChanged, e =>
         {
             extension = null;
@@ -176,14 +160,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
 
     void ShortcutChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args) =>
         RefreshHint();
-
-    void UpdateHistory(Editor host)
-    {
-        if (undo != null)
-            undo.IsEnabled = host.Doc.UndoCount > 0;
-        if (redo != null)
-            redo.IsEnabled = host.Doc.RedoCount > 0;
-    }
 
     /// <summary>Removes the last draft node if drawing. Otherwise steps through document history.</summary>
     /// <param name="forward">True to redo an edit or false to undo one.</param>

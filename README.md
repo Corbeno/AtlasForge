@@ -9,7 +9,7 @@ AtlasForge is a desktop editor for OpenStreetMap nodes and ways. It uses Avaloni
 
 The first launch shows the world. Scroll to zoom, or Shift + double-click a place to edit there. When **Live data** is on, visible editing areas are sent as bounding boxes to the [OpenStreetMap editing API](https://wiki.openstreetmap.org/wiki/API_v0.6) at zoom 15.5 through 23. Click **Live data** to pause.
 
-Use **View** for map display and imagery. Set snapping under **Settings → Editing** and manage preset data under **Settings → Presets**. AtlasForge remembers **Labels**, **Nodes** and **Snap to existing nodes** between sessions. All three are on by default.
+Use **File** to open a local map, save a copy or export changes. Use **View** for map display and imagery. Set snapping under **Settings → Editing** and manage preset data under **Settings → Presets**. AtlasForge remembers **Labels**, **Nodes** and **Snap to existing nodes** between sessions. All three are on by default.
 
 Open **Settings → Keybinds** to customize shortcuts. Click a shortcut, press the new combination and click **Save**. You can change each alternate separately. If another action in the same context uses the combination, choose a different one or reassign the other action first. Use the reset arrow beside an action or **Reset all** to restore defaults.
 

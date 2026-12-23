@@ -1,3 +1,5 @@
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Platform.Storage;
 using static AtlasForge.Ui;
 
@@ -19,18 +21,7 @@ public sealed class FilesPlugin : IAtlasPlugin
         p.CommandAsync(bindings.Open, (_, token) => Open(token));
         p.CommandAsync(bindings.Save, (e, token) => e.RunBusy(() => Save(false, token)));
         p.CommandAsync(bindings.Export, (e, token) => e.RunBusy(() => Save(true, token)));
-        p.Add(
-            "files",
-            UiSlot.HeaderLeft,
-            e =>
-                Row(
-                    4,
-                    e.CommandButton("Open", "open", bindings.Open, flat: true),
-                    e.CommandButton("Save", save, bindings.Save, flat: true),
-                    e.CommandButton("Export", export, bindings.Export, flat: true)
-                ),
-            20
-        );
+        p.Add("files", UiSlot.HeaderLeft, e => FileMenu(e, save, export), 20);
         p.On(EditorEvent.Ready, e =>
         {
             if (PluginHost.Args.FirstOrDefault() is string arg && File.Exists(arg))
@@ -46,6 +37,30 @@ public sealed class FilesPlugin : IAtlasPlugin
                 _ = Open(e.DocumentLifetime, arg);
             }
         });
+    }
+
+    Button FileMenu(Editor host, UiIcon save, UiIcon export)
+    {
+        var button = Btn("File", null, flat: true);
+        ((StackPanel)button.Content!).Children.Add(Icon("chevron", Theme.Muted, 14));
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        Add("Open", "open", bindings.Open);
+        Add("Save", save, bindings.Save);
+        Add("Export", export, bindings.Export);
+        button.Flyout = menu;
+        return button;
+
+        void Add(string label, UiIcon icon, Shortcut shortcut)
+        {
+            var keys = T(shortcut.Keys, UiMetrics.SmallFont, Theme.Mint, true);
+            var header = Columns("*,Auto", T(label), keys);
+            header.MinWidth = 180;
+            header.ColumnSpacing = 20;
+            var item = new MenuItem { Header = header, Icon = Icon(icon) };
+            menu.Opening += (_, _) => keys.Text = shortcut.Keys;
+            item.Click += (_, _) => host.Run(shortcut.Id);
+            menu.Items.Add(item);
+        }
     }
 
     /// <summary>Opens the startup file or asks the user to choose a local map.</summary>

@@ -281,7 +281,7 @@ Use a [Ui](src/Desktop/UI/Design.cs) helper or return an Avalonia control. Each 
 
 | UiSlot | Location |
 | --- | --- |
-| `HeaderLeft` | Next to the logo and file buttons |
+| `HeaderLeft` | Next to the logo and File menu |
 | `HeaderRight` | Near View and Settings |
 | `OverviewTools` | Toolbar shown only in overview mode |
 | `Tools` | Tool strip above the map, hidden in overview mode |
