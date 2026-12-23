@@ -43,7 +43,8 @@ partial class Editor
         }
         buttons.Children.Add(Btn(ok, () => window.Close(true), accent: true));
         buttons.HorizontalAlignment = HorizontalAlignment.Right;
-        var content = Col(16, T(title, UiMetrics.TitleFont, Palette.Text, true), Note(message), buttons);
+        var body = new ScrollViewer { Content = Note(message), MaxHeight = 320 };
+        var content = Col(16, T(title, UiMetrics.TitleFont, Palette.Text, true), body, buttons);
         content.Margin = new(24);
         window.Content = content;
         return window.ShowDialog<bool>(TopLevel.GetTopLevel(settings) as Window ?? this);

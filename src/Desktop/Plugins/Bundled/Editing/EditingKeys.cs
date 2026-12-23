@@ -144,7 +144,7 @@ internal sealed class EditingKeys
     public readonly Shortcut Combine = new(
         nameof(Combine),
         "Geometry",
-        "Combine features",
+        "Combine",
         ShortcutScope.Editing,
         [new(K.C)]
     );

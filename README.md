@@ -158,7 +158,7 @@ After the map stops moving for 350 ms, the editor requests JSON for missing zoom
 | Remove the last draft vertex | Backspace |
 | Cancel drawing or deselect | Escape |
 | Split ways | X on one or more vertices. Include a way in the selection to limit the split |
-| Combine | C on connected lines, points, a point and a way, or separate or nested areas |
+| Combine | Right-click a selected feature and choose **Combine**, or press C. Join connected lines, merge points, or unite areas that overlap or share a wall. Separate or nested areas form a multipolygon. Selected points transfer their tags to the result and are removed. If tags conflict, Combine lists the keys and values in a popup and leaves the selection unchanged. |
 | Disconnect | D on a shared vertex or connected way |
 | Extract tagged point | E, or Shift+E to leave relation membership in place |
 | Reverse direction | V |

@@ -22,6 +22,85 @@ public class GeometryEditTests
         return doc;
     }
 
+    [Theory]
+    [InlineData(10, 0)]
+    [InlineData(5, 5)]
+    public void CombineAreasUnionsTheOutlineAndAbsorbsPoints(int x, int y)
+    {
+        var doc = new Document();
+        doc.Merge([
+            new(Key.N(1), 1, new(0, 0), [], null),
+            new(Key.N(2), 1, new(10, 0), [], null),
+            new(Key.N(3), 1, new(10, 10), [], null),
+            new(Key.N(4), 1, new(0, 10), [], null),
+            new(Key.N(5), 1, new(x, y), [], null),
+            new(Key.N(6), 1, new(x + 10, y), [], null),
+            new(Key.N(7), 1, new(x + 10, y + 10), [], null),
+            new(Key.N(8), 1, new(x, y + 10), [], null),
+            new(Key.N(9), 1, new(3, 3), [], new() { { "name", "Depot" } }),
+            new(Key.N(12), 1, new(4, 0), [], new() { { "entrance", "yes" } }),
+            new(Line, 1, default, [1, 12, 2, 3, 4, 1], new() { { "building", "yes" } }),
+            new(Other, 1, default, [5, 6, 7, 8, 5], new() { { "building", "yes" }, { "height", "9" } }),
+        ]);
+        Key[] keys = [Key.N(9), Line, Other];
+        new FeatureEdit(doc, keys, true).Combine();
+        Assert.False(doc.Dirty);
+        var edit = new FeatureEdit(doc, keys);
+        edit.Combine();
+        edit.Apply();
+        Assert.Equal(Line, Assert.Single(edit.Focus));
+        var way = doc.Items[Line];
+        Assert.True(way.Closed);
+        Assert.Contains(12L, way.Nodes);
+        Assert.Equal("Depot", way.Get("name"));
+        Assert.Equal("9", way.Get("height"));
+        Assert.Equal("yes", way.Get("building"));
+        Assert.Equal(y == 0 ? 6 : 10, way.Nodes.Length);
+        Assert.Null(doc.Find(Other));
+        Assert.Null(doc.Find(Key.N(9)));
+        Assert.All(doc.Items.Keys.Where(k => k.Type == Kind.Node), k => Assert.Contains(k.Id, way.Nodes));
+        doc.History(false);
+        Assert.False(doc.Dirty);
+        Assert.Equal(12, doc.Items.Count);
+    }
+
+    [Fact]
+    public void CombineTransfersPointTagsAndProtectsSharedVertices()
+    {
+        var doc = Map();
+        doc.Merge([new(Key.N(5), 1, new(10, 12), [], new() { { "name", "Trail" } })]);
+        Assert.Throws<InvalidOperationException>(() => new FeatureEdit(doc, [Line, Key.N(2)]).Combine());
+        var edit = new FeatureEdit(doc, [Key.N(5), Line, Key.N(1)]);
+        edit.Combine();
+        edit.Apply();
+        Assert.Null(doc.Find(Key.N(5)));
+        Assert.Null(doc.Find(Key.N(1)));
+        Assert.Equal(new Point(10, 10), doc.Items[Key.N(doc.Items[Line].Nodes[0])].Position);
+        Assert.Equal("Trail", doc.Items[Line].Get("name"));
+        Assert.Equal("path", doc.Items[Line].Get("highway"));
+    }
+
+    [Fact]
+    public void CombineBlocksConflictsBeforeStagingChanges()
+    {
+        var doc = Map();
+        doc.Merge([
+            new(Key.N(5), 1, new(10, 12), [], new() { { "highway", "crossing" }, { "name", "East" } }),
+            new(Key.N(6), 1, new(11, 12), [], new() { { "highway", "crossing" }, { "name", "West" } }),
+        ]);
+        Key[] selection = [Line, Key.N(5), Key.N(6)];
+        var preview = new FeatureEdit(doc, selection, true);
+        preview.Combine();
+        Assert.True(preview.HasChanges);
+        var edit = new FeatureEdit(doc, selection);
+        var message = Assert.Throws<InvalidOperationException>(edit.Combine).Message;
+        Assert.Contains("highway — “path”, “crossing”", message);
+        Assert.Contains("name — “East”, “West”", message);
+        Assert.Equal(1, message.Split("crossing").Length - 1);
+        Assert.False(edit.HasChanges);
+        Assert.False(doc.Dirty);
+    }
+
     [Fact]
     public void RotatedRingSquaresAcrossStartAndKeepsCollinearVertices()
     {

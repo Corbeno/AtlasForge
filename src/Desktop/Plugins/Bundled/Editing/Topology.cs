@@ -95,6 +95,10 @@ internal sealed partial class FeatureEdit
         Focus = focus;
     }
 
+    // Menu previews check geometry. Report conflicting values when the command runs.
+    Dictionary<string, string> CombineTags(IEnumerable<Feature> features) =>
+        preview ? new() : Osm.MergeTags(features);
+
     public void Combine()
     {
         var features = Selected();
@@ -105,9 +109,10 @@ internal sealed partial class FeatureEdit
         var keep = ways.FirstOrDefault() ?? nodes[0];
         foreach (var f in features)
             Independent(f);
+        IReadOnlyDictionary<string, string> tags = CombineTags(features);
+        var ids = nodes.Select(n => n.Key.Id).ToHashSet();
         if (ways.Count == 0)
         {
-            var ids = nodes.Select(n => n.Key.Id).ToHashSet();
             foreach (var w in Targets(nodes, []))
                 Put(
                     w with
@@ -115,46 +120,78 @@ internal sealed partial class FeatureEdit
                         Nodes = [.. Valid(w, w.Nodes.Select(id => ids.Contains(id) ? keep.Key.Id : id))],
                     }
                 );
-            Put(keep with { Tags = Osm.MergeTags(nodes) });
-        }
-        else if (nodes.Length > 0)
-        {
-            if (ways.Count != 1 || nodes.Any(n => doc.Users(n.Key).Any()))
-                throw new InvalidOperationException("Combine standalone points with a single way.");
-            Put(keep with { Tags = Osm.MergeTags(features) });
-        }
-        else if (ways.All(w => doc.IsArea(w)))
-        {
-            CombineAreas(ways);
-            return;
+            Put(keep with { Tags = tags });
         }
         else
         {
-            if (ways.Any(w => w.Closed))
-                throw new InvalidOperationException("Select open ways joined at their ends.");
-            var joined = keep.Nodes.ToList();
-            var ordered = new List<Feature> { keep };
-            ways.Remove(keep);
-            while (ways.Count > 0)
+            var selectedWays = ways.Select(w => w.Key).ToHashSet();
+            if (nodes.Any(n => doc.Users(n.Key).Any(k => !selectedWays.Contains(k))))
+                throw new InvalidOperationException("A selected point belongs to another way.");
+            if (ways.Count > 1 && ways.All(doc.IsArea))
             {
-                bool End(long id) => id == joined[0] || id == joined[^1];
-                var next = ways.FirstOrDefault(w => End(w.Nodes[0]) || End(w.Nodes[^1]))
-                    ?? throw new InvalidOperationException("Ways must form one connected chain.");
-                ways.Remove(next);
-                var append = next.Nodes[0] == joined[^1] || next.Nodes[^1] == joined[^1];
-                if (append ? next.Nodes[0] != joined[^1] : next.Nodes[^1] != joined[0])
-                    next = Osm.Reversed(next, true);
-                if (append)
-                    joined.AddRange(next.Nodes[1..]);
-                else
-                    joined.InsertRange(0, next.Nodes[..^1]);
-                ordered.Add(next);
+                if (!TryUnion(ways, selectedWays, ids, out var outline, out var roles))
+                {
+                    if (nodes.Any(n => doc.Users(n.Key).Any()))
+                        throw new InvalidOperationException("Select standalone points with separate areas.");
+                    CombineAreas(ways, nodes, roles);
+                    foreach (var node in nodes)
+                        removed[node.Key] = node;
+                    Focus = ways.Select(w => w.Key).ToArray();
+                    return;
+                }
+                keep = keep with { Nodes = [.. outline] };
             }
-            Put(keep with { Nodes = [.. Valid(keep, joined)], Tags = Osm.MergeTags(ordered) });
+            else if (ways.Count > 1)
+            {
+                keep = JoinLines(ways, nodes);
+                tags = keep.Tags;
+            }
+
+            // Keep the geometry at an absorbed vertex without retaining the original point.
+            var replacements = new Dictionary<long, long>();
+            foreach (var id in keep.Nodes.Where(ids.Contains).Distinct())
+            {
+                var vertex = NewNode(Node(id).Position);
+                Put(vertex);
+                replacements[id] = vertex.Key.Id;
+            }
+            Put(
+                keep with
+                {
+                    Tags = tags,
+                    Nodes = [.. keep.Nodes.Select(id => replacements.GetValueOrDefault(id, id))],
+                }
+            );
         }
         foreach (var f in features.Where(f => f.Key != keep.Key))
             removed[f.Key] = f;
         Focus = [keep.Key];
+    }
+
+    Feature JoinLines(List<Feature> ways, Feature[] nodes)
+    {
+        var keep = ways[0];
+        if (ways.Any(w => w.Closed))
+            throw new InvalidOperationException("Select open ways joined at their ends.");
+        var joined = keep.Nodes.ToList();
+        var ordered = new List<Feature> { keep };
+        ways.Remove(keep);
+        while (ways.Count > 0)
+        {
+            bool End(long id) => id == joined[0] || id == joined[^1];
+            var next = ways.FirstOrDefault(w => End(w.Nodes[0]) || End(w.Nodes[^1]))
+                ?? throw new InvalidOperationException("Ways must form one connected chain.");
+            ways.Remove(next);
+            var append = next.Nodes[0] == joined[^1] || next.Nodes[^1] == joined[^1];
+            if (append ? next.Nodes[0] != joined[^1] : next.Nodes[^1] != joined[0])
+                next = Osm.Reversed(next, true);
+            if (append)
+                joined.AddRange(next.Nodes[1..]);
+            else
+                joined.InsertRange(0, next.Nodes[..^1]);
+            ordered.Add(next);
+        }
+        return keep with { Nodes = [.. Valid(keep, joined)], Tags = CombineTags(ordered.Concat(nodes)) };
     }
 
     public void Disconnect()

@@ -409,7 +409,7 @@ These helpers ship in `AtlasForge.Core` and work in headless commands and worker
 | Interpret tags | `Osm.Highway(feature)` returns the highway class and a link flag. `Osm.IsWater`, `Osm.IsVegetated` and `Osm.IsSharedPath` check common tag combinations. |
 | Classify geometry | `Osm.Geometry(feature, vertex, area)` accepts parent and area information. Use `doc.Geometry(feature)` when you have a document. |
 | Reverse direction | `Osm.Reversed(feature, preserveTravel: true)` returns a copy with reversed node order and directional tags. Use false to leave the explicit one-way tag unchanged. |
-| Work with tags | `Osm.MergeTags(features)` rejects conflicting values. `Osm.MaxTagLength` limits each key and value. `TagText.Parse` and `TagText.Format` handle escaped drafts. |
+| Work with tags | `Osm.MergeTags(features)` reports all conflicting keys and their distinct values in one exception. `Osm.MaxTagLength` limits each key and value. `TagText.Parse` and `TagText.Format` handle escaped drafts. |
 | Assign relation roles | `Osm.MultipolygonRoles(rings)` returns inner and outer roles in input order for closed, non-touching rings. |
 | Read map data | `Osm.ReadJson(stream)` reads an OSM elements response. `Osm.Read(stream)` reads XML. `Osm.FormatBounds(rect)` converts a projected rectangle to an API bounding box. |
 

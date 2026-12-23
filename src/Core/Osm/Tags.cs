@@ -10,13 +10,20 @@ public static partial class Osm
     public static Dictionary<string, string> MergeTags(IEnumerable<Feature> features)
     {
         var tags = new Dictionary<string, string>();
-        foreach (var f in features)
-        foreach (var (key, value) in f.Tags)
+        var conflicts = new List<string>();
+        foreach (var group in features.SelectMany(f => f.Tags).GroupBy(t => t.Key))
         {
-            if (tags.TryGetValue(key, out var old) && old != value)
-                throw new InvalidOperationException($"Resolve conflicting {key} values before combining.");
-            tags[key] = value;
+            var values = group.Select(t => t.Value).Distinct().ToArray();
+            if (values.Length == 1)
+                tags[group.Key] = values[0];
+            else
+                conflicts.Add($"{group.Key} — {string.Join(", ", values.Select(v => $"“{v}”"))}");
         }
+        if (conflicts.Count > 0)
+            throw new InvalidOperationException(
+                "Resolve these conflicting tag values before combining.\n\n"
+                    + string.Join("\n", conflicts.Order(StringComparer.Ordinal))
+            );
         return tags;
     }
 

@@ -1815,6 +1815,41 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         Click(new(250, 350));
         Click(new(350, 350), mods: KeyModifiers.Shift);
         Test(Selection.Count == 2, "Shift-select both lines");
+        var splitLines = Selection.ToArray();
+        Commit(
+            splitLines.Select(
+                (key, i) =>
+                    Doc.Items[key] with
+                    {
+                        Tags = new Dictionary<string, string> { ["name"] = i == 0 ? "East" : "West" },
+                    }
+            ),
+            null
+        );
+        SelectMany(splitLines);
+        var beforeCombine = Doc.State;
+        Click(new(250, 350), right: true);
+        var conflictItem = featureMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "Combine"));
+        conflictItem.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        var conflictDialog = OwnedWindows.Single(w => w.Title == "Combine");
+        conflictDialog.UpdateLayout();
+        Test(
+            conflictDialog
+                .GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Any(t =>
+                    t.Text is { } text
+                    && text.Contains("name")
+                    && text.Contains("East")
+                    && text.Contains("West")
+                )
+                && Doc.State == beforeCombine,
+            "Combine lists conflicting tags without editing"
+        );
+        conflictDialog.Close();
+        Run("Undo");
+        SelectMany(splitLines);
+        Program.Log("Right-click Combine conflict dialog passed.");
         PressMapKey(Avalonia.Input.Key.Apps);
         var combine = featureMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "Combine"));
         combine.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
