@@ -38,6 +38,10 @@ public partial class Editor : Window
 
     /// <summary>Positions map controls and the inspector without shifting the map itself.</summary>
     readonly Grid body;
+    readonly Grid mapControls = new() { ClipToBounds = true };
+
+    /// <summary>Unobstructed map rectangle in surface coordinates after layout, excluding the inspector.</summary>
+    public Rect MapViewport => mapControls.Bounds;
 
     /// <summary>Resizable host for the active panel or inspector.</summary>
     internal readonly Border sidebar;
@@ -51,9 +55,14 @@ public partial class Editor : Window
     public Control? SidePanel => sidebar.Child == pane ? null : sidebar.Child;
 
     /// <summary>Recheck panel visibility after your plugin opens or closes a sidebar panel.</summary>
-    public void RefreshPanels()
+    /// <param name="preferred">Give this visible panel priority when opening it over another panel.</param>
+    public void RefreshPanels(Control? preferred = null)
     {
-        var chosen = panels.FirstOrDefault(p => p.Visible(this)).Content;
+        var chosen =
+            preferred == null
+                ? null
+                : panels.FirstOrDefault(p => p.Content == preferred && p.Visible(this)).Content;
+        chosen ??= panels.FirstOrDefault(p => p.Visible(this)).Content;
         if (SidePanel != chosen)
             sidebar.Child = chosen ?? pane;
         UpdateInspectorVisibility();
@@ -388,6 +397,10 @@ public partial class Editor : Window
             PluginHost.Args.Contains("--smoke") ? null : Path.Combine(dataRoot, "preferences.json")
         );
         store = configuration ?? new PluginStore(dataRoot, PluginHost.Args.Contains("--smoke"));
+        plugins.Activate(
+            new PluginEntry("atlas.validation", "Validation", () => new ValidationPanel()),
+            dataRoot
+        );
         plugins.Start(store.Entries, dataRoot, PluginHost.Args.Contains("--safe-mode"));
         Doc.Changed += DocumentUpdated;
         Map.Pipeline = plugins.Graphics();
@@ -430,7 +443,6 @@ public partial class Editor : Window
             BorderThickness = new(0, 0, 0, 1),
             Child = Columns("*,Auto", new WrapPanel { Children = { left, modeButtons } }, right),
         };
-        var mapControls = new Grid { ClipToBounds = true };
         plugins.Populate(UiSlot.OverviewTools, overviewTools, this);
         plugins.Populate(UiSlot.Tools, tools, this);
         toolbar = Card(Row(0, tools, overviewTools), Palette.Panel, 5);
@@ -531,10 +543,18 @@ public partial class Editor : Window
         mapArea.Children.Add(Map);
         mapArea.Children.Add(overlay);
         mapArea.Children.Add(body);
-        body.ColumnDefinitions[0].MinWidth = 620;
+        // Allow a dock and the inspector to share a narrow window without clipping the inspector.
+        body.SizeChanged += (_, _) =>
+        {
+            var minimum = Math.Clamp(body.Bounds.Width - UiMetrics.InspectorWidth - 4, 300, 620);
+            body.ColumnDefinitions[0].MinWidth = minimum;
+            body.ColumnDefinitions[2].MaxWidth = Math.Max(318, body.Bounds.Width - minimum - 4);
+        };
         foreach (var (item, control) in plugins.Build(UiSlot.Sidebar, this))
             panels.Add((plugins.Visibility(item), control));
         RefreshPanels();
+        var statusLeft = Row(12);
+        plugins.Populate(UiSlot.StatusLeft, statusLeft, this);
         var indicators = Row(12, jobs);
         plugins.Populate(UiSlot.Status, indicators, this);
         indicators.HorizontalAlignment = HorizontalAlignment.Right;
@@ -542,7 +562,7 @@ public partial class Editor : Window
         {
             Padding = new(15, 7),
             Background = Base,
-            Child = indicators,
+            Child = Columns("Auto,*", statusLeft, indicators),
         };
         var root = new Grid { RowDefinitions = new("Auto,*,36") };
         var center = DockWorkspace(mapArea);

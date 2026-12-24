@@ -222,7 +222,7 @@ plugin.Inspector("review.members", "Relation",
     e => Ui.Note($"Selected relation {e.Selected?.Id}"));
 ```
 
-The first visible inspector section supplies the heading. Call `RefreshInspector()` when your rules change. This rebuilds controls, so apply pending edits first. Actions alone can show the selection inspector. Use `Panel` for a complete replacement with its own title and controls. The first visible panel by order wins. The editor builds each panel once.
+The first visible inspector section supplies the heading. Call `RefreshInspector()` when your rules change. This rebuilds controls, so apply pending edits first. Actions alone can show the selection inspector. Use `Panel` for a complete replacement with its own title and controls. The first visible panel by order wins. To open a specific visible panel over another one, pass its control to `editor.RefreshPanels(panel)`. Clear your open flag on `DetachedFromVisualTree` if switching away should close your panel. The editor builds each panel once.
 
 ```csharp
 bool open = false;
@@ -248,7 +248,7 @@ plugin.Settings("review.options", "Review", e => Ui.Note("Review options"), icon
 
 The returned handle also works with `Ui.Icon`, `Ui.Btn` and `editor.CommandButton`. You can pass a readable stream instead of an assembly and resource name. Dispose the stream after registration. Other plugins can use `editor.GetIcon("review.flag")` and fall back to a shared icon if it returns null.
 
-Status indicators use `UiSlot.Status`. Replace or remove them by ID. The defaults in display order are `vector.count`, `vector.gpu`, `live.progress`, `navigation.coordinates`, `navigation.zoom` and `changes.review`. Use `EditorEvent.Tick` for inexpensive updates.
+Use `UiSlot.StatusLeft` for bottom-left controls such as `validation.review`. Right-aligned indicators use `UiSlot.Status`. Their defaults in display order are `vector.count`, `vector.gpu`, `live.progress`, `navigation.coordinates`, `navigation.zoom` and `changes.review`. Replace or remove them by ID. Use `EditorEvent.Tick` for inexpensive updates.
 
 ### Feature menu
 
@@ -291,6 +291,7 @@ Use a [Ui](src/Desktop/UI/Design.cs) helper or return an Avalonia control. Each 
 | `InspectorActions` | Footer controls dock left by default. Use `DockPanel.SetDock(control, Dock.Right)` to dock right. Earlier controls get space first. Read the selection when clicked. |
 | `Attribution` | Below the OpenStreetMap credit |
 | `Status` | Right side of the bottom bar |
+| `StatusLeft` | Left side of the bottom bar |
 | `Settings` | A settings page. Use `plugin.Settings(...)` for this slot. |
 
 For example, put this inside `Configure` to show the selected feature’s name in the inspector.
@@ -379,7 +380,24 @@ plugin.Dock("example.results", "Results", DockSide.Bottom,
 
 The editor opens `map` on an unhandled right click with no drag or feature menu. Use `feature` to extend the selection menu or call `editor.OpenContextMenu("example.menu")` from your own input handler. Commands see the original pointer position in `editor.Mouse`. Availability runs when the menu opens. Recheck the target before editing. `RemoveContextMenu(menu, command)` removes one entry.
 
-Tabs share resizable groups on the left, right and bottom. Right-click the title to move a tab or call `editor.MoveDock(id, DockSide.Right)`. Use `RemoveDock(id)` to suppress an earlier registration.
+Tabs share resizable groups on the left, right and bottom. Right-click the title to move a tab or call `editor.MoveDock(id, DockSide.Right)`. Use `hideSingleTab: true` to hide the title when the panel is alone on its edge. Pass `initiallyVisible: false` to `Dock` for an optional tab. Call `editor.SetDockVisible(id, true)` to show and select it or pass false to hide it while retaining its controls. Use `RemoveDock(id)` to suppress an earlier registration. After selection and layout, `editor.MapViewport` gives the visible map rectangle in surface coordinates, excluding the inspector.
+
+### Add validation rules
+
+The editor owns the bottom-left button (`validation.review`), left dock (`validation.panel`), commands `validation.toggle` and `validation.scan`, background scans and incremental issue list. A plugin can supply checks independently of the bundled Validation plugin. Register in `Configure` and use a unique rule ID.
+
+```csharp
+plugin.ValidationRule("example.bench-material", (doc, feature) =>
+    feature.Get("amenity") == "bench" && feature.Get("material") == ""
+        ? [new OsmIssue(feature.Key, "Bench materials", "Check the bench material.", false)]
+        : []);
+```
+
+Return findings for the checked object. Use a consistent category and severity for each check. Set `Error` to true for invalid data. The editor groups findings by category and ignores duplicate messages for the same object and severity. An edit rechecks changed objects, members and parents. Set `OsmIssue.Related` to the keys of a group that should be selected and rechecked together, including the primary key.
+
+Treat the document and features as read-only. Edit checks run on the UI thread and must be fast. Full scans run on a worker with a separate indexed document. For settings or batch-local caches, use `plugin.ValidationRule(id, editor => doc => new ValidationBatch(check))`. Capture immutable settings in the outer function on the UI thread. Build caches in the inner function for that document revision. Use `IncludeAffected` to include additional keys such as nearby ways. Call its callback with each extra key. Use `Watch` for objects that may need rechecking on later downloads even when they have no findings.
+
+A later registration with the same ID replaces the earlier one. Use `plugin.RemoveValidationRule("validation.osm")` after the bundled provider to suppress its checks, or disable **OSM validation rules** in Settings. Neither approach removes the panel or other providers.
 
 ### Customize names and areas
 
@@ -859,6 +877,7 @@ See [the source interfaces](src/Desktop/Plugins/MapSources.cs) and [Live](src/De
 
 - Live provides the optional `atlas.feature-loading` capability at version 1.0.0. Declare `OptionalCapability("atlas.feature-loading", ">=1.0.0 <2.0.0")` and resolve `editor.GetCapability<IFeatureLoader>(plugin.Id, "atlas.feature-loading")`. On a connected map with the active source online, call `await loader.LoadAsync(key, editor.DocumentLifetime)` on the UI thread for a published object. For example, a bookmark plugin can load a saved way by ID before selecting it. The provider merges available geometry without replacing local data. Check for missing dependencies before fitting the view. Live uses the same queue and cooldown as map downloads.
 - `IDataSource` receives view updates. Set `editor.IsLocal = false` when starting a connected map. Respect `IsLocal` and `Online` before requesting data. Use `MergeAsync` on the UI thread, cancel outstanding requests in `Reset` on document replacement, and release timers and network resources in `Closed`.
+- `IDataSource.CaptureCoverage()` returns a snapshot predicate for projected positions with fully loaded data. Capture on the UI thread and make the predicate safe to call from a worker without I/O. Return null if unknown. For example, a statistics plugin can omit unobserved cells when calculating feature density.
 - `AllowLayerDownloads` defaults to `Online`. A source can allow independent layers to continue during a provider error. Respect manual pauses. Use `Network.Create(maxConnectionsPerServer)` for a provider-specific connection limit and bound concurrent requests separately for HTTP/2.
 - `ITileSource.UseOverview(camera)` chooses the zoom boundary. Local documents stay editable. Use `ViewChanged` to request tiles, expose `IsReady` for labels, and paint cached results in `Draw`. The host draws this layer only in overview. Invalidate the surface when new images arrive.
 - Register `plugin.Service<IBackgroundLayer>(layer)` to let VectorMap reduce polygon opacity when your background is active. Imagery uses this for its satellite layer. Display publishes `IVertexDisplay` for node visibility.
@@ -962,7 +981,7 @@ Each bundled folder contains a project and a [manifest](src/Desktop/Plugins/Bund
 dotnet build src/Desktop/Plugins/Bundled/Editing/Editing.csproj -c Release
 ```
 
-The result is `src/Desktop/Plugins/Bundled/Editing/bin/Release/net10.0/AtlasForge.Bundled.Editing.dll`. The application build copies all thirteen DLLs to `Bundled/` beside the executable. Publish keeps this directory external even with `PublishSingleFile=true`. Distribute the directory with the executable. The app recognizes installed bundled files from a fixed list. Additional plugins belong in the user import flow.
+The result is `src/Desktop/Plugins/Bundled/Editing/bin/Release/net10.0/AtlasForge.Bundled.Editing.dll`. The application build copies all fourteen DLLs to `Bundled/` beside the executable. Publish keeps this directory external even with `PublishSingleFile=true`. Distribute the directory with the executable. The app recognizes installed bundled files from a fixed list. Additional plugins belong in the user import flow.
 
 A bundled plugin can also be installed as an import in a host without that bundled copy. To run a fork alongside an installed copy, give the fork a distinct manifest ID and assembly name. Disable the original when both would handle the same events. Rebuild old plugins against `AtlasForge.PluginApi` and add a manifest. Replace direct collection writes with transactions, history stack reads with counts and assignments to Doc with Replace. Use ActivateTool for tool changes.
 
@@ -992,6 +1011,7 @@ The editor supplies the window, map surface, document, selection, settings shell
 | --- | --- |
 | [Files](src/Desktop/Plugins/Bundled/Files/FilesPlugin.cs) | File pickers, startup file, OSM read, save and export |
 | [Changes](src/Desktop/Plugins/Bundled/Changes/ChangesPlugin.cs) | `changes.review` status button, right panel and `changes.overlay` map diff |
+| [Validation](src/Desktop/Plugins/Bundled/Validation/ValidationPlugin.cs) | `validation.osm` checks for tags, geometry, relations and road connectivity, with optional Presets geometry and name checks |
 | [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs) | Download switch, tile requests and editable data requests |
 | [Navigation](src/Desktop/Plugins/Bundled/Navigation/NavigationPlugin.cs) | Pan, zoom, world view and overview gestures |
 | [Search](src/Desktop/Plugins/Bundled/Search/SearchPlugin.cs) | Photon autocomplete, ranking by place type and map center, recent places and fitting results to the map (`search.open`) |
@@ -1008,21 +1028,21 @@ The editor supplies the window, map surface, document, selection, settings shell
 
 <a id="verify-all-twelve-plugins-against-the-packaged-sdk"></a>
 
-### Verify all thirteen plugins against the packaged SDK
+### Verify all fourteen plugins against the packaged SDK
 
-Build the Release app and [pack the SDK](#build-without-a-source-checkout) first. From the repository root run the following commands. The public build uses a separate output directory. Tags retains its declared optional reference to the Presets project. The host API comes from NuGet.
+Build the Release app and [pack the SDK](#build-without-a-source-checkout) first. From the repository root run the following commands. The public build uses a separate output directory. Tags and Validation retain their optional references to the Presets project. The host API comes from NuGet.
 
 ```sh
 dotnet msbuild tests/PublicPlugins.proj -m:1 -warnaserror
 ```
 
-From a writable scratch directory such as `bin/verify-ui`, run the following command on a desktop with a GPU. Only use DLLs you built and trust. This test explicitly approves the thirteen DLLs from `bin/public-plugins` in a temporary profile.
+From a writable scratch directory such as `bin/verify-ui`, run the following command on a desktop with a GPU. Only use DLLs you built and trust. This test explicitly approves the fourteen DLLs from `bin/public-plugins` in a temporary profile.
 
 ```sh
 dotnet ../Release/net10.0/AtlasForge.dll --smoke --presets --detail --imports --sdk-plugins
 ```
 
-Check the end of `results.txt` for `All 13 plugins ran and stopped as imports.` Omit `--sdk-plugins` to test the DLLs shipped with the app.
+Check the end of `results.txt` for `All 14 plugins ran and stopped as imports.` Omit `--sdk-plugins` to test the DLLs shipped with the app.
 
 ## Replace a built-in action
 

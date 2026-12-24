@@ -4,6 +4,10 @@ AtlasForge is a .NET 10 desktop editor for OpenStreetMap nodes and ways on Windo
 
 Read [README.md](README.md) for app behavior, build instructions and diagnostics. [PLUGINS.md](PLUGINS.md) is the consumer guide with working examples, public IDs, UI slots and lifecycle events.
 
+## UI preferences
+
+Prefer flat, compact panels. Use spacing, typography and alignment to group related items. Avoid nested cards, boxed list rows and redundant headings. Keep actions easy to find and show hover and keyboard focus clearly.
+
 ## Design features in plugins first
 
 Apply this to every feature, bug fix and refactor, including small UI and rendering changes.

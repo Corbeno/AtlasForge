@@ -461,6 +461,10 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                 session.Command("probe.review", e => e.Select(null))
             );
             p.Dock("probe.tab", "Test", DockSide.Left, _ => Ui.Note("Tab"));
+            p.ValidationRule("probe.names", (_, f) =>
+                f.Get("name") == "" ? [new(f.Key, "Probe names", "Add a name.", false)] : []
+            );
+            p.Add("probe.status", UiSlot.StatusLeft, _ => Ui.Note("Test status"));
             p.Layer("probe.layer", "Test", this);
             p.FeatureTitle("probe.title", 10, _ => "Probe feature");
             p.ContextMenu("probe.menu", "probe.run", "Run");
@@ -524,6 +528,76 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                 var node = window.Doc.Node(window.Camera.Center);
                 window.Commit([node], node.Key);
                 window.Select(null);
+                if (id == "validation")
+                {
+                    window.Run("validation.toggle");
+                    window.UpdateLayout();
+                    var review = window.GetVisualDescendants().OfType<TabControl>().Single(t => t.IsVisible);
+                    if (review.TranslatePoint(default, window.Surface)?.X >= 0 || window.SidePanel != null)
+                        throw new Exception("Validation did not open left of the map");
+                    var column = ((Grid)review.Parent!).ColumnDefinitions[Grid.GetColumn(review)];
+                    var initialWidth = column.Width;
+                    column.Width = new(150);
+                    window.UpdateLayout();
+                    if (review.Bounds.Width != 280)
+                        throw new Exception("Left dock did not stop at its minimum width");
+                    column.Width = initialWidth;
+                    window.UpdateLayout();
+                    var group = review.GetVisualDescendants().OfType<ValidationPanel.CategoryView>().Single();
+                    var rows = group.Rows;
+                    int Rows() => rows.ItemCount;
+                    if (review.ItemsPanelRoot?.IsVisible != false)
+                        throw new Exception("Unexpected single dock header");
+                    if (!rows.IsVisible || Rows() != 1)
+                        throw new Exception("New untagged point was not reported");
+                    group.Toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    window.Doc.Merge([
+                        new Feature(Key.N(42), 1, node.Position + new Point(10, 0), []),
+                        new Feature(
+                            Key.N(43),
+                            1,
+                            node.Position + new Point(20, 0),
+                            [],
+                            new() { ["fixme"] = "survey" }
+                        ),
+                    ]);
+                    if (!await window.RunAsync("validation.scan") || rows.IsVisible)
+                        throw new Exception("Validation did not preserve collapsed categories");
+                    window.UpdateLayout();
+                    if (review.GetVisualDescendants().OfType<ValidationPanel.CategoryView>().Count() != 2)
+                        throw new Exception("Validation did not group issues by check");
+                    group.Toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    if (Rows() != 2)
+                        throw new Exception("Validation missed existing data");
+                    window.UpdateLayout();
+                    var row = rows.GetVisualDescendants().OfType<Button>().First();
+                    row.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    if (window.Selected != node.Key)
+                        throw new Exception("Validation did not select the issue");
+                    window.Commit(
+                        [node with { Tags = new Dictionary<string, string> { ["amenity"] = "bench" } }],
+                        node.Key
+                    );
+                    if (Rows() != 1)
+                        throw new Exception("Fixed issue remained in validation");
+                    window.Doc.Merge(
+                        Enumerable
+                            .Range(100, 500)
+                            .Select(i => new Feature(Key.N(i), 1, node.Position + new Point(i, 0), []))
+                            .ToArray()
+                    );
+                    await window.RunAsync("validation.scan");
+                    window.UpdateLayout();
+                    if (Rows() != 501 || rows.GetRealizedContainers().Count() >= 501)
+                        throw new Exception("Large validation group was not virtualized");
+                    rows.ScrollIntoView(500);
+                    window.UpdateLayout();
+                    if (rows.ContainerFromIndex(500) == null)
+                        throw new Exception("Last validation issue was not reachable");
+                    Program.Log(
+                        "Validation grouping, collapse, scan, selection, correction and scrolling passed."
+                    );
+                }
                 if (id == "changes")
                 {
                     window.Commit(
@@ -694,7 +768,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         try
         {
             if (
-                shell.Commands.Any()
+                shell.Commands.Any(id => id is not ("validation.scan" or "validation.toggle"))
                 || shell.DataSource != null
                 || shell.sections.Items.Count != 1
                 || shell.GetService<IBackgroundLayer>() != null
@@ -737,9 +811,18 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             var key = shell.Doc.Items.Keys.First();
             if (
                 shell.Doc.Title(shell.Doc.Find(key)!) != "Probe feature"
+                || !shell.SetDockVisible("probe.tab", false)
+                || !shell.SetDockVisible("probe.tab", true)
                 || !shell.MoveDock("probe.tab", DockSide.Bottom)
             )
                 throw new Exception("Title or dock failed");
+            if (!await shell.RunAsync("validation.scan"))
+                throw new Exception("Custom validation scan failed");
+            shell.UpdateLayout();
+            bool HasLabel(string label) =>
+                shell.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == label);
+            if (!HasLabel("Probe names") || !HasLabel("Validation (1)"))
+                throw new Exception("Custom validation rule did not run independently");
             shell.Layers.Single().Visible = false;
             if (probe.Resets != 1)
                 throw new Exception("Layer hide did not reset");
@@ -780,6 +863,11 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             ]);
             if (await stale)
                 throw new Exception("Related change accepted");
+            shell.UpdateLayout();
+            if (!HasLabel("Validation (0)"))
+                throw new Exception("Custom validation did not follow edits");
+            shell.Run("validation.toggle");
+            Program.Log("Custom rule without bundled validation passed.");
             var region = shell.AnalyzeRegionAsync<int>(
                 "Region",
                 (items, _) => [new(1, items.Count)],
@@ -910,7 +998,10 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                 .First(b => b.IsCancel)
                 .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            if (shell.Commands.Any() || toggled.Any(e => !e.Enabled))
+            if (
+                shell.Commands.Any(id => id is not ("validation.scan" or "validation.toggle"))
+                || toggled.Any(e => !e.Enabled)
+            )
                 throw new Exception("Deferring restart lost settings or changed the active plugins");
             await ClickDone(false);
             if (shell.OwnedWindows.Any())
@@ -1359,6 +1450,19 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         Button WithTip(string tip) =>
             this.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == tip);
         Test(ActiveMode == null, "Start in Standard");
+        var changesButton = WithTip("Review unsaved map changes");
+        changesButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        var changesPanel = SidePanel;
+        Run("validation.toggle");
+        UpdateLayout();
+        Test(
+            changesPanel != null && SidePanel == changesPanel && Map.Bounds.Width < Bounds.Width,
+            "Validation leaves Changes open"
+        );
+        Run("validation.toggle");
+        UpdateLayout();
+        changesButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Test(SidePanel == null, "Closing Changes restores the inspector");
         var selector = WithTip("Choose mode");
         var modesMenu = (Flyout)selector.Flyout!;
         modesMenu.ShowAt(selector);
@@ -1673,6 +1777,32 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         Select(Selected);
         await Task.Delay(80);
         Test(presets.Picker == null, "Reselecting a point leaves presets closed");
+        var validationTarget = Selected;
+        Select(null);
+        var validationButton = WithTip("Review issues or validate all loaded data");
+        Test(validationButton.TranslatePoint(default, this)?.X < 40, "Validation button at bottom left");
+        validationButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+        var validationGroup = this.GetVisualDescendants().OfType<ValidationPanel.CategoryView>().Single();
+        var issueButton = validationGroup.Rows.GetVisualDescendants().OfType<Button>().First();
+        issueButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+        Test(
+            Selected == validationTarget
+                && sidebar.IsVisible
+                && SidePanel == null
+                && validationGroup.IsEffectivelyVisible,
+            "Validation and tag inspector visible together"
+        );
+        Test(
+            Math.Abs(Camera.Screen(Doc.Find(validationTarget!.Value)!.Position).X - MapViewport.Center.X) < 2,
+            "Validation centers in the visible map"
+        );
+        using (var preview = new RenderTargetBitmap(new((int)ClientSize.Width, (int)ClientSize.Height)))
+        {
+            preview.Render(this);
+            preview.Save("validation.png");
+        }
         var name = Required<TagsPlugin>().tagForm!.Inputs["name"];
         int history = Doc.UndoCount;
         name.Focus();
@@ -1689,6 +1819,17 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             Required<TagsPlugin>().tagForm!.Inputs["name"] == name && name.CaretIndex == 2,
             "Preserve active field"
         );
+        Test(
+            validationButton.Content is TextBlock { Text: "Validation (1)" },
+            "Validation follows tag changes"
+        );
+        Run("validation.toggle");
+        UpdateLayout();
+        Test(
+            Map.Bounds == canvas && Required<TagsPlugin>().tagForm!.Inputs["name"] == name,
+            "Closing validation preserves the inspector"
+        );
+        Program.Log("Left validation dock, map centering and simultaneous tag editing passed.");
         name.Text = "After blur";
         Required<TagsPlugin>().tagForm!.Raw.Focus();
         Test(Doc.Items.Values.Single().Get("name") == "After blur", "Immediate field blur");
@@ -1705,7 +1846,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         Required<TagsPlugin>().tagForm!.Inputs["addr:city"].Text = "Ankeny";
         Test(ApplyPendingEdits() && Doc.Items.Values.Single().Get("custom") == "a=b", "Keep custom tags");
         Test(Doc.Items.Values.Single().Get("name") == "UI check", "Tag editing");
-        Click(new(210, 210), drag: new(290, 280));
+        Click(Camera.Screen(Doc.Items.Values.Single().Position), drag: new(290, 280));
         Test(
             (Camera.Screen(Doc.Items.Values.Single().Position) - new Point(290, 280)).ToVector().Length
                 < 0.01,

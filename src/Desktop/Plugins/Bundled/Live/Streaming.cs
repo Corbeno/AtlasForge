@@ -62,7 +62,7 @@ public class Downloader
     }
 
     /// <summary>Tiles already downloaded in this session. Use Reset to start over.</summary>
-    public readonly HashSet<Tile> Loaded = new();
+    public System.Collections.Immutable.ImmutableHashSet<Tile> Loaded { get; private set; } = [];
     bool live = true;
 
     /// <summary>Raised when downloads pause, resume or report a different error.</summary>
@@ -127,7 +127,7 @@ public class Downloader
         lifetime = new();
         active.Clear();
         merging.Clear();
-        Loaded.Clear();
+        Loaded = [];
         Live = live;
     }
 
@@ -180,7 +180,7 @@ public class Downloader
             Schedule();
             await receive(rows, document);
             document.ThrowIfCancellationRequested();
-            Loaded.Add(tile);
+            Loaded = Loaded.Add(tile);
         }
         catch (Exception ex)
         {

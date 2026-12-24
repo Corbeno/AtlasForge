@@ -5,6 +5,7 @@
     </PropertyGroup>
     <ItemGroup>
         <None Include="../PluginSdk.md" Pack="true" PackagePath="/" />
+        <None Include="../../THIRD-PARTY.txt" Pack="true" PackagePath="/" />
         <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
         <PackageReference Include="NetTopologySuite" Version="2.6.0" />
     </ItemGroup>

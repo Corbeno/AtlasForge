@@ -13,7 +13,7 @@
         <Plugin Include="$(Root)/src/Desktop/Plugins/Bundled/*/*.csproj" />
     </ItemGroup>
     <Target Name="Build">
-        <Error Condition="'@(Plugin->Count())' != '13'" Text="Expected all 13 plugin projects." />
+        <Error Condition="'@(Plugin->Count())' != '14'" Text="Expected all 14 plugin projects." />
         <MSBuild Projects="@(Plugin)" Targets="Restore;Build"
             Properties="Configuration=Release;AtlasForgeSdkFeed=$(Feed);ArtifactsPath=$(PluginOutput)/artifacts;RestorePackagesPath=$(PackageCache);RestoreFallbackFolders=$(NuGetPackageRoot)" />
         <ItemGroup>

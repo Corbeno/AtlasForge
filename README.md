@@ -33,9 +33,9 @@ The Buildings toolbar keeps **Select** (**0**), **Point** (**1**), **Way** (**2*
 
 ## Plugins
 
-Keep the **Bundled** directory beside the executable when copying or distributing AtlasForge. It contains thirteen independent plugin DLLs, including the vector renderer, preset archives and shaders. Only the recognized files in this directory are treated as bundled.
+Keep the **Bundled** directory beside the executable when copying or distributing AtlasForge. It contains fourteen independent plugin DLLs, including the vector renderer, preset archives and shaders. Only the recognized files in this directory are treated as bundled.
 
-Open **Settings → Plugins** to toggle bundled or imported features. Restart AtlasForge to apply the changes. The base window, map surface, document and plugin settings remain available with all thirteen bundled plugins off. Core classifies closed ways and supplies display names even when plugins are disabled. Plugins can [override these defaults and area priority](PLUGINS.md#customize-names-and-areas). Geometry editing provides selection for the tag inspector and presets. Leave OSM files enabled to save edits.
+Open **Settings → Plugins** to toggle bundled or imported features. Restart AtlasForge to apply the changes. The base window, map surface, document and plugin settings remain available with all fourteen bundled plugins off. Core classifies closed ways and supplies display names even when plugins are disabled. Plugins can [override these defaults and area priority](PLUGINS.md#customize-names-and-areas). Geometry editing provides selection for the tag inspector and presets. Leave OSM files enabled to save edits.
 
 Each entry shows its ID, author, version, dependencies and failures. Enable a plugin to review the other plugins it requires. Approve each imported DLL or package in the group individually. Disabling a provider lets you disable its required dependents together. Optional features stay usable without their providers. Missing dependencies require manual installation. Click **Done** and choose **Restart now** or **Later**.
 
@@ -191,6 +191,29 @@ Use **Combine** on separate areas that describe one feature. AtlasForge keeps th
 
 See the [OSM relation model](https://wiki.openstreetmap.org/wiki/Relation) and [route conventions](https://wiki.openstreetmap.org/wiki/Relation:route) for member types, roles and order.
 
+## Validate map data
+
+Click **Validation** at the bottom left to open the resizable panel on the left. The count updates after edits, undo and redo, even while the panel is closed. Moving a corner checks the ways and multipolygons that use it. Removing a way also checks for newly unused nodes.
+
+The panel is built into AtlasForge. **OSM validation rules** supplies the default checks. Other plugins can [add or replace checks](PLUGINS.md#add-validation-rules). If no rules are enabled, the panel stays available and the scan button is disabled.
+
+Choose **Validate all loaded data** to check an existing file or downloaded area. The scan runs in the background. If the map changes during a scan, run it again. Later downloads can resolve incomplete references. Scan again to include new areas.
+
+Expand a category to review its issues. Each heading shows the severity and count, with errors first. The panel remembers expanded categories while you edit or rescan the same document. Scroll through all issues in an expanded category.
+
+Click an issue to select its object and center the available geometry between the panels. Read or edit tags in the inspector on the right while keeping the issue list open. Click **Validation** again to hide the list. Validation is advisory and leaves saving and export unchanged.
+
+**The bundled checks run locally.** Neither automatic checks nor manual scans send your map, edits or tags to a service. Link checks only inspect the text. Live map downloads are separate.
+
+AtlasForge adapts [iD validation checks](https://github.com/openstreetmap/iD/tree/60b1af096c6635c1d23d37a69a6e8d2f43d45e06/modules/validations) to the loaded map. Results can differ from iD. Suggestions never change tags automatically.
+
+- **Disconnected roads** groups roads and paths linked by shared nodes. Click a result to select the whole group. Entrances and roads reaching unloaded live tiles suppress the warning. To keep edits responsive, the search skips groups over 50 features or 5,000 vertex visits. Local extracts have no download boundaries, so check the edge of the file before changing a road.
+- **Almost junctions** checks whether extending a road endpoint by up to 5 m would meet another segment. **Crossing ways** checks roads, railways, waterways, runways and buildings, taking bridges, tunnels and levels into account. Review the actual crossing before joining ways. **Impossible one-ways** checks entry and exit directions, including reversed ways.
+- Geometry checks flag unusually close points and vertices, nearly square buildings and invalid rings. With Presets enabled, the validator also checks geometry against exact single-tag presets. Use `nonsquare=yes` only for intentionally skewed buildings.
+- Tag checks include missing classifications, contradictory tags, generic names, invalid links and email addresses, possible private contact information and incompatible sources. The 496 deprecated-tag rules come from `dist/deprecated.min.json` in [iD Tagging Schema 7.4.0](https://www.npmjs.com/package/@openstreetmap/id-tagging-schema/v/7.4.0). They ship with the editor independently of preset updates.
+
+Other checks include empty or oversized tags, untagged objects without parents, overlapping consecutive nodes, open buildings and invalid areas. A download can omit distant relation members. AtlasForge skips multipolygon geometry checks until the needed ways and nodes are loaded. Missing local references still count as errors.
+
 ## Review unsaved changes
 
 Click **Changes** in the bottom bar to open the resizable right panel. The list shows each unsaved feature with a tag preview. Hover over a row for details. Moved nodes are marked **Moved**. Click a row to select the node or way. In editing mode, the camera stays put when the feature’s center is within the middle third of the visible map on both axes. Otherwise the map recenters on the feature. Deleted objects have no current selection, so clicking one centers its last saved location. Close the panel to return to the tag inspector.
@@ -205,7 +228,7 @@ Use the arrow beside a way to expand its node edits. Clicking the way or an indi
 
 - Keep the optional `<map>.atlasforge.json` companion file beside the map when moving it. It stores undoable plugin data. OSM exports exclude that data.
 - Open OSM XML, including `.osm.gz`. Saving writes a fresh `.osm` snapshot, including action markers and object versions. Export writes `.osc` create, modify and delete groups for review. The export covers all pending edits, including edits saved in the workspace. Exporting does not mark the workspace saved.
-- No login, changeset upload, conflict resolution, validation suite or PBF support is included. Review changes against current server data in an established editor before contributing. A download may omit dependencies outside its bounding box. Deletion checks cover loaded references only.
+- No login, changeset upload, conflict resolution or PBF support is included. Review changes against current server data in an established editor before contributing. A download may omit dependencies outside its bounding box. Deletion checks cover loaded references only.
 - Relation members and tags round-trip through XML. Multipolygons and boundaries draw as lines only, including the outlines of holes. Route ways have a purple overlay. Other relation types highlight their loaded members on selection. Incomplete or ambiguous rings may only show the loaded member ways. There is no specialized turn restriction or transit validation. Closed-way styling uses tag heuristics. Lengths and areas are local approximations. The map uses Web Mercator, limited to about ±85.05° latitude. Avoid polar and antimeridian edits.
 - XML is serialized from the editor model. Contributor metadata, original changeset numbers, timestamps, bounds and unknown extensions are omitted. Keep original files separately.
 - Incoming data fills missing IDs, keeping existing edits and deletions. Existing IDs are not refreshed in place. Downloaded data and history remain in memory for the session. Use local extracts for very dense cells that exceed the server response limit.
@@ -320,7 +343,7 @@ dotnet publish AtlasForge.csproj -c Release -r win-x64 --self-contained true -p:
 dotnet publish AtlasForge.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
 ```
 
-The `--smoke --presets --detail --imports` test creates a temporary profile, excludes bundled discovery, imports and approves all thirteen plugin DLLs, exercises the editor and checks shutdown. The regular smoke run uses bundled discovery. To test the same sources built against the packaged public SDK, follow [Verify all thirteen plugins](PLUGINS.md#verify-all-thirteen-plugins-against-the-packaged-sdk). See [SDK packaging](PLUGINS.md#build-without-a-source-checkout) for the local NuGet feed.
+The `--smoke --presets --detail --imports` test creates a temporary profile, excludes bundled discovery, imports and approves all fourteen plugin DLLs, exercises the editor and checks shutdown. The regular smoke run uses bundled discovery. To test the same sources built against the packaged public SDK, follow [Verify all fourteen plugins](PLUGINS.md#verify-all-fourteen-plugins-against-the-packaged-sdk). See [SDK packaging](PLUGINS.md#build-without-a-source-checkout) for the local NuGet feed.
 
 The xUnit suite runs offline after restore without a desktop or GPU. The additional executable self-check covers projection, tile coverage, JSON, picking, shared-node styling, label stability, edits, overlap behavior, undo, deletion, XML and change export. The smoke test needs a desktop and GPU. It runs the editor offscreen and checks rendering, editing interactions and overview transitions. Diagnostics append to `results.txt` and overwrite `preview.png` in the working directory. Use a writable scratch folder. Passing an OSM XML path as the sole argument opens it with downloads paused.
 

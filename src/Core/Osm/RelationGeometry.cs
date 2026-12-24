@@ -27,7 +27,11 @@ public static partial class Osm
 
     /// <summary>Stitch projected rings by node ID, independent of member direction or order.
     /// Returns no rings for incomplete or inconsistent boundaries. Use even-odd filling.</summary>
-    public static Point[][] RelationRings(Document doc, Feature relation)
+    public static Point[][] RelationRings(Document doc, Feature relation) =>
+        RelationRings(doc.Items, relation);
+
+    /// <summary>Stitch boundary rings from objects indexed by key.</summary>
+    public static Point[][] RelationRings(IReadOnlyDictionary<Key, Feature> items, Feature relation)
     {
         if (relation.Get("type") is not ("multipolygon" or "boundary"))
             return [];
@@ -43,7 +47,7 @@ public static partial class Osm
                 return [];
             }
             if (
-                doc.Find(member.Ref) is not { } way
+                items.GetValueOrDefault(member.Ref) is not { } way
                 || way.Nodes.Length < 2
                 || !remaining.TryAdd(member.Ref, member.Role)
             )
@@ -61,7 +65,7 @@ public static partial class Osm
         {
             if (!remaining.Remove(member.Ref, out var role))
                 continue;
-            var ids = doc.Items[member.Ref].Nodes.ToList();
+            var ids = items[member.Ref].Nodes.ToList();
             while (ids[0] != ids[^1])
             {
                 var ends = chains[ids[^1]];
@@ -78,9 +82,9 @@ public static partial class Osm
                 else
                     ids.AddRange(next.Nodes.Reverse().Skip(1));
             }
-            if (ids.Count < 4 || ids.Any(id => doc.Find(Key.N(id)) == null))
+            if (ids.Count < 4 || ids.Any(id => !items.ContainsKey(Key.N(id))))
                 return [];
-            var points = ids.Select(id => doc.Items[Key.N(id)].Position).ToArray();
+            var points = ids.Select(id => items[Key.N(id)].Position).ToArray();
             rings.Add((points, role));
         }
         var outlines = rings.Select(r => r.Points).ToArray();

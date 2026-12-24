@@ -20,6 +20,16 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource, IFeatur
 
     public bool AllowLayerDownloads => Online || Downloads?.Error != null;
 
+    /// <inheritdoc/>
+    public Func<Avalonia.Point, bool> CaptureCoverage()
+    {
+        var tiles = Downloads.Loaded;
+        return point =>
+            tiles.Contains(
+                new((int)(point.X / MapDefaults.TilePixels), (int)(point.Y / MapDefaults.TilePixels))
+            );
+    }
+
     public void Reset() => Downloads.Reset(false);
 
     Task IFeatureLoader.LoadAsync(Key key, CancellationToken token)

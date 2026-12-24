@@ -83,7 +83,7 @@ public sealed class ChangesPlugin : IAtlasPlugin
         if (!reviewing && !editor.ApplyPendingEdits())
             return;
         reviewing = !reviewing;
-        editor.RefreshPanels();
+        editor.RefreshPanels(panel);
     }
 
     void BuildPanel()
@@ -125,6 +125,7 @@ public sealed class ChangesPlugin : IAtlasPlugin
         };
         panel.DetachedFromVisualTree += (_, _) =>
         {
+            reviewing = false;
             overlay.IsVisible = false;
             overlay.Clear();
             geometry = null;

@@ -5,6 +5,9 @@ namespace AtlasForge;
 /// <summary>Receives camera updates for editable data. Use Editor.MergeAsync and cancel outstanding work on Reset.</summary>
 public interface IDataSource
 {
+    /// <summary>Capture a thread-safe test for positions with complete downloads. Null means coverage is unknown.</summary>
+    Func<Avalonia.Point, bool>? CaptureCoverage() => null;
+
     /// <summary>Whether network requests are allowed.</summary>
     bool Online { get; set; }
 

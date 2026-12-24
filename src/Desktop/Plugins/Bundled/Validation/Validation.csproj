@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="../Plugin.props" />
+    <ItemGroup>
+        <EmbeddedResource
+            Include="../../../../../assets/deprecated.min.json"
+            LogicalName="iD.deprecated.json"
+        />
+        <ProjectReference Include="../Presets/Presets.csproj" Private="false" />
+    </ItemGroup>
+</Project>

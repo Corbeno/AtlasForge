@@ -3,6 +3,7 @@
     <Folder Name="/Plugins/">
         <Project Path="src/Desktop/Plugins/Bundled/Files/Files.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Changes/Changes.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Validation/Validation.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Live/Live.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Navigation/Navigation.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Search/Search.csproj" />

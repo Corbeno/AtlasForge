@@ -50,6 +50,9 @@ public enum UiSlot
 
     /// <summary>A page in the Settings dialog. Register it with PluginBuilder.Settings.</summary>
     Settings,
+
+    /// <summary>Left side of the bottom bar, before background jobs and right-aligned indicators.</summary>
+    StatusLeft,
 }
 
 /// <summary>Points in the life of an editor window when your plugin can run code.</summary>

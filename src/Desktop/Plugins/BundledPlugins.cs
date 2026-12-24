@@ -10,6 +10,7 @@ internal static class BundledPlugins
     [
         "AtlasForge.Bundled.Files",
         "AtlasForge.Bundled.Changes",
+        "AtlasForge.Bundled.Validation",
         "AtlasForge.Bundled.Live",
         "AtlasForge.Bundled.Navigation",
         "AtlasForge.Bundled.Search",

@@ -2,8 +2,15 @@ AtlasForge 0.5.1 | Third-party notices
 
 iD Tagging Schema · @openstreetmap/id-tagging-schema 7.4.0
 https://github.com/openstreetmap/id-tagging-schema
-Published presets, categories, defaults, fields and English translations are bundled under the iD Contributors ISC license below.
+Published presets, categories, defaults, fields, English translations and dist/deprecated.min.json are bundled under the iD Contributors ISC license below.
 Each preset bundle includes its own upstream LICENSE.md.
+
+Validation checks adapted from iD (modules/osm/deprecated.ts, osm/tags.ts and
+modules/validations including almost_junction, close_nodes, crossing_ways,
+disconnected_way, impossible_oneway, incompatible_source, invalid_format,
+mismatched_geometry, missing_role, missing_tag, mutually_exclusive_tags,
+outdated_tags, private_data, suspicious_name and unsquare_way)
+https://github.com/openstreetmap/iD/tree/60b1af096c6635c1d23d37a69a6e8d2f43d45e06/modules
 
 Road, path, railway, waterway and vertex styling adapted from iD
 https://github.com/openstreetmap/iD/tree/develop/css

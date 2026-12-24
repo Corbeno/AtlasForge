@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
 
 namespace AtlasForge;
 
@@ -19,12 +21,26 @@ public sealed partial class PluginBuilder
 {
     internal readonly Dictionary<
         string,
-        (string Title, DockSide Side, Func<Editor, Control> Build, int Order)?
+        (
+            string Title,
+            DockSide Side,
+            Func<Editor, Control> Build,
+            int Order,
+            bool InitiallyVisible,
+            bool HideSingleTab
+        )?
     > Docks = new();
 
-    /// <summary>Build a resizable workspace tab. Right-click its title to move it between edges.</summary>
-    public void Dock(string id, string title, DockSide side, Func<Editor, Control> build, int order = 100) =>
-        Docks[id] = (title, side, build, order);
+    /// <summary>Build a resizable workspace tab. Set initiallyVisible to false to open it later with SetDockVisible.</summary>
+    public void Dock(
+        string id,
+        string title,
+        DockSide side,
+        Func<Editor, Control> build,
+        int order = 100,
+        bool initiallyVisible = true,
+        bool hideSingleTab = false
+    ) => Docks[id] = (title, side, build, order, initiallyVisible, hideSingleTab);
 
     /// <summary>Suppress a previously registered tab.</summary>
     public void RemoveDock(string id) => Docks[id] = null;
@@ -34,6 +50,8 @@ partial class Editor
 {
     readonly Dictionary<DockSide, TabControl> docks = new();
     readonly Dictionary<string, (DockSide Side, TabItem Tab)> tabs = new();
+    readonly Dictionary<DockSide, GridLength> dockSizes = new();
+    readonly HashSet<TabItem> hideSingleTabs = [];
     Grid? workspace;
 
     Control DockWorkspace(Control map)
@@ -42,12 +60,16 @@ partial class Editor
         if (items.Length == 0)
             return map;
         workspace = new Grid { ColumnDefinitions = new("0,0,*,0,0"), RowDefinitions = new("*,0,0") };
+        workspace.ColumnDefinitions[2].MinWidth = 640;
         Grid.SetColumn(map, 2);
         workspace.Children.Add(map);
         foreach (var side in Enum.GetValues<DockSide>())
         {
             var bottom = side == DockSide.Bottom;
             var strip = docks[side] = new TabControl { IsVisible = false };
+            strip.ItemsPanel = new FuncTemplate<Panel?>(() =>
+                new StackPanel { Orientation = Orientation.Horizontal, IsVisible = ShowHeaders(strip) }
+            );
             var splitter = new GridSplitter
             {
                 ResizeDirection = bottom ? GridResizeDirection.Rows : GridResizeDirection.Columns,
@@ -90,17 +112,27 @@ partial class Editor
                 if (content == null || content.Parent != null || content is Window)
                     throw new InvalidOperationException("Return an unattached control.");
                 var tab = new TabItem { Header = header, Content = content };
+                if (item.HideSingleTab)
+                    hideSingleTabs.Add(tab);
                 tabs[id] = (item.Side, tab);
-                docks[item.Side].Items.Add(tab);
-                LayoutDock(item.Side);
+                if (item.InitiallyVisible)
+                {
+                    docks[item.Side].Items.Add(tab);
+                    LayoutDock(item.Side);
+                }
             });
         }
         return workspace;
     }
 
+    bool ShowHeaders(TabControl strip) =>
+        strip.Items.Count != 1 || !hideSingleTabs.Contains((TabItem)strip.Items[0]!);
+
     void LayoutDock(DockSide side)
     {
         var strip = docks[side];
+        if (strip.ItemsPanelRoot is { } headers)
+            headers.IsVisible = ShowHeaders(strip);
         var show = strip.Items.Count != 0;
         if (strip.IsVisible == show)
             return;
@@ -108,30 +140,52 @@ partial class Editor
         if (side == DockSide.Bottom)
         {
             workspace!.RowDefinitions[1].Height = new(show ? 5 : 0);
-            workspace.RowDefinitions[2].Height = new(show ? 200 : 0);
+            var row = workspace.RowDefinitions[2];
+            if (!show)
+                dockSizes[side] = row.Height;
+            row.Height = show ? dockSizes.GetValueOrDefault(side, new GridLength(200)) : new(0);
         }
         else
         {
             int col = side == DockSide.Left ? 0 : 4;
-            workspace!.ColumnDefinitions[col].Width = new(show ? 260 : 0);
+            var column = workspace!.ColumnDefinitions[col];
+            column.MinWidth = show && side == DockSide.Left ? 280 : 0;
+            if (!show)
+                dockSizes[side] = column.Width;
+            column.Width = show ? dockSizes.GetValueOrDefault(side, new GridLength(320)) : new(0);
             workspace.ColumnDefinitions[col == 0 ? 1 : 3].Width = new(show ? 5 : 0);
         }
+    }
+
+    /// <summary>Show and select a dock tab or hide it without discarding its content. Returns false for an unknown ID.</summary>
+    public bool SetDockVisible(string id, bool visible)
+    {
+        if (!tabs.TryGetValue(id, out var entry))
+            return false;
+        var strip = docks[entry.Side];
+        if (visible)
+        {
+            if (!strip.Items.Contains(entry.Tab))
+                strip.Items.Add(entry.Tab);
+            strip.SelectedItem = entry.Tab;
+        }
+        else
+            strip.Items.Remove(entry.Tab);
+        LayoutDock(entry.Side);
+        return true;
     }
 
     /// <summary>Move and select an existing tab. Returns false for a missing tab or edge.</summary>
     public bool MoveDock(string id, DockSide side)
     {
-        if (!tabs.TryGetValue(id, out var entry) || !docks.TryGetValue(side, out var target))
+        if (!tabs.TryGetValue(id, out var entry) || !docks.ContainsKey(side))
             return false;
         if (entry.Side != side)
         {
             docks[entry.Side].Items.Remove(entry.Tab);
             LayoutDock(entry.Side);
             tabs[id] = (side, entry.Tab);
-            target.Items.Add(entry.Tab);
-            LayoutDock(side);
         }
-        target.SelectedItem = entry.Tab;
-        return true;
+        return SetDockVisible(id, true);
     }
 }
