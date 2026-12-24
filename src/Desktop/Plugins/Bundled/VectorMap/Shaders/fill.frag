@@ -3,6 +3,8 @@ in vec2 point;
 flat in vec2 range;
 uniform float opacity;
 uniform float inset;
+uniform float edgeFeather;
+uniform vec4 transform;
 #ifdef GL_ES
 precision highp int;
 uniform highp sampler2D edges;
@@ -16,7 +18,12 @@ vec4 readEdge(int i) {
     return texelFetch(edges, ivec2(i % width, i / width), 0);
 }
 
-bool inBand() {
+float bandCoverage() {
+    // Measure a physical pixel in the same cell coordinates as the edges.
+    float aa = edgeFeather / transform.z;
+    float outer = inset + aa;
+    float inner = inset - aa;
+    float nearest = outer * outer;
     const int blockSize = 16;
     int first = int(range.x);
     int end = int(range.y);
@@ -24,7 +31,7 @@ bool inBand() {
     while (first < end) {
         if (boxed) {
             vec4 box = readEdge(first++);
-            if (any(lessThan(point, box.xy - inset)) || any(greaterThan(point, box.zw + inset))) {
+            if (any(lessThan(point, box.xy - outer)) || any(greaterThan(point, box.zw + outer))) {
                 first += blockSize;
                 continue;
             }
@@ -36,13 +43,15 @@ bool inBand() {
             vec2 delta = point - edge.xy;
             float t = clamp(dot(delta, segment) / max(dot(segment, segment), 1e-15), 0.0, 1.0);
             vec2 offset = delta - t * segment;
-            if (dot(offset, offset) <= inset * inset) return true;
+            nearest = min(nearest, dot(offset, offset));
+            if (nearest <= inner * inner) return 1.0;
         }
     }
-    return false;
+    return 1.0 - smoothstep(inner, outer, sqrt(nearest));
 }
 
 void main() {
-    if (range.y > 0.0 && !inBand()) discard;
-    result = color * opacity;
+    float coverage = range.y > 0.0 ? bandCoverage() : 1.0;
+    if (coverage == 0.0) discard;
+    result = color * (opacity * coverage);
 }

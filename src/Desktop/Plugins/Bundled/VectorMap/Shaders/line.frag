@@ -3,6 +3,7 @@ in vec2 local;
 flat in vec2 bounds;
 flat in vec2 pattern;
 out vec4 result;
+uniform float edgeFeather;
 
 // Positive values encode dash lengths in pixels. Negative values distinguish
 // ordinary vertices (-1) and tagged points (-2) drawn as zero-length strokes.
@@ -28,9 +29,8 @@ void main() {
     vec2 offset = vec2(local.x - clamp(local.x, 0.0, bounds.x), local.y);
     float radius = length(offset);
     float d = radius - bounds.y;
-    float aa = max(0.25, 0.55 * fwidth(d));
     vec4 paint = color;
     if (pattern.x > 0.0) d = max(d, dashDistance(pattern.x, pattern.y));
     if (pattern.x < 0.0) paint = pointColor(d, radius);
-    result = paint * (1.0 - smoothstep(-aa, aa, d));
+    result = paint * (1.0 - smoothstep(-edgeFeather, edgeFeather, d));
 }

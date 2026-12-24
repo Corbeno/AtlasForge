@@ -6,6 +6,7 @@ internal abstract class VectorPass : IRenderPass
 {
     protected GL gl = null!;
     protected Camera Camera = null!;
+    float edgeFeather;
     readonly Dictionary<Cell, GpuChunk> resident = new();
     protected readonly List<(Cell Cell, GpuChunk Gpu)> draw = new();
 
@@ -20,6 +21,8 @@ internal abstract class VectorPass : IRenderPass
             return;
         gl = frame.Gl;
         Camera = frame.Map.Camera;
+        // Extend each side of the edge by 0.6 physical pixels, in logical coordinates.
+        edgeFeather = (float)(0.6 * Camera.Size.Width / frame.Width);
         PrepareVisibleChunks(frame.Map);
         DrawVisible(frame);
     }
@@ -127,6 +130,7 @@ internal abstract class VectorPass : IRenderPass
     protected int Begin(uint prog)
     {
         gl.UseProgram(prog);
+        gl.Uniform1(gl.GetUniformLocation(prog, "edgeFeather"), edgeFeather);
         gl.Uniform2(
             gl.GetUniformLocation(prog, "clip"),
             2f / (float)Camera.Size.Width,
