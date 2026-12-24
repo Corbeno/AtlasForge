@@ -15,6 +15,7 @@ internal sealed record SuggestedField(
 
 internal interface IFieldSource : IDisposable
 {
+    void BindPicker(Control anchor);
     bool Ready { get; }
     (string Id, string Name)? Match(string geometry, Tags tags);
     Dictionary<string, SuggestedField> Fields(string geometry, Tags tags);
@@ -38,6 +39,16 @@ internal sealed class PresetFields : IFieldSource
     void Changed(PresetCatalog catalog) => refresh();
 
     public void Dispose() => source.Changed -= Changed;
+
+    public void BindPicker(Control anchor)
+    {
+        anchor.AttachedToVisualTree += (_, _) => source.PickerAnchor = anchor;
+        anchor.DetachedFromVisualTree += (_, _) =>
+        {
+            if (source.PickerAnchor == anchor)
+                source.PickerAnchor = null;
+        };
+    }
 
     public bool Ready => source.Catalog != null;
 

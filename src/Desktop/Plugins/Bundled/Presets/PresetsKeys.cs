@@ -52,11 +52,11 @@ internal sealed class PresetsKeys
         [new(K.Down)]
     );
 
-    /// <summary>Move to the preset form or choose the first option.</summary>
+    /// <summary>Apply the highlighted preset or choose the first field option.</summary>
     public readonly Shortcut Choose = new(
         nameof(Choose),
         "Preset picker",
-        "Focus form or choose first option",
+        "Choose preset or field option",
         Picker,
         [new(K.Enter)]
     );

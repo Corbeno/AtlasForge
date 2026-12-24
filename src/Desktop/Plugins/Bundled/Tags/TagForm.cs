@@ -78,8 +78,10 @@ sealed class TagForm : StackPanel
                 20
             ),
             type,
-            Icon("go", Muted, 16)
+            Icon("chevron", Muted, 16)
         );
+        if (choose.IsVisible)
+            catalog?.BindPicker(choose);
         details = Btn("", null, "info", info, flat: true);
         ToolTip.SetShowDelay(details, 150);
         ToolTip.SetPlacement(details, PlacementMode.Left);

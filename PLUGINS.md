@@ -700,7 +700,7 @@ A service is an object that one plugin shares with another in the same window. A
 Look up services in `Starting` or later. A required dependency starts first. With optional cycles, wait until `Ready` if you need both plugins to finish initialization. Unsubscribe from service events in `Closed`.
 
 - The default `ISnappingService` implementation comes from Editing and observes snapping preferences and bypass keys.
-- `IPresetSource` comes from Presets. Read its nullable `Catalog` and subscribe to `Changed` for updates.
+- `IPresetSource` comes from Presets. Read its nullable `Catalog` and subscribe to `Changed` for updates. Tags sets `PickerAnchor` while the Feature type button is attached. Without an anchor the dropdown opens at the map surface.
 
 ### Keep form input safe
 

@@ -1,17 +1,22 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
 using Palette = AtlasForge.Theme;
-using Tags = System.Collections.Generic.Dictionary<string, string>;
 
 namespace AtlasForge;
 
 /// <summary>Loads tagging data and registers the preset picker and update controls.</summary>
 public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
 {
-    internal readonly PresetsKeys bindings = new();
+    /// <inheritdoc/>
+    public Control? PickerAnchor { get; set; }
+
+    internal PresetPicker? Picker { get; private set; }
+    Key? drawn;
+    readonly PresetsKeys bindings = new();
 
     Editor editor = null!;
 
@@ -51,10 +56,53 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
         p.RegisterShortcut(bindings.Next);
         p.RegisterShortcut(bindings.Choose);
         p.RegisterShortcut(bindings.ClosePicker);
-        p.CommandAsync(bindings.Preset, (_, token) => OpenPresets(token));
+        p.Command(bindings.Preset, _ => OpenPresets());
+        p.OnDocumentChanged(
+            (_, change) =>
+            {
+                drawn = NewlyDrawn(change);
+                // Finishing a tool can clear selection before selecting the new feature.
+                if (drawn != null)
+                    Dispatcher.UIThread.Post(OpenAfterDrawing, DispatcherPriority.Loaded);
+            }
+        );
+        p.On(EditorEvent.DocumentReplaced, _ => drawn = null);
+        p.On(EditorEvent.InspectorClearing, _ => Picker?.Hide());
+        p.On(EditorEvent.Closed, _ => Picker?.Hide());
         p.FeatureMenu(bindings.Preset.Id, "Edit preset", e => e.Selection.Count == 1 && Catalog != null, 10);
         p.Settings("presets", "Presets", _ => PresetSettings(), 20, "tag");
         p.On(EditorEvent.Opened, _ => LoadCatalog());
+    }
+
+    static Key? NewlyDrawn(DocumentChange change)
+    {
+        if (change.Kind != ChangeKind.Commit || change.Origin != "editing")
+            return null;
+        if (change.Edits is [{ Before: null, After: { Key.Type: Kind.Node, Tags.Count: 0 } point }])
+            return point.Key;
+        // A way can reuse existing nodes. Only its new vertices are in the batch.
+        foreach (var edit in change.Edits)
+            if (
+                edit is { Before: null, After: { Key.Type: Kind.Way } way }
+                && (way.Tags.Count == 0 || way.Tags.Count == 1 && way.Get("area") == "yes")
+            )
+                return way.Key;
+        return null;
+    }
+
+    void OpenAfterDrawing()
+    {
+        if (catalog == null || drawn == null)
+            return;
+        var key = drawn;
+        drawn = null;
+        if (
+            editor.Selection.Count == 1
+            && editor.Selected == key
+            && PickerAnchor is { IsEffectivelyVisible: true }
+            && !editor.HasPendingEdits
+        )
+            OpenPresets();
     }
 
     /// <summary>Shows the installed tagging data version and the button to check for updates.</summary>
@@ -110,13 +158,13 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
         );
         schemaButton.IsEnabled = true;
         Changed?.Invoke(value);
+        OpenAfterDrawing();
     }
 
     /// <summary>Opens the picker for the selected feature and checks for changes before applying the result.</summary>
-    /// <param name="initial">Optional preferred preset ID for the picker.</param>
-    /// <param name="token">Stop when the original document closes.</param>
-    async Task OpenPresets(CancellationToken token, string? initial = null)
+    void OpenPresets()
     {
+        drawn = null;
         if (
             editor.IsBusy
             || editor.Camera.Overview
@@ -126,25 +174,35 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
             || editor.Doc.Find(key) is not { } f
         )
             return;
-        string g = PresetCatalog.Geometry(editor.Doc, f);
-        var picker = new PresetPicker(bindings, catalog, f, g, catalog.Match(g, f.Tags), initial)
+        Picker?.Hide();
+        var doc = editor.Doc;
+        string g = PresetCatalog.Geometry(doc, f);
+        var recent = editor.Preferences.Get<string[]>(PresetHistory.Key, []);
+        var picker = new PresetPicker(bindings, catalog, f, g, catalog.Match(g, f.Tags), recent)
         {
-            Document = editor.Doc,
-            Height = Math.Clamp(editor.ClientSize.Height - 54, 480, 690),
+            Document = doc,
         };
-        var result = await picker.ShowDialog<Tags?>(editor);
-        token.ThrowIfCancellationRequested();
-        if (result != null)
+        Picker = picker;
+        picker.Closed += (_, _) =>
         {
-            if (editor.Doc.Find(key) != f || PresetCatalog.Geometry(editor.Doc, f) != g)
-            {
-                await editor.Alert("Feature changed", "Reopen presets to review the updated feature.");
-                editor.RefreshInspector();
+            if (Picker == picker)
+                Picker = null;
+        };
+        picker.Chosen += (id, tags) =>
+        {
+            if (
+                editor.Doc != doc
+                || editor.Selected != key
+                || doc.Find(key) != f
+                || PresetCatalog.Geometry(doc, f) != g
+            )
                 return;
-            }
-            editor.Commit([f with { Tags = result }], key, origin: pluginId);
-        }
-        editor.Surface.Focus();
+            if (tags != null)
+                editor.Commit([f with { Tags = tags }], key, origin: pluginId);
+            editor.SetPreference(PresetHistory.Key, PresetHistory.Record(recent, id));
+            editor.Surface.Focus();
+        };
+        picker.ShowAt(PickerAnchor ?? editor.Surface);
     }
 
     /// <summary>Checks for preset and brand updates and lets the user install or restore bundled data.</summary>

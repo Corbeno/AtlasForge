@@ -1024,23 +1024,11 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         Required<PresetsPlugin>().UseCatalog(await Required<PresetsPlugin>().initialCatalog);
         var node = Doc.Node(Camera.Center);
         Commit([node], node.Key);
-        var picker = new PresetPicker(
-            Required<PresetsPlugin>().bindings,
-            Required<PresetsPlugin>().Catalog!,
-            Doc.Find(node.Key)!,
-            "point",
-            null
-        )
-        {
-            WindowStartupLocation = WindowStartupLocation.Manual,
-            Position = new(-6900, -6900),
-            ShowInTaskbar = false,
-            ShowActivated = false,
-        };
-        var result = picker.ShowDialog<Dictionary<string, string>?>(this);
+        Run("Preset");
         await Task.Delay(240);
+        var picker = Required<PresetsPlugin>().Picker ?? throw new Exception("Missing preset dropdown");
         await picker.ExerciseSearch();
-        var tags = await result ?? throw new Exception("Missing preset result");
+        var tags = Doc.Find(node.Key)!.Tags;
         if (
             tags["amenity"] != "fast_food"
             || tags["name"] != "McDonald's"
@@ -1049,13 +1037,21 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             || tags["opening_hours"] != "Mo-Su 06:00-23:00"
         )
             throw new Exception("Form edit failed");
-        Commit([node with { Tags = tags }], node.Key);
         Run("Undo");
         if (Doc.Find(node.Key)!.Tags.Count != 0)
             throw new Exception("Preset undo");
         Run("Redo");
         if (Doc.Find(node.Key)!.Get("name") != "McDonald's")
             throw new Exception("Preset redo");
+        var next = Doc.Node(Camera.Center);
+        Commit([next], next.Key);
+        await Task.Delay(100);
+        Run("Preset");
+        await Task.Delay(200);
+        var reopened = Required<PresetsPlugin>().Picker ?? throw new Exception("Dropdown did not reopen");
+        reopened.ExerciseRecent();
+        if (Doc.Find(next.Key)!.Get("name") != "McDonald's")
+            throw new Exception("Quick preset selection failed");
         Program.Log("Preset picker, brand search, changes and undo/redo passed.");
         closing = true;
         Close();
@@ -1648,6 +1644,20 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             "Leave and reenter Buildings"
         );
         Program.Log("Modes, building rectangles, merge undo, alignment and area defaults passed.");
+        var presets = Required<PresetsPlugin>();
+        presets.UseCatalog(await presets.initialCatalog);
+        async Task CheckAutoOpen(string geometry)
+        {
+            await Task.Delay(120);
+            var picker = presets.Picker ?? throw new Exception($"Missing {geometry} preset dropdown");
+            Test(
+                picker.IsOpen && picker.Target == presets.PickerAnchor && picker.Target != null,
+                $"Anchor {geometry} presets in the inspector"
+            );
+            picker.Hide();
+            Test(!HasPendingEdits, $"Dismiss {geometry} presets without editing");
+        }
+
         Replace(new Document(), "UI checks", false);
         PressMapKey(Avalonia.Input.Key.D1);
         UpdateLayout();
@@ -1659,6 +1669,10 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             "Stable map on selection"
         );
         Test(Doc.Changes == 1, "Draw node");
+        await CheckAutoOpen("point");
+        Select(Selected);
+        await Task.Delay(80);
+        Test(presets.Picker == null, "Reselecting a point leaves presets closed");
         var name = Required<TagsPlugin>().tagForm!.Inputs["name"];
         int history = Doc.UndoCount;
         name.Focus();
@@ -1704,6 +1718,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         Run("Finish");
         Test(Doc.Items.Values.Any(Doc.IsArea), "Draw polygon");
         Test(sidebar.IsVisible, "Inspect newly drawn area");
+        await CheckAutoOpen("area");
         Required<TagsPlugin>().tagForm!.Raw.Text =
             "building=apartments\naddr:housenumber=2333\naddr:street=Southwest Plaza Parkway\naddr:city=Ankeny\naddr:state=IA\naddr:postcode=50023\nbuilding:levels=2\nroof:levels=1";
         if (Required<PresetsPlugin>().Catalog != null)
@@ -1787,7 +1802,11 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         Click(new(200, 350));
         Click(new(400, 350));
         Run("Finish");
+        await CheckAutoOpen("way");
         Click(new(300, 350), 2);
+        await Task.Delay(80);
+        Test(presets.Picker == null, "Inserting a vertex leaves presets closed");
+        Program.Log("Preset dropdown opened for new points, ways and areas only.");
         Test(Doc.Items.Values.Any(f => f.Nodes.Length == 3), "Insert vertex");
         Run("Undo");
         Test(Doc.Items.Values.Any(f => f.Nodes.Length == 2), "Undo insertion");

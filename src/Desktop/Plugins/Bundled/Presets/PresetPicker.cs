@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
@@ -14,8 +15,18 @@ using Tags = System.Collections.Generic.Dictionary<string, string>;
 
 namespace AtlasForge;
 
-sealed class PresetPicker : Window
+sealed class PresetPicker : Flyout
 {
+    internal event Action<string, Tags?>? Chosen;
+    readonly string[] recent;
+    readonly Grid root = new()
+    {
+        Width = 368,
+        Height = 440,
+        Background = Palette.Panel,
+    };
+    readonly Grid menu;
+    readonly Grid review;
     readonly PresetCatalog catalog;
     internal Document? Document { get; init; }
     readonly Feature feature;
@@ -46,7 +57,7 @@ sealed class PresetPicker : Window
     readonly Dictionary<string, TextBox> inputs = new();
     TagPreset? current;
     Tags draft = new();
-    bool searching;
+    bool unchanged;
 
     readonly PresetsKeys bindings;
 
@@ -56,7 +67,7 @@ sealed class PresetPicker : Window
         Feature feature,
         string geometry,
         TagPreset? previous,
-        string? initial = null
+        string[] recent
     )
     {
         this.bindings = bindings;
@@ -64,30 +75,9 @@ sealed class PresetPicker : Window
         this.feature = feature;
         this.geometry = geometry;
         this.previous = previous;
-        Title = "Feature presets  —  AtlasForge";
-        Width = 900;
-        Height = 690;
-        MinWidth = 730;
-        MinHeight = 480;
-        Background = Palette.Panel;
-        Foreground = Palette.Text;
-        FontSize = UiMetrics.BodyFont;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var header = Columns(
-            "*,Auto",
-            Row(
-                10,
-                Icon("tag", Mint, 22),
-                T("Feature presets", 19, Palette.Text, true),
-                Card(T(geometry.ToUpperInvariant(), UiMetrics.CaptionFont, Mint, true), Base, 6, 5)
-            ),
-            T(
-                $"iD schema  {catalog.Version}    ·    {catalog.Brands.All.Length:N0} brands",
-                UiMetrics.SmallFont,
-                Muted
-            )
-        );
-        header.Margin = new(20, 15);
+        this.recent = recent;
+        Placement = PlacementMode.BottomEdgeAlignedRight;
+        FlyoutPresenterClasses.Add("atlas-menu");
         var groupNames = new List<string> { "All presets" };
         if (catalog.Brands.For(geometry).Length > 0)
         {
@@ -107,7 +97,13 @@ sealed class PresetPicker : Window
         groups.ItemsSource = groupNames;
         groups.SelectedIndex = 0;
         var filters = Col(10, query, groups, count);
-        filters.Margin = new(14, 16, 14, 9);
+        filters.Margin = new(0, 0, 0, 8);
+        list.Styles.Add(
+            new Style(s => s.OfType<ListBoxItem>())
+            {
+                Setters = { new Setter(TemplatedControl.PaddingProperty, new Thickness(0)) },
+            }
+        );
         list.ItemTemplate = new FuncDataTemplate<TagPreset>(
             (item, _) =>
             {
@@ -119,48 +115,38 @@ sealed class PresetPicker : Window
                 var stack = Col(3, row, T(item.Summary, 11.5, Muted));
                 stack.Margin = new(2, 3);
                 ToolTip.SetTip(stack, item.Id + (item.Region == "" ? "" : "   ·   " + item.Region));
-                return stack;
+                var choose = Btn("", () => Choose(item), flat: true);
+                choose.Padding = new(8, 4);
+                choose.HorizontalAlignment = choose.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                choose.Content = stack;
+                var edit = Btn("", () => Review(item), "go", "Review tags and fields", flat: true);
+                return Columns("*,Auto", choose, edit);
             }
         );
         list.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
-        var left = new Grid { RowDefinitions = new("Auto,*"), Background = Base };
+        menu = new Grid { RowDefinitions = new("Auto,*") };
         Grid.SetRow(list, 1);
-        left.Children.Add(filters);
-        left.Children.Add(list);
-        form.Margin = new(21, 17, 21, 22);
+        menu.Children.Add(filters);
+        menu.Children.Add(list);
+        form.Margin = new(4, 8);
         scroll = new ScrollViewer
         {
             Content = form,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
-        var body = Columns("0.86*,1,1.14*", left, new Border { Background = Edge }, scroll);
         apply = Btn("Apply preset", Accept, "check", bindings.Accept, true);
-        var bottom = Columns("*,Auto", summary, Row(9, Btn("Cancel", () => Close()), apply));
-        bottom.Margin = new(18, 12);
-        var root = new Grid { RowDefinitions = new("Auto,1,*,1,Auto"), Background = Palette.Panel };
-        Control[] elements =
-        [
-            header,
-            new Border { Background = Edge },
-            body,
-            new Border { Background = Edge },
-            bottom,
-        ];
-        for (int i = 0; i < elements.Length; i++)
-        {
-            Grid.SetRow(elements[i], i);
-            root.Children.Add(elements[i]);
-        }
+        var bottom = Col(6, summary, Row(9, Btn("Back", Back), apply));
+        review = new Grid { RowDefinitions = new("*,Auto"), IsVisible = false };
+        Grid.SetRow(bottom, 1);
+        review.Children.Add(scroll);
+        review.Children.Add(bottom);
+        root.Children.Add(menu);
+        root.Children.Add(review);
         Content = root;
         query.TextChanged += (_, _) => Search();
         groups.SelectionChanged += (_, _) => Search();
-        list.SelectionChanged += (_, _) =>
-        {
-            if (!searching)
-                Display(list.SelectedItem as TagPreset);
-        };
         query.AddHandler(
-            KeyDownEvent,
+            InputElement.KeyDownEvent,
             (_, e) =>
             {
                 if ((bindings.Previous.Matches(e) || bindings.Next.Matches(e)) && list.ItemCount > 0)
@@ -173,28 +159,31 @@ sealed class PresetPicker : Window
                     list.ScrollIntoView(list.SelectedIndex);
                     e.Handled = true;
                 }
-                if (bindings.Choose.Matches(e))
-                {
-                    if (inputs.Values.FirstOrDefault() is { } input)
-                        input.Focus();
-                    else
-                        apply.Focus();
-                    e.Handled = true;
-                }
             },
             RoutingStrategies.Tunnel
         );
-        AddHandler(
-            KeyDownEvent,
+        root.AddHandler(
+            InputElement.KeyDownEvent,
             (_, e) =>
             {
                 if (bindings.ClosePicker.Matches(e))
-                    Close();
-                else if (bindings.Accept.Matches(e))
+                    Hide();
+                else if (
+                    menu.IsVisible
+                    && (
+                        (
+                            bindings.Choose.Matches(e)
+                            && (query.IsFocused || list.IsKeyboardFocusWithin && e.Source is not Button)
+                        ) || bindings.Accept.Matches(e)
+                    )
+                    && list.SelectedItem is TagPreset selected
+                )
+                    Choose(selected);
+                else if (review.IsVisible && apply.IsEnabled && bindings.Accept.Matches(e))
                     Accept();
                 else if (bindings.Find.Matches(e))
                 {
-                    query.Focus();
+                    Back();
                     query.SelectAll();
                 }
                 else
@@ -205,26 +194,23 @@ sealed class PresetPicker : Window
         );
         Opened += (_, _) =>
         {
-            Search(initial ?? previous?.Id);
+            Search();
             query.Focus();
         };
     }
 
-    void Search(string? preferred = null)
+    void Search()
     {
+        var category = groupIds[Math.Max(groups.SelectedIndex, 0)];
         var results = catalog.Search(
             geometry,
             query.Text ?? "",
-            groupIds[Math.Max(groups.SelectedIndex, 0)],
+            category,
             feature.Get("addr:country"),
             previous
         );
-        if (
-            previous is { Searchable: false } or { Parent: not null }
-            && groups.SelectedIndex == 0
-            && string.IsNullOrWhiteSpace(query.Text)
-        )
-            results = [previous, .. results];
+        if (string.IsNullOrWhiteSpace(query.Text))
+            results = PresetHistory.Order(results, recent, catalog, geometry, category, previous);
         count.Text =
             $"{results.Length:N0} matches"
             + (
@@ -234,32 +220,41 @@ sealed class PresetPicker : Window
                     ? "   ·   Type to find brands"
                     : ""
             );
-        searching = true;
         list.ItemsSource = results;
-        var match = preferred == null ? null : results.FirstOrDefault(p => p.Id == preferred);
-        list.SelectedItem = match ?? results.FirstOrDefault();
-        if (list.SelectedIndex >= 0)
-            list.ScrollIntoView(list.SelectedIndex);
-        searching = false;
-        Display(list.SelectedItem as TagPreset);
+        list.SelectedIndex = results.Length == 0 ? -1 : 0;
+        if (results.Length > 0)
+            list.ScrollIntoView(0);
     }
 
-    void Display(TagPreset? preset)
+    void Back()
+    {
+        review.IsVisible = false;
+        menu.IsVisible = true;
+        query.Focus();
+    }
+
+    void Choose(TagPreset preset)
+    {
+        Review(preset);
+        if (unchanged || apply.IsEnabled)
+            Accept();
+    }
+
+    void Review(TagPreset preset)
+    {
+        menu.IsVisible = false;
+        review.IsVisible = true;
+        Display(preset);
+        apply.Focus();
+    }
+
+    void Display(TagPreset preset)
     {
         current = preset;
         form.Children.Clear();
         diff = Col(5);
         inputs.Clear();
         scroll.Offset = default;
-        if (preset == null)
-        {
-            apply.IsEnabled = false;
-            summary.Text = "";
-            form.Children.Add(
-                Note("No matching preset for this geometry. Try another name, tag or category.")
-            );
-            return;
-        }
         if (!drafts.TryGetValue(preset.Id, out var saved))
         {
             saved = catalog.Change(feature, geometry, previous, preset, Document);
@@ -381,6 +376,7 @@ sealed class PresetPicker : Window
                 || pair.Value == "*"
             )
         );
+        unchanged = changed == 0;
         apply.IsEnabled = changed != 0 && !invalid;
         summary.Text = invalid
             ? "Check lengths and wildcard values"
@@ -388,26 +384,40 @@ sealed class PresetPicker : Window
         summary.Foreground = invalid ? Warn : Muted;
     }
 
+    internal void ExerciseRecent()
+    {
+        using var image = new Avalonia.Media.Imaging.RenderTargetBitmap(
+            new((int)root.Bounds.Width, (int)root.Bounds.Height)
+        );
+        image.Render(root);
+        image.Save("preset-dropdown.png");
+        if (list.SelectedItem is not TagPreset { Name: "McDonald's" } first)
+            throw new Exception("Recent preset missing");
+        Choose(first);
+    }
+
     internal async Task ExerciseSearch()
     {
         query.Text = "coffee";
         await Task.Delay(150);
         var cafe = list.Items.Cast<TagPreset>().First(p => p.Id == "amenity/cafe");
-        list.SelectedItem = cafe;
+        Review(cafe);
         inputs["name"].Text = "Maple & Pine";
         inputs["cuisine"].Text = "coffee_shop";
         inputs["opening_hours"].Text = "Mo-Fr 07:00-18:00";
         await Task.Delay(170);
         using var image = new Avalonia.Media.Imaging.RenderTargetBitmap(
-            new((int)ClientSize.Width, (int)ClientSize.Height)
+            new((int)root.Bounds.Width, (int)root.Bounds.Height)
         );
         image.Render((Control)Content!);
         image.Save("presets.png");
         if (draft["name"] != "Maple & Pine" || draft["cuisine"] != "coffee_shop")
             throw new Exception("Form edit failed");
+        Back();
         groups.SelectedIndex = groupIds.IndexOf(BrandIndex.Group);
         query.Text = "mcdonalds";
         await Task.Delay(250);
+        Review((TagPreset)list.SelectedItem!);
         if (current?.Name != "McDonald's" || draft.ContainsKey("opening_hours"))
             throw new Exception("Brand filter or draft isolation failed");
         inputs["opening_hours"].Text = "Mo-Su 06:00-23:00";
@@ -419,7 +429,9 @@ sealed class PresetPicker : Window
 
     void Accept()
     {
-        if (apply.IsEnabled && current != null)
-            Close(new Tags(draft));
+        if (current == null || (!unchanged && !apply.IsEnabled))
+            return;
+        Hide();
+        Chosen?.Invoke(current.Id, unchanged ? null : new Tags(draft));
     }
 }
