@@ -88,6 +88,8 @@ public class OsmTests
     {
         static Point[] Box(int a, int b) => [new(a, a), new(a, b), new(b, b), new(b, a), new(a, a)];
         Assert.Equal(["inner", "outer", "outer"], Osm.MultipolygonRoles([Box(2, 8), Box(3, 7), Box(0, 10)]));
-        Assert.Throws<InvalidOperationException>(() => Osm.MultipolygonRoles([Box(0, 5), Box(5, 10)]));
+        Assert.Equal(["outer", "outer"], Osm.MultipolygonRoles([Box(0, 5), Box(5, 10)]));
+        Point[] neighbor = [new(5, 0), new(5, 5), new(10, 5), new(10, 0), new(5, 0)];
+        Assert.Throws<InvalidOperationException>(() => Osm.MultipolygonRoles([Box(0, 5), neighbor]));
     }
 }

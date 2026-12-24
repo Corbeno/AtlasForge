@@ -222,12 +222,14 @@ AtlasForge.Core AtlasForge.Core.Network : System.Object Public, Abstract, Sealed
 AtlasForge.Core AtlasForge.Core.Network Public, Static, HideBySig System.Net.Http.HttpClient Create(Int32) (maxConnectionsPerServer=2)
 AtlasForge.Core AtlasForge.Core.Osm : System.Object Public, Abstract, Sealed, BeforeFieldInit
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig AtlasForge.Core.Feature Reversed(AtlasForge.Core.Feature, Boolean) (f,preserveTravel)
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig Avalonia.Point[][] RelationRings(AtlasForge.Core.Document, AtlasForge.Core.Feature) (doc,relation)
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig Boolean IsArea(AtlasForge.Core.Feature) (feature)
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig Boolean IsBuilding(AtlasForge.Core.Feature) (feature)
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig Boolean IsSharedPath(AtlasForge.Core.Feature) (feature)
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig Boolean IsVegetated(AtlasForge.Core.Feature) (feature)
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig Boolean IsWater(AtlasForge.Core.Feature) (feature)
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.Collections.Generic.Dictionary`2[System.String,System.String] MergeTags(System.Collections.Generic.IEnumerable`1[AtlasForge.Core.Feature]) (features)
+AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.Collections.Generic.IEnumerable`1[AtlasForge.Core.Feature] Parts(AtlasForge.Core.Document, System.Collections.Generic.IEnumerable`1[AtlasForge.Core.Key]) (doc,selection)
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.Collections.Generic.List`1[AtlasForge.Core.Feature] Open(System.String) (path)
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.Collections.Generic.List`1[AtlasForge.Core.Feature] Read(System.IO.Stream) (stream)
 AtlasForge.Core AtlasForge.Core.Osm Public, Static, HideBySig System.Collections.Generic.List`1[AtlasForge.Core.Feature] ReadJson(System.IO.Stream) (stream)
@@ -528,6 +530,8 @@ AtlasForge.PluginApi AtlasForge.IEditorTool Public, Virtual, HideBySig, VtableLa
 AtlasForge.PluginApi AtlasForge.IEditorTool Public, Virtual, HideBySig, VtableLayoutMask Void CaptureLost(AtlasForge.Editor) (editor)
 AtlasForge.PluginApi AtlasForge.IEditorTool Public, Virtual, HideBySig, VtableLayoutMask Void Deactivate(AtlasForge.Editor) (editor)
 AtlasForge.PluginApi AtlasForge.IEditorTool Public, Virtual, HideBySig, VtableLayoutMask, Abstract Void Input(AtlasForge.Editor, Avalonia.Interactivity.RoutedEventArgs) (editor,args)
+AtlasForge.PluginApi AtlasForge.IFeatureLoader :  Public, ClassSemanticsMask, Abstract, BeforeFieldInit
+AtlasForge.PluginApi AtlasForge.IFeatureLoader Public, Virtual, HideBySig, VtableLayoutMask, Abstract System.Threading.Tasks.Task LoadAsync(AtlasForge.Core.Key, System.Threading.CancellationToken) (key,token)
 AtlasForge.PluginApi AtlasForge.IMapLayer :  Public, ClassSemanticsMask, Abstract, BeforeFieldInit
 AtlasForge.PluginApi AtlasForge.IMapLayer Public, Virtual, HideBySig, VtableLayoutMask Void Draw(AtlasForge.Editor, Avalonia.Media.DrawingContext) (editor,context)
 AtlasForge.PluginApi AtlasForge.IMapLayer Public, Virtual, HideBySig, VtableLayoutMask Void Reset() ()

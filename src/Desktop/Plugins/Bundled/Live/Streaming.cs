@@ -33,6 +33,34 @@ public class Downloader
 {
     static readonly MapRequests Requests = new(Network.Create(), TimeProvider.System);
 
+    internal Func<Key, CancellationToken, Task<List<Feature>>> Lookup { get; set; } =
+        (key, token) => Task.Run(() => Requests.FetchObject(key, token), token);
+
+    internal async Task LoadObject(Key key, CancellationToken token)
+    {
+        if (!Live)
+            throw new InvalidOperationException("Resume Live data to download this object.");
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token);
+        void CancelIfPaused()
+        {
+            if (!Live)
+                request.Cancel();
+        }
+        LiveChanged += CancelIfPaused;
+        try
+        {
+            var items = await Lookup(key, request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            if (!items.Any(f => f.Key == key && f.Revision?.Visible != false))
+                throw new InvalidOperationException($"OpenStreetMap returned no data for {key}.");
+            await receive(items, request.Token);
+        }
+        finally
+        {
+            LiveChanged -= CancelIfPaused;
+        }
+    }
+
     /// <summary>Tiles already downloaded in this session. Use Reset to start over.</summary>
     public readonly HashSet<Tile> Loaded = new();
     bool live = true;

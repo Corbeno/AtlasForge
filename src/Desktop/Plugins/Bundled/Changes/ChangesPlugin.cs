@@ -321,7 +321,7 @@ public sealed class ChangesPlugin : IAtlasPlugin
         editor.Hover = null;
         var key = change.Feature.Key;
         list.SelectedItem = change;
-        editor.Select(key.Type != Kind.Relation && editor.Doc.Find(key) != null ? key : null);
+        editor.Select(editor.Doc.Find(key) != null ? key : null);
         editor.Surface.Focus();
         if (change.Edit.After == null)
             message.Text = $"Last saved location of {key}";

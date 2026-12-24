@@ -120,6 +120,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         p.Command(bindings.Undo, _ => History(false));
         p.Command(bindings.Redo, _ => History(true));
         Operations(p);
+        Relations(p);
         p.Command(bindings.Finish, _ =>
         {
             if (transform != null)
@@ -242,11 +243,14 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         var waysOnly = modifiers.HasFlag(PickWay);
         if (
             editor.PickOverlay(position, waysOnly ? Kind.Way : null) is { } key
-            && editor.Doc.Index.Shapes.TryGetValue(key, out var shape)
+            && editor.Doc.Find(key) is { } target
         )
         {
             overlay = true;
-            return shape;
+            if (editor.Doc.Index.Shapes.TryGetValue(key, out var shape))
+                return shape;
+            var point = editor.Camera.World(position);
+            return new(target, [point], new Rect(point, default(Size)));
         }
         overlay = false;
         return editor.Doc.Index.Pick(
@@ -355,6 +359,8 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
 
     bool OnSelection(Shape? hit)
     {
+        if (editor.Selection.Any(k => k.Type == Kind.Relation))
+            return false;
         if (hit != null)
             return editor.Selection.Contains(hit.Data.Key);
         var point = World;

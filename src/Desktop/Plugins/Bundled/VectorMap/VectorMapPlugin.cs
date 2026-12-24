@@ -6,6 +6,13 @@ public sealed class VectorMapPlugin : IAtlasPlugin
     /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
+        IBackgroundLayer[] layers = [];
+        bool BackgroundActive() => layers.Any(l => l.Active);
+        var relations = new RelationLayer();
+        p.On(EditorEvent.Ready, e => relations.Attach(e.Doc));
+        p.On(EditorEvent.DocumentReplaced, e => relations.Attach(e.Doc));
+        p.On(EditorEvent.Closed, _ => relations.Attach(null));
+        p.Overlay("vector.relations", 150, relations.Draw, relations.Pick);
         p.AreaPriority("vector.buildings", 0, f => Osm.IsBuilding(f) ? 100 : null);
         p.MapStyle("vector.default", 0, Cartography.Default);
         Func<Shape, FeatureStyle> style = null!;
@@ -23,7 +30,6 @@ public sealed class VectorMapPlugin : IAtlasPlugin
         p.On(EditorEvent.DocumentChanged, Count);
         p.On(EditorEvent.DocumentReplaced, Count);
         IVertexDisplay? vertices = null;
-        IBackgroundLayer[] layers = [];
         p.On(EditorEvent.Ready, e =>
         {
             // A later provider may have failed during initialization.
@@ -42,7 +48,7 @@ public sealed class VectorMapPlugin : IAtlasPlugin
         });
         p.EmbeddedShader(GetType().Assembly, "fill");
         p.EmbeddedShader(GetType().Assembly, "line");
-        p.RenderPass("fill", 200, () => new FillPass(() => layers.Any(l => l.Active)), "fill", "line");
+        p.RenderPass("fill", 200, () => new FillPass(BackgroundActive), "fill", "line");
         p.RenderPass("line", 300, () => new StrokePass(() => vertices?.Nodes == true, () => extra), "line");
     }
 }

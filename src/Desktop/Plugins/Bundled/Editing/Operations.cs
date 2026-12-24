@@ -141,6 +141,10 @@ public sealed partial class EditingPlugin
     {
         if (editor.Selected is not { } key || editor.Doc.Find(key) is not { } feature || transform != null)
             return false;
+        if (editor.Selection.Any(k => k.Type == Kind.Relation))
+            return action == bindings.ZoomSelection
+                && Osm.Parts(editor.Doc, editor.Selection)
+                    .Any(f => editor.Doc.Index.Shapes.ContainsKey(f.Key));
         bool single = editor.Selection.Count == 1;
         if (action == bindings.Paste)
             return clipboard.Length > 0;
@@ -236,6 +240,8 @@ public sealed partial class EditingPlugin
                 return;
             }
             if (editor.ActiveTool != Drawing.Select || (editor.Selected == null && action != bindings.Paste))
+                return;
+            if (editor.Selection.Any(k => k.Type == Kind.Relation) && action != bindings.ZoomSelection)
                 return;
             var edit = new FeatureEdit(editor.Doc, editor.Selection);
             if (action == bindings.Copy)

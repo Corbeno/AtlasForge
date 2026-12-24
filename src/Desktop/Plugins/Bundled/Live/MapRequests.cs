@@ -11,12 +11,24 @@ internal sealed class MapRequests(HttpClient client, TimeProvider clock)
     internal DateTimeOffset RetryAt { get; private set; }
     string? failure;
 
-    internal async Task<List<Feature>> Fetch(Rect bounds, CancellationToken ct)
+    internal Task<List<Feature>> Fetch(Rect bounds, CancellationToken ct) =>
+        Serialized(() => FetchPart(bounds, ct, 0), ct);
+
+    internal Task<List<Feature>> FetchObject(Key key, CancellationToken ct)
+    {
+        if (key.Id <= 0 || !Enum.IsDefined(key.Type))
+            throw new ArgumentOutOfRangeException(nameof(key));
+        var kind = key.Type.ToString().ToLowerInvariant();
+        var suffix = key.Type == Kind.Node ? "" : "/full";
+        return Serialized(() => Request($"{kind}/{key.Id}{suffix}.json", ct), ct);
+    }
+
+    async Task<List<Feature>> Serialized(Func<Task<List<Feature>>> fetch, CancellationToken ct)
     {
         await slot.WaitAsync(ct);
         try
         {
-            return await FetchPart(bounds, ct, 0);
+            return await fetch();
         }
         finally
         {
@@ -24,7 +36,10 @@ internal sealed class MapRequests(HttpClient client, TimeProvider clock)
         }
     }
 
-    async Task<List<Feature>> FetchPart(Rect bounds, CancellationToken ct, int depth)
+    Task<List<Feature>> FetchPart(Rect bounds, CancellationToken ct, int depth) =>
+        Request("map.json?bbox=" + Osm.FormatBounds(bounds), ct, bounds, depth);
+
+    async Task<List<Feature>> Request(string path, CancellationToken ct, Rect? region = null, int depth = 0)
     {
         var now = clock.GetUtcNow();
         if (now < RetryAt)
@@ -33,7 +48,7 @@ internal sealed class MapRequests(HttpClient client, TimeProvider clock)
             await Task.Delay(next - now, clock, ct);
         ct.ThrowIfCancellationRequested();
         next = clock.GetUtcNow().AddMilliseconds(500);
-        string url = "https://api.openstreetmap.org/api/0.6/map.json?bbox=" + Osm.FormatBounds(bounds);
+        string url = "https://api.openstreetmap.org/api/0.6/" + path;
         using var response = await client.GetAsync(url, ct);
         if (response.IsSuccessStatusCode)
         {
@@ -60,6 +75,15 @@ internal sealed class MapRequests(HttpClient client, TimeProvider clock)
             failure =
                 $"{hint}{message}\n{reason}\n\nTry again after {RetryAt.LocalDateTime:G}. For large areas, open a local OSM extract.";
             throw new InvalidOperationException(failure);
+        }
+
+        if (region is not { } bounds)
+        {
+            if (status is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+                throw new InvalidOperationException(
+                    "OpenStreetMap could not find this object. It may have been deleted."
+                );
+            throw new HttpRequestException($"{message}\n{reason}".TrimEnd());
         }
 
         // Only split known size errors. Retrying arbitrary 400 responses multiplies bad requests.

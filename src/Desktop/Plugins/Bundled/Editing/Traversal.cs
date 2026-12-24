@@ -7,23 +7,37 @@ public sealed partial class EditingPlugin
     Feature[] Parents(Key key) =>
         editor.Doc.Users(key).Where(k => k.Type == Kind.Way).Select(k => editor.Doc.Items[k]).ToArray();
 
-    void NavigateSelection(Shortcut action, FeatureEdit edit)
+    void ZoomToSelection(double maxZoom = MapDefaults.MaxZoom)
     {
         var cam = editor.Camera;
+        var points = Osm.Parts(editor.Doc, editor.Selection)
+            .Where(f => editor.Doc.Index.Shapes.ContainsKey(f.Key))
+            .SelectMany(f => editor.Doc.Index.Shapes[f.Key].Points)
+            .ToArray();
+        if (points.Length == 0)
+            return;
+        var bounds = Shape.Extent(points);
+        cam.Center = bounds.Center;
+        var scale = Math.Min(
+            cam.Size.Width / Math.Max(1, bounds.Width),
+            cam.Size.Height / Math.Max(1, bounds.Height)
+        );
+        cam.Zoom = Math.Clamp(
+            MapDefaults.ReferenceZoom + Math.Log2(scale * 0.75),
+            Camera.EditingZoom,
+            maxZoom
+        );
+        // For very large relations the bounds center can be far from any member.
+        if (!points.Any(p => cam.View.Contains(p)))
+            cam.Center = points.MinBy(p => (p - bounds.Center).ToVector().Length);
+        editor.View();
+    }
+
+    void NavigateSelection(Shortcut action, FeatureEdit edit)
+    {
         if (action == bindings.ZoomSelection)
         {
-            var bounds = Shape.Extent(edit.Nodes().Select(n => n.Position));
-            cam.Center = bounds.Center;
-            var scale = Math.Min(
-                cam.Size.Width / Math.Max(1, bounds.Width),
-                cam.Size.Height / Math.Max(1, bounds.Height)
-            );
-            cam.Zoom = Math.Clamp(
-                MapDefaults.ReferenceZoom + Math.Log2(scale * 0.75),
-                Camera.EditingZoom,
-                MapDefaults.MaxZoom
-            );
-            editor.View();
+            ZoomToSelection();
             return;
         }
         if (editor.Selected is not { } key)
@@ -70,6 +84,7 @@ public sealed partial class EditingPlugin
         if (editor.Doc.Find(next) is not { } node)
             return;
         editor.Select(next);
+        var cam = editor.Camera;
         if (!cam.View.Contains(node.Position))
         {
             cam.Center = node.Position;

@@ -39,7 +39,9 @@ internal sealed partial class FeatureEdit(Document doc, IReadOnlyList<Key> selec
     void Independent(Feature f)
     {
         if (doc.Users(f.Key).Any(k => k.Type == Kind.Relation))
-            throw new InvalidOperationException("This change needs a relation editor.");
+            throw new InvalidOperationException(
+                "Remove this feature from its parent relations before changing its topology."
+            );
     }
 
     void Put(Feature f) => updates[f.Key] = f;

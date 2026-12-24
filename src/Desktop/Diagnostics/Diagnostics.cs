@@ -1878,7 +1878,82 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         Test(Doc.State == squaredState && Selection == cornerSelection, "Square ignores a selected corner");
         Test(!plugins.FeatureMenu(this).Any(entry => entry.Id == "Square"), "Hide Square for a node");
         Program.Log("Drawing keys, split, Shift-selection, combine, continue and square passed.");
+        CheckRelationSelection(squaredSelection[0]);
         var cameraBeforeBox = Camera.Center;
+        void CheckRelationSelection(Key outer)
+        {
+            var corners = new Point[] { new(480, 430), new(520, 430), new(520, 470), new(480, 470) };
+            var vertices = corners.Select(p => Doc.Node(Camera.World(p))).ToArray();
+            var hole = Doc.Way([.. vertices.Select(n => n.Key.Id), vertices[0].Key.Id], true);
+            Commit([.. vertices, hole], hole.Key);
+            SelectMany([outer, hole.Key]);
+            Run("Combine");
+            Test(Selected is { Type: Kind.Relation }, "Combining a courtyard selects its relation");
+            var relation = Selected!.Value;
+            Test(
+                !Doc.Index.Shapes[hole.Key].IsArea && PickOverlay(new(500, 450)) != relation,
+                "Courtyard stays open"
+            );
+            var boundary = new Point(480, 450);
+            Test(PickOverlay(new(465, 450)) != relation, "Relation interior stays clear");
+            Test(PickOverlay(new(480, 430)) != relation, "Member vertices remain editable");
+            Test(PickOverlay(boundary) == relation, "Multipolygon outline is selectable");
+            Select(null);
+            Click(boundary, mods: KeyModifiers.Alt);
+            Test(Selected == hole.Key, "Alt-click selects the member way");
+            Click(boundary);
+            Test(
+                Selected == relation && Required<TagsPlugin>().tagForm != null,
+                "Inspect relation tags from map"
+            );
+            sidebar.UpdateLayout();
+            var roles = sidebar
+                .GetVisualDescendants()
+                .OfType<TextBox>()
+                .Where(t => Equals(t.Watermark, "Role"))
+                .ToArray();
+            Test(
+                roles.Any(t => t.Text == "outer") && roles.Any(t => t.Text == "inner"),
+                "Show both member roles"
+            );
+            var inner = roles.Single(t => t.Text == "inner");
+            var toggleMembers = sidebar
+                .GetVisualDescendants()
+                .OfType<Button>()
+                .Single(b => Equals(ToolTip.GetTip(b), "Collapse members"));
+            toggleMembers.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Test(!inner.IsEffectivelyVisible, "Collapse relation members");
+            toggleMembers.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Test(inner.IsEffectivelyVisible, "Expand relation members");
+            var outerRole = roles.Single(t => t.Text == "outer");
+            var beforeRole = Doc.UndoCount;
+            inner.Focus();
+            inner.Text = "outer";
+            outerRole.Focus();
+            Test(
+                outerRole.IsFocused
+                    && Doc.Items[relation].Members.All(m => m.Role == "outer")
+                    && PickOverlay(boundary) != relation,
+                "Leaving a role saves it without losing the next field's focus"
+            );
+            outerRole.Text = "inner";
+            outerRole.RaiseEvent(
+                new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Avalonia.Input.Key.Enter }
+            );
+            Test(Doc.Items[relation].Members[0].Role == "inner", "Enter saves a second role");
+            inner.Focus();
+            Test(Doc.UndoCount == beforeRole + 2, "Focus loss after Enter does not save twice");
+            Run("Undo");
+            Run("Undo");
+            Test(PickOverlay(boundary) == relation, "Undo restores the courtyard");
+            Run("Undo");
+            Test(
+                Doc.Find(relation) == null && PickOverlay(boundary) != relation,
+                "Undo removes relation hit target"
+            );
+            Run("Undo");
+            Program.Log("Relation selection, courtyard, inspector and undo passed.");
+        }
         void CheckSelectionDrag(Point start)
         {
             var selected = Selection.ToArray();
@@ -1998,6 +2073,72 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             !Camera.Overview && (Camera.Center - target).ToVector().Length < 0.001 && Doc.Changes == count,
             "Jump to edit from overview"
         );
+        CheckMemberLookup();
         Program.Log("Editor interactions passed.");
+    }
+
+    void CheckMemberLookup()
+    {
+        var lookup = Downloads.Lookup;
+        var online = Downloads.Live;
+        var local = IsLocal;
+        var center = Camera.Center;
+        var zoom = Camera.Zoom;
+        var target = Key.N(810000001);
+        var relation = new Key(Kind.Relation, 810000002);
+        var point = center + new Point(5000, 5000);
+        var changes = Doc.Changes;
+        Doc.Merge([new(relation, 1, default, [], new() { ["type"] = "route" }, [new(target, "stop")])]);
+        void ClickMissing()
+        {
+            Select(relation);
+            sidebar.UpdateLayout();
+            var button = sidebar
+                .GetVisualDescendants()
+                .OfType<Button>()
+                .Single(b => ToolTip.GetTip(b) is string tip && tip.StartsWith($"Load {target} "));
+            if (!button.IsEnabled)
+                throw new Exception("Missing member link disabled");
+            button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        }
+        try
+        {
+            IsLocal = false;
+            Downloads.Live = true;
+            var pending = new TaskCompletionSource<List<Feature>>();
+            CancellationToken cancellation = default;
+            Downloads.Lookup = (_, token) =>
+            {
+                cancellation = token;
+                return pending.Task;
+            };
+            ClickMissing();
+            Select(null);
+            if (!cancellation.IsCancellationRequested)
+                throw new Exception("Changing selection did not cancel the member lookup");
+            pending.SetResult([]);
+            pending = new TaskCompletionSource<List<Feature>>();
+            ClickMissing();
+            Downloads.Live = false;
+            if (!cancellation.IsCancellationRequested || Doc.Find(target) != null || Camera.Center != center)
+                throw new Exception("Pause did not cancel the member lookup");
+            pending.SetResult([]);
+            Downloads.Live = true;
+            Downloads.Lookup = (key, _) => Task.FromResult<List<Feature>>([new(key, 1, point, [])]);
+            ClickMissing();
+            if (Selected != target || Camera.Center != point || Camera.Overview || Doc.Changes != changes)
+                throw new Exception("Missing member was not loaded and selected at its location");
+            Program.Log("Missing relation member lookup, navigation and cancellation passed.");
+        }
+        finally
+        {
+            Downloads.Lookup = lookup;
+            Downloads.Live = online;
+            IsLocal = local;
+            Camera.Center = center;
+            Camera.Zoom = zoom;
+            Select(null);
+            View(false);
+        }
     }
 }

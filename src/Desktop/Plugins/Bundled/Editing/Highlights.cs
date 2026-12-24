@@ -32,7 +32,7 @@ public sealed partial class EditingPlugin
         selectedFill.Thickness = hoverFill.Thickness = 2 * RenderMetrics.AreaInset(cam.Zoom);
         void Mark(Point pt, bool active = false) =>
             dc.DrawEllipse(active ? accent : foreground, dot, pt, active ? 5 : 4, active ? 5 : 4);
-        void Outline(Shape s, bool focused)
+        void Outline(Shape s, bool focused, bool showBand = true)
         {
             Point Pos(int i) =>
                 cam.Screen(
@@ -50,12 +50,12 @@ public sealed partial class EditingPlugin
             var path = new StreamGeometry();
             using (var g = path.Open())
             {
-                g.BeginFigure(Pos(0), s.IsArea);
+                g.BeginFigure(Pos(0), showBand && s.IsArea);
                 for (int i = 1; i < s.Points.Length; i++)
                     g.LineTo(Pos(i));
                 g.EndFigure(s.Data.Closed);
             }
-            if (s.IsArea)
+            if (showBand && s.IsArea)
             {
                 using var clip = dc.PushGeometryClip(path);
                 dc.DrawGeometry(null, focused ? selectedFill : hoverFill, path);
@@ -71,19 +71,27 @@ public sealed partial class EditingPlugin
                     Mark(cam.Screen(way.Points[i]));
         }
         if (editor.Hover != null && !editor.Selection.Contains(editor.Hover.Data.Key))
-            Outline(editor.Hover, false);
+            foreach (var item in Osm.Parts(doc, [editor.Hover.Data.Key]))
+                if (doc.Index.Shapes.TryGetValue(item.Key, out var hovered))
+                    Outline(hovered, false, editor.Hover.Data.Key.Type != Kind.Relation);
         if (Drag != null)
             foreach (var key in doc.Users(Drag.Key))
                 if (doc.Index.Shapes.TryGetValue(key, out var way))
                     Outline(way, true);
-        foreach (var k in editor.Selection)
+        var parts = Osm.Parts(doc, editor.Selection).Select(f => f.Key).ToArray();
+        foreach (var k in parts)
             if (doc.Index.Shapes.TryGetValue(k, out var sel))
-                Outline(sel, true);
+                Outline(sel, true, editor.Selection.Contains(k));
 
         // Selection handles stay visible even when the background Nodes layer is off.
-        foreach (var key in editor.Selection)
+        foreach (var key in parts)
             if (key.Type == Kind.Way && doc.Index.Shapes.TryGetValue(key, out var selectedWay))
                 Handles(selectedWay);
+
+        if (memberPreview is { } previewKey)
+            foreach (var item in Osm.Parts(doc, [previewKey]))
+                if (doc.Index.Shapes.TryGetValue(item.Key, out var highlighted))
+                    Outline(highlighted, false, previewKey.Type != Kind.Relation);
 
         if (
             editor.ActiveTool != Drawing.Select

@@ -410,7 +410,9 @@ These helpers ship in `AtlasForge.Core` and work in headless commands and worker
 | Classify geometry | `Osm.Geometry(feature, vertex, area)` accepts parent and area information. Use `doc.Geometry(feature)` when you have a document. |
 | Reverse direction | `Osm.Reversed(feature, preserveTravel: true)` returns a copy with reversed node order and directional tags. Use false to leave the explicit one-way tag unchanged. |
 | Work with tags | `Osm.MergeTags(features)` reports all conflicting keys and their distinct values in one exception. `Osm.MaxTagLength` limits each key and value. `TagText.Parse` and `TagText.Format` handle escaped drafts. |
-| Assign relation roles | `Osm.MultipolygonRoles(rings)` returns inner and outer roles in input order for closed, non-touching rings. |
+| Expand a selection | `Osm.Parts(doc, selection)` walks nested relations and yields loaded nodes and ways once per key. Use `Feature.Members` directly for ordered occurrences and roles. |
+| Assemble boundaries | `Osm.RelationRings(doc, relation)` joins way fragments by endpoint ID and returns closed projected rings for even-odd filling. An empty result means no complete, consistent polygon was found. |
+| Assign relation roles | `Osm.MultipolygonRoles(rings)` returns inner and outer roles in input order for closed rings without overlaps or shared edges. Isolated point contacts are allowed. |
 | Read map data | `Osm.ReadJson(stream)` reads an OSM elements response. `Osm.Read(stream)` reads XML. `Osm.FormatBounds(rect)` converts a projected rectangle to an API bounding box. |
 
 ### Combine providers and layers
@@ -469,7 +471,7 @@ Use the [Editor](src/Desktop/UI/Editor.cs) passed to your callback. It is an Ava
 
 ### Find an object on the map
 
-A **node** is one location. A **way** is an ordered list of node IDs, such as the outline of a building. A **relation** groups objects by role. AtlasForge keeps relation data but draws nodes and ways.
+A **node** is one location. A **way** is an ordered list of node IDs, such as the outline of a building. A **relation** groups objects by role. The index stores node and way shapes. VectorMap draws multipolygon outlines, boundaries and route ways as lines in `vector.relations` at order 150. Clicking a complete boundary selects its relation. Alt-click targets the member way. A relation can be selected without a shape. Editing contributes `editing.members` and `editing.parents` to the inspector, `editing.relations` to View and `editing.membership` to the feature menu. Tags edits relation tags.
 
 A **key** combines kind and ID. A **feature** contains the data for that key. A **shape** adds the points and bounds used for drawing. A way can exist in `Doc` without a shape if some nodes are missing.
 
@@ -855,6 +857,7 @@ Rules run concurrently on mesh workers. Keep them free of UI access. Colors are 
 
 See [the source interfaces](src/Desktop/Plugins/MapSources.cs) and [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs). Register an implementation using `plugin.DataSource(source)` or `plugin.TileSource(tiles)` in `Configure`. Each has one active provider per window. The last registration of each type is the initial choice. Users can switch providers from View. Use `LoadAfter("live")` to replace the defaults. `GetServices<IDataSource>()` lists providers by plugin ID.
 
+- Live provides the optional `atlas.feature-loading` capability at version 1.0.0. Declare `OptionalCapability("atlas.feature-loading", ">=1.0.0 <2.0.0")` and resolve `editor.GetCapability<IFeatureLoader>(plugin.Id, "atlas.feature-loading")`. On a connected map with the active source online, call `await loader.LoadAsync(key, editor.DocumentLifetime)` on the UI thread for a published object. For example, a bookmark plugin can load a saved way by ID before selecting it. The provider merges available geometry without replacing local data. Check for missing dependencies before fitting the view. Live uses the same queue and cooldown as map downloads.
 - `IDataSource` receives view updates. Set `editor.IsLocal = false` when starting a connected map. Respect `IsLocal` and `Online` before requesting data. Use `MergeAsync` on the UI thread, cancel outstanding requests in `Reset` on document replacement, and release timers and network resources in `Closed`.
 - `AllowLayerDownloads` defaults to `Online`. A source can allow independent layers to continue during a provider error. Respect manual pauses. Use `Network.Create(maxConnectionsPerServer)` for a provider-specific connection limit and bound concurrent requests separately for HTTP/2.
 - `ITileSource.UseOverview(camera)` chooses the zoom boundary. Local documents stay editable. Use `ViewChanged` to request tiles, expose `IsReady` for labels, and paint cached results in `Draw`. The host draws this layer only in overview. Invalidate the surface when new images arrive.
@@ -972,7 +975,7 @@ Use `plugin.EmbeddedShader(GetType().Assembly, "line")` with resources named `At
 | Live | `live` | — |
 | Navigation | `navigation` | `live` |
 | Search | `search` | `live` |
-| Editing | `editing` | — |
+| Editing | `editing` | `atlas.feature-loading` (Live) |
 | Buildings (requires `editing`) | `buildings` | `presets` |
 | Tags | `tags` | `presets` |
 | Presets | `presets` | — |

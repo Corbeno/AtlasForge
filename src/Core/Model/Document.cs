@@ -47,8 +47,21 @@ public class Document
     internal int AreaPriority(Feature feature) => priorityRule?.Invoke(feature) ?? 0;
 
     /// <summary>Resolve area classification for closed ways. Open ways cannot be filled.</summary>
-    public bool IsArea(Feature feature) =>
-        feature.Closed && (areaRule?.Invoke(feature) ?? Osm.IsArea(feature));
+    public bool IsArea(Feature feature)
+    {
+        if (!feature.Closed)
+            return false;
+        if (areaRule?.Invoke(feature) is { } result)
+            return result;
+        if (!Osm.IsArea(feature))
+            return false;
+        // Bare rings, including the default area=yes from the drawing tool, belong to
+        // the parent fill. A separately mapped feature such as a pond keeps its fill.
+        if (feature.Tags.Keys.Any(k => k != "area"))
+            return true;
+        return !Users(feature.Key)
+            .Any(k => k.Type == Kind.Relation && Find(k)?.Get("type") is "multipolygon" or "boundary");
+    }
 
     /// <summary>Use the first matching title rule or the standard OSM description.</summary>
     public string Title(Feature feature) =>
@@ -309,6 +322,7 @@ public class Document
         new(new(Kind.Way, Allocate()), 0, default, ids, area ? new() { { "area", "yes" } } : null);
 
     readonly HashSet<Key> vertexChanges = new();
+    readonly HashSet<Key> boundaryChanges = new();
 
     void Link(Feature item, bool attach)
     {
@@ -339,7 +353,11 @@ public class Document
                 vertexChanges.Add(key);
         }
         foreach (var m in item.Members)
+        {
             Register(m.Ref);
+            if (m.Ref.Type == Kind.Way && item.Get("type") is "multipolygon" or "boundary")
+                boundaryChanges.Add(m.Ref);
+        }
     }
 
     /// <summary>Add previously unseen objects without creating an undo step. Existing and locally deleted keys are skipped.</summary>
@@ -374,6 +392,8 @@ public class Document
     Impact Refresh(IEnumerable<Key> keys)
     {
         var affected = new HashSet<Key>(keys);
+        affected.UnionWith(boundaryChanges);
+        boundaryChanges.Clear();
         foreach (var k in affected.ToArray())
             if (k.Type == Kind.Node && parents.TryGetValue(k, out var ways))
                 affected.UnionWith(ways);

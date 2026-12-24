@@ -13,7 +13,7 @@ public enum Kind
     /// <summary>An ordered list of node IDs forming a line or a closed outline.</summary>
     Way,
 
-    /// <summary>A collection of objects with roles. AtlasForge preserves relations but does not draw them.</summary>
+    /// <summary>An ordered collection of nodes, ways or relations with member roles.</summary>
     Relation,
 }
 

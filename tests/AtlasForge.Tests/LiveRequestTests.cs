@@ -22,6 +22,49 @@ public class LiveRequestTests
         }
     }
 
+    [Theory]
+    [InlineData(Kind.Node, "node/1.json")]
+    [InlineData(Kind.Way, "way/1/full.json")]
+    [InlineData(Kind.Relation, "relation/1/full.json")]
+    public async Task PublishedObjectLookupUsesDirectGeometry(Kind kind, string path)
+    {
+        using var server = new Server(() =>
+            new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """
+                    {"elements":[
+                        {"type":"node","id":1,"lat":41,"lon":-93},
+                        {"type":"node","id":2,"lat":42,"lon":-93},
+                        {"type":"way","id":1,"nodes":[1,2]},
+                        {"type":"relation","id":1,"members":[{"type":"way","ref":1,"role":"outer"}]}
+                    ]}
+                    """
+                ),
+            }
+        );
+        using var client = new HttpClient(server);
+        var requests = new MapRequests(client, TimeProvider.System);
+        var doc = new Document();
+        var key = new Key(kind, 1);
+        doc.Merge(await requests.FetchObject(key, default));
+        Assert.Equal("/api/0.6/" + path, server.Url?.AbsolutePath);
+        var part = Assert.Single(Osm.Parts(doc, [key]));
+        Assert.Contains(Mercator.Project(41, -93), doc.Index.Shapes[part.Key].Points);
+        Assert.False(doc.Dirty);
+    }
+
+    [Fact]
+    public async Task DeletedObjectsAndLocalIdsNeverTriggerAreaFallback()
+    {
+        using var server = new Server(() => new(HttpStatusCode.Gone));
+        using var client = new HttpClient(server);
+        var requests = new MapRequests(client, TimeProvider.System);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => requests.FetchObject(Key.N(1), default));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => requests.FetchObject(Key.N(-1), default));
+        Assert.Equal(1, server.Calls);
+    }
+
     [Fact]
     public async Task AreaHistoryUsesWayVersionsAndComparesAdjacentEdits()
     {
@@ -79,6 +122,8 @@ public class LiveRequestTests
             Assert.Contains($"HTTP {status}", error.Message);
             Assert.Contains("Please wait", error.Message);
         }
+        await Assert.ThrowsAsync<InvalidOperationException>(() => requests.FetchObject(Key.N(1), default));
+        Assert.Equal(1, server.Calls);
         Assert.True(requests.RetryAt >= start.AddMinutes(4));
         Assert.Equal(1, server.Calls);
     }

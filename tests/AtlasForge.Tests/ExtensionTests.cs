@@ -412,7 +412,7 @@ public class ExtensionTests : IDisposable
         registry.Start(installed.Entries, temp.FullName, target: entry.Id);
         Assert.Equal(42, await registry.RunCli(entry.Id, "asset", [], default));
         Assert.Equal(
-            ["editing", "fixture"],
+            ["editing", "fixture", "live"],
             installed.Entries.Where(e => e.Active).Select(e => e.Id).Order()
         );
         File.AppendAllText(entry.InstalledPath!, "changed");

@@ -36,7 +36,7 @@ public sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
         p.Inspector(
             "tags",
             "OpenStreetMap feature",
-            e => e.Selected is { Type: Kind.Node or Kind.Way } key && e.Doc.Find(key) != null,
+            e => e.Selected is { } key && e.Doc.Find(key) != null,
             _ => TagInspector(),
             10
         );
@@ -81,13 +81,14 @@ public sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
         var key = editor.Selected!.Value;
         var feature = editor.Doc.Find(key)!;
         var group = Col(14);
+        var usePresets = key.Type != Kind.Relation && presets != null;
         tagForm = new TagForm(
             bindings.TagEnter,
             editor.GetShortcut("Preset"),
             editor.Doc,
             feature,
-            presets,
-            presets != null && editor.HasCommand("Preset") ? () => editor.Run("Preset") : null,
+            usePresets ? presets : null,
+            usePresets && editor.HasCommand("Preset") ? () => editor.Run("Preset") : null,
             form =>
             {
                 if (form == tagForm)

@@ -18,6 +18,14 @@ public interface IDataSource
     void Reset();
 }
 
+/// <summary>Optional atlas.feature-loading service for loading individual OSM objects into the active map.</summary>
+public interface IFeatureLoader
+{
+    /// <summary>Fetch a published object and available geometry by ID. Merge without replacing local edits.
+    /// Call only on a connected map with its active data source online.</summary>
+    Task LoadAsync(Key key, CancellationToken token);
+}
+
 /// <summary>Low zoom map provider. The host selects the last registered provider.</summary>
 public interface ITileSource
 {

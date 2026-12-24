@@ -1,6 +1,6 @@
 # AtlasForge 0.6.0
 
-AtlasForge is a desktop editor for OpenStreetMap nodes and ways. It uses Avalonia and a custom OpenGL renderer. Both x86-64 packages include the .NET runtime.
+AtlasForge is a desktop editor for OpenStreetMap nodes, ways and relations. It uses Avalonia and a custom OpenGL renderer. Both x86-64 packages include the .NET runtime.
 
 ## Start editing
 
@@ -79,7 +79,7 @@ Search accepts alternate names, localized names and Wikidata identifiers. Check 
 
 AtlasForge uses the feature's `addr:country` code when available to rank variants. It does not infer a country from coordinates or restrict results to that country. Region labels show the index's country and subdivision codes, custom region identifiers or coordinate arrays. Existing brands are recognized by classification plus `brand:wikidata` or `brand`. A name alone does not assign a brand. Changing presets removes matching suggested tags from the previous selection and shows the changes before committing.
 
-The picker uses a native form renderer. Translated interfaces, relation editing and specialized iD widgets such as a schedule builder are outside this release. Complex values can be entered in OSM syntax.
+The picker uses a native form renderer. Translated interfaces, relation presets and specialized iD widgets such as a schedule builder are outside this release. Complex values can be entered in OSM syntax.
 
 ### Updating without rebuilding
 
@@ -179,7 +179,17 @@ Right-click a highlighted feature to act on the whole selection. The menu shows 
 
 These defaults follow [iD’s geometry shortcuts](https://github.com/openstreetmap/iD/blob/develop/data/shortcuts.json). To square a building, select its outline and press **Q**. Squaring fits perpendicular axes to the whole way. It leaves individual nodes, already squared outlines and shapes that would fold or overlap unchanged. Check shared walls after reshaping. Undo restores the entire operation.
 
-Splitting an area divides its boundary into open ways and moves the tags to a multipolygon relation. Combining separate or nested areas also creates a multipolygon, with nested rings treated as holes. The map displays the member ways. Inspect the relation in another editor before uploading. Conflicting tags, crossing boundaries and unsupported relation changes can prevent operations.
+### Relations
+
+Use **Combine** on separate areas that describe one feature. AtlasForge keeps the ways and node IDs, moves the outer ways’ tags to a [multipolygon](https://wiki.openstreetmap.org/wiki/Relation:multipolygon) and selects it. Outlines are `outer`, holes are `inner`, and islands inside holes are outer again. Independently tagged holes keep their tags. Areas touching at just a corner remain separate members. Overlaps and shared walls merge into a single way when they form a simple outline. Splitting an area creates a multipolygon made of open ways.
+
+- Click a multipolygon or boundary line to inspect the relation. Alt-click the line to edit its member way. Hover over a member in the inspector to highlight it. Click the member to inspect it and use **Relations** to go back to its parent. **Z** frames loaded members.
+- With **Live data** on, click a **Not loaded** member to fetch it by type and ID from the [OpenStreetMap editing API](https://wiki.openstreetmap.org/wiki/API_v0.6), select it and zoom to the available geometry. Live then downloads the surrounding map normally. Existing edits are preserved. Paused and local maps do not request missing members. A relation made entirely of child relations may have no coordinates in its response. Open a child member to continue.
+- Choose **View → Browse relations** to search loaded relations by name, type or ID. Select features and right-click **Add to relation…** to join an existing relation or enter a new type such as `route` or `site`. Edit tags in the inspector.
+- Click the member count to expand or collapse the list. Lists with more than three members start collapsed. Role edits save when you leave the field or press Enter. Use ↑ and ↓ to reorder members. Routes can have repeated members. Use × to remove a membership. **Delete relation only** keeps the members and removes the relation and its tags. Remove parent memberships first.
+- For complete closed ways, leave the role blank when adding to a multipolygon to infer it from nesting. If roles disagree with the geometry, the inspector offers to set them together. Review the counts before applying. Partial downloads keep missing references. Load the remaining data before adjusting an incomplete boundary.
+
+See the [OSM relation model](https://wiki.openstreetmap.org/wiki/Relation) and [route conventions](https://wiki.openstreetmap.org/wiki/Relation:route) for member types, roles and order.
 
 ## Review unsaved changes
 
@@ -195,8 +205,8 @@ Use the arrow beside a way to expand its node edits. Clicking the way or an indi
 
 - Keep the optional `<map>.atlasforge.json` companion file beside the map when moving it. It stores undoable plugin data. OSM exports exclude that data.
 - Open OSM XML, including `.osm.gz`. Saving writes a fresh `.osm` snapshot, including action markers and object versions. Export writes `.osc` create, modify and delete groups for review. The export covers all pending edits, including edits saved in the workspace. Exporting does not mark the workspace saved.
-- No login, changeset upload, conflict resolution, validation suite, PBF support or relation editor is included. Review changes against current server data in an established editor before contributing. A download may omit dependencies outside its bounding box. Deletion checks cover loaded references only.
-- Relation members and tags round-trip through XML. Multipolygon holes and relation styling are not assembled. Closed-way styling uses tag heuristics. Lengths and areas are local approximations. The map uses Web Mercator, limited to about ±85.05° latitude. Avoid polar and antimeridian edits.
+- No login, changeset upload, conflict resolution, validation suite or PBF support is included. Review changes against current server data in an established editor before contributing. A download may omit dependencies outside its bounding box. Deletion checks cover loaded references only.
+- Relation members and tags round-trip through XML. Multipolygons and boundaries draw as lines only, including the outlines of holes. Route ways have a purple overlay. Other relation types highlight their loaded members on selection. Incomplete or ambiguous rings may only show the loaded member ways. There is no specialized turn restriction or transit validation. Closed-way styling uses tag heuristics. Lengths and areas are local approximations. The map uses Web Mercator, limited to about ±85.05° latitude. Avoid polar and antimeridian edits.
 - XML is serialized from the editor model. Contributor metadata, original changeset numbers, timestamps, bounds and unknown extensions are omitted. Keep original files separately.
 - Incoming data fills missing IDs, keeping existing edits and deletions. Existing IDs are not refreshed in place. Downloaded data and history remain in memory for the session. Use local extracts for very dense cells that exceed the server response limit.
 

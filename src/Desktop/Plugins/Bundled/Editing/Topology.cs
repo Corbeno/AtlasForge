@@ -136,7 +136,6 @@ internal sealed partial class FeatureEdit
                     CombineAreas(ways, nodes, roles);
                     foreach (var node in nodes)
                         removed[node.Key] = node;
-                    Focus = ways.Select(w => w.Key).ToArray();
                     return;
                 }
                 keep = keep with { Nodes = [.. outline] };

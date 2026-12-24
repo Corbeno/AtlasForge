@@ -6,7 +6,7 @@ using static AtlasForge.Ui;
 namespace AtlasForge;
 
 /// <summary>Connects the current view to map downloads and the pause button.</summary>
-public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource
+public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource, IFeatureLoader
 {
     internal Downloader Downloads = null!;
     internal readonly FeatureHistory History = new();
@@ -21,6 +21,13 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource
     public bool AllowLayerDownloads => Online || Downloads?.Error != null;
 
     public void Reset() => Downloads.Reset(false);
+
+    Task IFeatureLoader.LoadAsync(Key key, CancellationToken token)
+    {
+        if (editor.IsLocal || editor.DataSource != this)
+            throw new InvalidOperationException("Open a live map to download objects.");
+        return Downloads.LoadObject(key, token);
+    }
 
     void ITileSource.Deactivate() => Tiles.Change(false, false);
 
@@ -92,6 +99,7 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource
     public void Configure(PluginBuilder p)
     {
         p.DataSource(this);
+        p.Service<IFeatureLoader>(this);
         History.Register(p);
         p.TileSource(this);
         p.Add("live.error", UiSlot.Map, _ => toast, 1000);
