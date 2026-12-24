@@ -22,6 +22,43 @@ public class GeometryEditTests
         return doc;
     }
 
+    [Fact]
+    public void DragTargetsExcludeOwnWaysAndPreferNodesOverCloserEdges()
+    {
+        var doc = Map();
+        Assert.Null(SnapTarget.Find(doc, new(15, 10), 2, Key.N(1)));
+        Assert.Null(SnapTarget.Find(doc, new(10, 10), 2, Key.N(1)));
+        Assert.Null(SnapTarget.Find(doc, new(20, 11), 2, Key.N(1)));
+        Assert.Null(SnapTarget.Find(doc, new(20, 20), 2, extending: Other));
+        var corner = SnapTarget.Find(doc, new(20, 29), 2, Key.N(1));
+        Assert.Equal(Key.N(4), corner?.Shape.Data.Key);
+        var edge = SnapTarget.Find(doc, new(21, 20), 2, Key.N(1))!;
+        Assert.Equal(new Point(20, 20), edge.Position);
+        Assert.Equal(new long[] { 2, 1, 4 }, edge.Insert(doc.Items[Key.N(1)]).Nodes);
+        Assert.True(edge.MatchesEdge(doc));
+        doc.Commit([doc.Items[Key.N(4)] with { Position = new(21, 30) }]);
+        Assert.False(edge.MatchesEdge(doc));
+    }
+
+    [Fact]
+    public void DraftConnectionsFollowEdgeOrderInOneUndoStep()
+    {
+        var doc = Map();
+        var far = doc.Node(new(20, 25));
+        var near = doc.Node(new(20, 15));
+        var way = doc.Way([far.Key.Id, near.Key.Id], false);
+        var changes = SnapTarget.InsertDraft([
+            (far, SnapTarget.Find(doc, far.Position, 2)!),
+            (near, SnapTarget.Find(doc, near.Position, 2)!),
+        ]);
+        Assert.Equal(2, doc.Items[Other].Nodes.Length);
+        doc.Commit([far, near, way, .. changes]);
+        Assert.Equal(new long[] { 2, near.Key.Id, far.Key.Id, 4 }, doc.Items[Other].Nodes);
+        doc.History(false);
+        Assert.Null(doc.Find(way.Key));
+        Assert.Equal(new long[] { 2, 4 }, doc.Items[Other].Nodes);
+    }
+
     [Theory]
     [InlineData(10, 0)]
     [InlineData(5, 5)]

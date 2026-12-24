@@ -9,7 +9,7 @@ AtlasForge is a desktop editor for OpenStreetMap nodes, ways and relations. It u
 
 The first launch shows the world. Scroll to zoom, or Shift + double-click a place to edit there. When **Live data** is on, visible editing areas are sent as bounding boxes to the [OpenStreetMap editing API](https://wiki.openstreetmap.org/wiki/API_v0.6) at zoom 15.5 through 23. Click **Live data** to pause.
 
-Use **File** to open a local map, save a copy or export changes. Use **View** for map display and imagery. Set snapping under **Settings → Editing** and manage preset data under **Settings → Presets**. AtlasForge remembers **Labels**, **Nodes** and **Snap to existing nodes** between sessions. All three are on by default.
+Use **File** to open a local map, save a copy or export changes. Use **View** for map display and imagery. Set snapping under **Settings → Editing** and manage preset data under **Settings → Presets**. AtlasForge remembers **Labels**, **Nodes** and **Snap to nodes and ways** between sessions. All three are on by default.
 
 Open **Settings → Keybinds** to customize shortcuts. Click a shortcut, press the new combination and click **Save**. You can change each alternate separately. If another action in the same context uses the combination, choose a different one or reassign the other action first. Use the reset arrow beside an action or **Reset all** to restore defaults.
 
@@ -153,7 +153,7 @@ After the map stops moving for 350 ms, the editor requests JSON for missing zoom
 | Continue a line | A on an endpoint or line. Select both to resolve an ambiguous endpoint |
 | Follow an existing way | F after snapping two consecutive draft vertices to it |
 | Finish | Enter, double-click, or click the first vertex to close a ring |
-| Bypass snapping | Hold Alt or Shift while adding a vertex |
+| Bypass snapping | Hold Alt or Shift while placing a vertex or after starting a node drag |
 | Insert a vertex | Double-click an edge in Select mode |
 | Remove the last draft vertex | Backspace |
 | Cancel drawing or deselect | Escape |
@@ -174,6 +174,10 @@ After the map stops moving for 350 ms, the editor requests JSON for missing zoom
 | Search and apply a preset | Ctrl+F to focus preset search, Ctrl+Enter to apply |
 | Undo or redo | Ctrl+Z or Ctrl+Y (also Ctrl+Shift+Z) |
 | Open, save a copy, export edits | Ctrl+O, Ctrl+S, Ctrl+Shift+S |
+
+In **Select**, drag a node within 9 screen pixels of another way. A ring previews the connection. Nearby nodes take priority. Drop on a node to merge them, or on an edge to insert the dragged node into that way. The ways now share a vertex. Undo reverses the entire connection. Dragging ignores ways that already contain the node and their vertices.
+
+**Point** selects a nearby node or inserts a point on an edge. **Way**, **Area** and line extensions also snap to edges. They update the other way only when you finish drawing. Hold **Alt** or **Shift** to bypass snapping, or turn it off under **Settings → Editing**.
 
 Right-click a highlighted feature to act on the whole selection. The menu shows available actions and current shortcuts. Right-click another feature to highlight it on the map and see its actions without opening the inspector. Dismissing the menu restores the previous selection. Choosing an action targets that feature. Left-click to inspect it. The inspector edits the last selected feature. Click empty space or the unshaded center of an area to deselect. Drag the inspector divider to widen long tag fields. A shared node moves for every way that uses it. New objects use negative IDs. Areas are closed ways, initially tagged `area=yes`. Add appropriate descriptive tags before using the data elsewhere.
 

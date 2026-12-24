@@ -33,12 +33,20 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
 
         public void Input(Editor editor, RoutedEventArgs args) => owner.EditPointer(args);
 
-        public void CaptureLost(Editor editor) => owner.Drag = null;
+        public void CaptureLost(Editor editor)
+        {
+            if (owner.Drag != null)
+            {
+                owner.Drag = null;
+                owner.previewSnap = null;
+                editor.Hover = null;
+            }
+        }
 
         public void Deactivate(Editor editor)
         {
             owner.Drag = null;
-            owner.Draft.Clear();
+            owner.ClearDraft();
             owner.StopPreview();
         }
 
@@ -50,7 +58,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
                 owner.StopPreview();
             else if (owner.AreaDrawing != null && owner.Draft.Count > 0)
             {
-                owner.Draft.Clear();
+                owner.ClearDraft();
                 owner.RefreshHint();
             }
             else
@@ -187,9 +195,9 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
     bool DrawingArea => editor.CurrentTool is DrawingTool { IsArea: true };
     IAreaDrawing? AreaDrawing => (editor.CurrentTool as DrawingTool)?.Behavior;
 
-    Point DraftPosition(Shape? hit)
+    Point DraftPosition(SnapTarget? hit)
     {
-        var candidate = hit?.Data.Position ?? editor.Camera.World(editor.Mouse);
+        var candidate = hit?.Position ?? editor.Camera.World(editor.Mouse);
         return AreaDrawing?.Project(Draft.AsReadOnly(), candidate) ?? candidate;
     }
 
@@ -197,9 +205,19 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
     {
         if (editor.ActiveTool == Drawing.Point)
         {
-            var node = editor.Doc.Node(editor.Camera.World(editor.Mouse));
+            var target = Target(World, mods);
+            var node = target is { IsNode: true }
+                ? target.Shape.Data
+                : editor.Doc.Node(target?.Position ?? World);
             editor.FinishTool();
-            editor.Commit([node], node.Key, origin: pluginId);
+            if (target is { IsNode: true })
+                editor.Select(node.Key);
+            else
+                editor.Commit(
+                    target == null ? [node] : [node, target.Insert(node)],
+                    node.Key,
+                    origin: pluginId
+                );
             return;
         }
         if (clicks >= 2 && Draft.Count > 0)
@@ -216,14 +234,15 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             Finish(true);
             return;
         }
-        var hit = SnapAt(editor.Mouse, mods);
+        var hit = Target(World, mods);
         var position = DraftPosition(hit);
         if (AreaDrawing != null && Draft.Count >= 3 && position == Draft[0].Position)
         {
             Finish(true);
             return;
         }
-        var n = hit != null && hit.Data.Position == position ? hit.Data : editor.Doc.Node(position);
+        var n =
+            hit is { IsNode: true } && hit.Position == position ? hit.Shape.Data : editor.Doc.Node(position);
         if (AreaDrawing != null && Draft.LastOrDefault()?.Position == position)
             return;
         if (Draft.LastOrDefault()?.Key == n.Key && Draft.Count >= 2)
@@ -232,7 +251,11 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             return;
         }
         if (Draft.LastOrDefault()?.Key != n.Key)
+        {
             Draft.Add(n);
+            if (hit is { IsNode: false } && hit.Position == position)
+                edgeHits[n.Key] = hit;
+        }
         RefreshHint();
     }
 
@@ -377,7 +400,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
     /// <param name="mods">Held keys that may temporarily disable snapping.</param>
     /// <returns>The target node shape, or null when snapping is off or no node is close enough.</returns>
     public Shape? SnapAt(Point p, KeyModifiers mods) =>
-        !snap || (mods & (BypassSnap | KeyModifiers.Shift)) != 0
+        !CanSnap(mods)
             ? null
             : editor.Doc.Index.Pick(
                 editor.Camera.World(p),
@@ -387,8 +410,9 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
 
     void LeaveMap(object? sender, PointerEventArgs args)
     {
-        if (OwnsTool && editor.Hover != null)
+        if (OwnsTool && Drag == null && editor.Hover != null)
         {
+            previewSnap = null;
             editor.Hover = null;
             editor.Surface.InvalidateVisual();
         }
@@ -400,16 +424,16 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         if (Drag != null)
         {
             if (editor.HasDragged)
-                DragAt = Mercator.Clamp(Drag.Position + delta / editor.Camera.Scale);
+                PreviewDrag(delta, e.KeyModifiers);
             editor.Surface.InvalidateVisual();
             return;
         }
         var previous = editor.Hover;
+        var priorSnap = previewSnap;
+        previewSnap = editor.ActiveTool == Drawing.Select ? null : Target(World, e.KeyModifiers);
         editor.Hover =
-            editor.ActiveTool == Drawing.Select ? PickAt(editor.Mouse, e.KeyModifiers)
-            : editor.ActiveTool == Drawing.Point ? null
-            : SnapAt(editor.Mouse, e.KeyModifiers);
-        if (editor.Hover != previous || Draft.Count > 0)
+            editor.ActiveTool == Drawing.Select ? PickAt(editor.Mouse, e.KeyModifiers) : previewSnap?.Shape;
+        if (editor.Hover != previous || priorSnap != previewSnap || Draft.Count > 0)
             editor.Surface.InvalidateVisual();
     }
 
@@ -448,9 +472,10 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         }
         if (Drag is { } n)
         {
-            Drag = null;
             if (editor.HasDragged)
-                editor.Commit([n with { Position = DragAt }], n.Key, origin: pluginId);
+                Drop(n, e);
+            else
+                Drag = null;
         }
     }
 
@@ -500,6 +525,15 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             hint.Text = "Add more distinct nodes";
             return;
         }
+        var connections = Draft
+            .Where(n => edgeHits.ContainsKey(n.Key))
+            .Select(n => (Node: n, Hit: edgeHits[n.Key]))
+            .ToArray();
+        if (connections.Any(pair => !pair.Hit.MatchesEdge(editor.Doc)))
+        {
+            hint.Text = "A snapped edge changed. Remove the affected vertex and place it again.";
+            return;
+        }
         var policy = AreaDrawing;
         Feature? corner = null;
         if (policy?.ClosingCorner(Draft.AsReadOnly()) is { } extra)
@@ -524,12 +558,13 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             .Concat(corner == null ? [] : new[] { corner })
             .Where(n => !editor.Doc.Items.ContainsKey(n.Key))
             .DistinctBy(n => n.Key)
+            .Concat(SnapTarget.InsertDraft(connections))
             .Append(way)
             .ToArray();
         editor.Doc.Commit(additions, origin: pluginId);
         if (policy?.KeepActiveAfterDrawing == true)
         {
-            Draft.Clear();
+            ClearDraft();
             RefreshHint();
         }
         else
@@ -615,8 +650,8 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         var editing = Col(
             12,
             Section("Drawing"),
-            Toggle("Snap to existing nodes", snap, v => editor.SetPreference("Snap", v)),
-            Note($"Hold {BypassSnap} while drawing to temporarily bypass snapping.")
+            Toggle("Snap to nodes and ways", snap, v => editor.SetPreference("Snap", v)),
+            Note($"Hold {BypassSnap} or Shift while drawing or dragging a node to bypass snapping.")
         );
 
         return editing;

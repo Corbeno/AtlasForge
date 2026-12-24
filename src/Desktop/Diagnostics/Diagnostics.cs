@@ -1087,7 +1087,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                 var toggle = dialog
                     .GetVisualDescendants()
                     .OfType<CheckBox>()
-                    .Single(c => c.Content as string == "Snap to existing nodes");
+                    .Single(c => c.Content as string == "Snap to nodes and ways");
                 toggle.IsChecked = false;
                 if (Preferences.Get("Snap", true) || ReadPreferences() != (true, true, false))
                     throw new Exception("Snapping preference was not saved independently");
@@ -1944,6 +1944,27 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         Click(new(400, 350));
         Run("Finish");
         await CheckAutoOpen("way");
+        var source = Doc.Items.Values.Single(f => f.Nodes.Length == 2);
+        var polygon = Doc.Items.Values.Single(Doc.IsArea);
+        var endpoint = Key.N(source.Nodes[0]);
+        var beforeSnap = Doc.UndoCount;
+        Click(new(200, 350), drag: new(260, 396));
+        Test(
+            Doc.UndoCount == beforeSnap + 1
+                && Doc.Items[polygon.Key].Nodes[1] == endpoint.Id
+                && Math.Abs(Camera.Screen(Doc.Items[endpoint].Position).Y - 400) < 0.01,
+            "Drag onto an edge inserts the same vertex"
+        );
+        Run("Undo");
+        Test(Doc.Items[polygon.Key].Nodes.SequenceEqual(polygon.Nodes), "Undo edge connection");
+        Click(new(200, 350), drag: new(205, 399));
+        Test(
+            Doc.Find(endpoint) == null && Doc.Items[source.Key].Nodes[0] == polygon.Nodes[0],
+            "Drag near a corner shares its node"
+        );
+        Run("Undo");
+        Test(Doc.Items[source.Key].Nodes[0] == endpoint.Id && Doc.Find(endpoint) != null, "Undo node merge");
+        Program.Log("Node and edge drag snapping with undo passed.");
         Click(new(300, 350), 2);
         await Task.Delay(80);
         Test(presets.Picker == null, "Inserting a vertex leaves presets closed");

@@ -120,6 +120,12 @@ public sealed partial class EditingPlugin
         var cam = editor.Camera;
         if (cam.Overview)
             return;
+        if (previewSnap is { } hit && (Drag != null || DraftPosition(hit) == hit.Position))
+        {
+            var center = cam.Screen(hit.Position);
+            dc.DrawEllipse(null, hover, center, 8, 8);
+            dc.DrawEllipse(accent, dot, center, 4, 4);
+        }
         if (Draft.Count > 0)
         {
             var points = Draft.Select(n => cam.Screen(n.Position)).ToArray();
@@ -127,7 +133,7 @@ public sealed partial class EditingPlugin
                 dc.DrawLine(selected, points[i - 1], points[i]);
             foreach (var p in points)
                 dc.DrawEllipse(accent, dot, p, 5, 5);
-            var end = cam.Screen(DraftPosition(editor.Hover));
+            var end = cam.Screen(DraftPosition(previewSnap));
             dc.DrawLine(guide, points[^1], end);
             if (DrawingArea)
             {
