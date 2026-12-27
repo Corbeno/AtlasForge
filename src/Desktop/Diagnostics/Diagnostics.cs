@@ -385,7 +385,11 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         if (ReadPreferences() != (false, false, true))
             throw new Exception("Display toggles were not saved");
         var options = Required<ImageryPlugin>().backgrounds.Children.OfType<Button>().ToArray();
+        ImageryPlugin.BackgroundMap ReloadBackground() =>
+            ImageryPlugin.SavedBackground(new PluginPreferences(Preferences.Path));
         options.Last().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        if (ReloadBackground() != ImageryPlugin.BackgroundMap.Satellite)
+            throw new Exception("Satellite selection was not saved");
         await Task.Delay(100);
         if (
             !Required<ImageryPlugin>().imagery.Active
@@ -414,6 +418,8 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         if (!Required<DisplayPlugin>().labelsLayer.Names || !Required<DisplayPlugin>().Nodes)
             throw new Exception("Restoring labels and nodes failed");
         options.First().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        if (ReloadBackground() != ImageryPlugin.BackgroundMap.MapOnly)
+            throw new Exception("Map only selection was not saved");
         if (
             Required<ImageryPlugin>().imagery.Active
             || Required<ImageryPlugin>().imageryCredit.IsVisible

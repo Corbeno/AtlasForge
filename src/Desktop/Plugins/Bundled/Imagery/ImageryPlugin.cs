@@ -11,6 +11,7 @@ namespace AtlasForge;
 public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
 {
     const KeyModifiers Align = KeyModifiers.Control;
+    const string BackgroundPreference = "imagery.background";
 
     Editor editor = null!;
 
@@ -29,7 +30,16 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
             offset = default;
             localImagery = false;
             dragOffset = null;
-            backgrounds.Select(BackgroundMap.MapOnly);
+            // Opening a file disables downloads without changing the next launch's background.
+            backgrounds.Changed -= SaveBackground;
+            try
+            {
+                backgrounds.Select(BackgroundMap.MapOnly);
+            }
+            finally
+            {
+                backgrounds.Changed += SaveBackground;
+            }
         });
         p.On(EditorEvent.PointerCaptureLost, _ => dragOffset = null);
         p.On(EditorEvent.Closed, _ => imagery.Dispose());
@@ -88,6 +98,14 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
     /// <summary>Background selector shared across openings of the View menu.</summary>
     internal ViewChoices<BackgroundMap> backgrounds = null!;
 
+    internal static BackgroundMap SavedBackground(PluginPreferences preferences) =>
+        preferences.Get(BackgroundPreference, "") == nameof(BackgroundMap.Satellite)
+            ? BackgroundMap.Satellite
+            : BackgroundMap.MapOnly;
+
+    void SaveBackground(BackgroundMap choice) =>
+        editor.SetPreference(BackgroundPreference, choice.ToString());
+
     void Start(Editor host)
     {
         editor = host;
@@ -96,7 +114,7 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
         imageryCredit.IsVisible = false;
         backgrounds = new(
             "Imagery",
-            BackgroundMap.MapOnly,
+            SavedBackground(editor.Preferences),
             (BackgroundMap.MapOnly, "Map only", "OpenStreetMap features", "globe"),
             (BackgroundMap.Satellite, "Satellite", "Esri World Imagery", "layers")
         );
@@ -139,16 +157,22 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
             ),
             T("Ctrl + drag to align imagery", UiMetrics.SmallFont, Muted)
         );
-        adjust.IsVisible = false;
-        imageryCredit.IsVisible = false;
         imageryStatus.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
+        void RefreshControls()
+        {
+            adjust.IsVisible = showImagery;
+            editor.ViewButton.Background = showImagery ? ActiveTool : Avalonia.Media.Brushes.Transparent;
+        }
+        RefreshControls();
         backgrounds.Changed += _ =>
         {
             localImagery = showImagery && editor.IsLocal && editor.DataSource?.Online != true;
-            adjust.IsVisible = showImagery;
-            editor.ViewButton.Background = showImagery ? ActiveTool : Avalonia.Media.Brushes.Transparent;
+            RefreshControls();
             SetOffset(offset);
         };
+        backgrounds.Changed += SaveBackground;
+        if (showImagery)
+            SetOffset(offset);
         return Col(
             8,
             backgrounds,
