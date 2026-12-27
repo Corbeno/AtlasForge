@@ -25,8 +25,13 @@ public sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
                 presets = new PresetFields(e, () => tagForm?.RefreshFields());
         });
         p.On(EditorEvent.Closed, _ => presets?.Dispose());
-        p.On(EditorEvent.DocumentReplaced, _ => tagForm = null);
-        p.On(EditorEvent.InspectorClearing, _ => tagForm = null);
+        void Clear(Editor _)
+        {
+            tagForm = null;
+            multiple = null;
+        }
+        p.On(EditorEvent.DocumentReplaced, Clear);
+        p.On(EditorEvent.InspectorClearing, Clear);
         p.RegisterShortcut(bindings.TagEnter);
         p.Command(bindings.Discard, e =>
         {
@@ -36,22 +41,35 @@ public sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
         p.Inspector(
             "tags",
             "OpenStreetMap feature",
-            e => e.Selected is { } key && e.Doc.Find(key) != null,
+            e => e.Selection.Count == 1 && e.Selected is { } key && e.Doc.Find(key) != null,
             _ => TagInspector(),
+            10
+        );
+        p.Inspector(
+            "tags.multiple",
+            "Edit features",
+            e => e.Selection.Count > 1,
+            e => multiple = new MultiTagForm(e, pluginId, bindings.TagEnter),
             10
         );
     }
 
     /// <summary>Tag editor for the selected feature. Null when no form is open.</summary>
     internal TagForm? tagForm;
+    MultiTagForm? multiple;
 
     /// <summary>True when the form contains changes that have not reached the document.</summary>
-    public bool HasPendingEdits => tagForm?.Dirty == true;
+    public bool HasPendingEdits => tagForm?.Dirty == true || multiple?.Dirty == true;
 
     /// <summary>Saves pending tags without moving the caret or rebuilding the form.</summary>
     /// <returns>False if the user must correct a tag error before continuing.</returns>
     public bool ApplyEdits()
     {
+        if (multiple is { Dirty: true })
+        {
+            multiple.RequestDecision();
+            return false;
+        }
         if (
             tagForm is not { Dirty: true } form
             || editor.Selected is not { } key

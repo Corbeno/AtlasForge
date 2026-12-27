@@ -31,14 +31,14 @@ partial class Editor
     /// <summary>True after the pointer moves past the click threshold. Reset on each press.</summary>
     public bool HasDragged { get; private set; }
 
-    void ResetTool(string? id = null, bool useDefault = true)
+    void ResetTool(string? id = null, bool useDefault = true, bool preserveSelection = false)
     {
         DeactivateTool();
         if (useDefault && !Camera.Overview)
             id ??= plugins.DefaultTool;
         Hover = null;
         overlay.Cursor = new(StandardCursorType.Arrow);
-        if (id == null || plugins.Tool(id)?.Options.PreserveSelection != true)
+        if (!preserveSelection && (id == null || plugins.Tool(id)?.Options.PreserveSelection != true))
             Select(null);
         if (id != null && plugins.Tool(id) is { } entry)
         {
@@ -59,8 +59,12 @@ partial class Editor
     /// <param name="keys">Keys to highlight. Duplicates are ignored. Pass an empty sequence to clear selection.</param>
     public void SelectMany(IEnumerable<Key> keys)
     {
-        var selection = keys.Distinct().ToArray();
-        Key? k = selection.Length == 0 ? null : selection[^1];
+        // Keys preserves insertion order and gives overlay Contains calls a hash lookup.
+        var unique = new OrderedDictionary<Key, byte>();
+        foreach (var key in keys)
+            unique.TryAdd(key, 0);
+        IReadOnlyList<Key> selection = unique.Keys;
+        Key? k = selection.Count == 0 ? null : selection[^1];
         if (k != Selected)
             inspectorScroll.Offset = default;
         Selection = selection;

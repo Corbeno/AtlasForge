@@ -2,7 +2,7 @@ using Avalonia.Input;
 
 namespace AtlasForge;
 
-/// <summary>Find places worldwide and fit the selected result to the map.</summary>
+/// <summary>Search loaded objects or find places worldwide and fit the selected result to the map.</summary>
 public sealed class SearchPlugin : IAtlasPlugin
 {
     readonly List<Place> recent = [];
@@ -12,6 +12,28 @@ public sealed class SearchPlugin : IAtlasPlugin
     public void Configure(PluginBuilder plugin)
     {
         var icon = plugin.Icon("search.lens", GetType().Assembly, "AtlasForge.Icons.search.svg");
+        var watch = new SearchWatch();
+        watch.Configure(plugin);
+        var local = new Shortcut(
+            "search.local",
+            "Map",
+            "Search local data",
+            ShortcutScope.Map,
+            [new(Avalonia.Input.Key.F, KeyModifiers.Control)]
+        );
+        plugin.Add(
+            "search.local.button",
+            UiSlot.ViewMenu,
+            e => e.CommandButton("Search local data", icon, local),
+            35
+        );
+        plugin.CommandAsync(local, async (editor, token) =>
+        {
+            var dialog = new LocalSearchDialog(editor, token, watch);
+            await dialog.ShowDialog(editor);
+            if (!token.IsCancellationRequested)
+                editor.Surface.Focus();
+        });
         var open = new Shortcut(
             "search.open",
             "Map",

@@ -712,7 +712,7 @@ public partial class Editor : Window
         if (browse != Cam.Overview)
         {
             if (browse && ActiveTool != null && activeTool?.Options.AllowOverview != true)
-                ResetTool(null, false);
+                ResetTool(useDefault: false, preserveSelection: true);
             Cam.Overview = browse;
             Hover = null;
 
@@ -721,7 +721,7 @@ public partial class Editor : Window
             RefreshPanels();
             overlay.Cursor = new(browse ? StandardCursorType.Hand : StandardCursorType.Arrow);
             if (!browse && ActiveTool == null)
-                ResetTool(ActiveMode?.EntryTool);
+                ResetTool(ActiveMode?.EntryTool, preserveSelection: true);
             plugins.Notify(EditorEvent.OverviewChanged, this);
         }
         plugins.WithSource<IDataSource>(s => s.ViewChanged(this));

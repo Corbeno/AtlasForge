@@ -108,13 +108,22 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         p.Service<ISnappingService>(this);
         p.Service<IAreaToolFactory>(this);
         p.Overlay("editing.selection", 300, DrawSelection);
+        var count = T("0 selected", UiMetrics.SmallFont, Palette.Mint, true);
+        p.Add("editing.selected", UiSlot.Status, _ => count, 5);
+        p.On(EditorEvent.SelectionChanged, e => count.Text = $"{e.Selection.Count:N0} selected");
         p.Overlay("editing.draft", 400, DrawDraft);
         p.On(EditorEvent.Starting, e =>
         {
             editor = e;
             e.Surface.PointerExited += LeaveMap;
         });
-        p.On(EditorEvent.Closed, e => e.Surface.PointerExited -= LeaveMap);
+        p.On(EditorEvent.DocumentReplaced, _ => selectionView.Clear());
+        p.On(EditorEvent.SelectionChanged, _ => selectionView.Clear());
+        p.On(EditorEvent.Closed, e =>
+        {
+            selectionView.Clear();
+            e.Surface.PointerExited -= LeaveMap;
+        });
         foreach (var tool in Drawing.All)
         {
             p.Tool(

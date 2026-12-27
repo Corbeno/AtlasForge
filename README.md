@@ -100,6 +100,42 @@ dotnet run -c Release -- --smoke --presets --detail
 
 Commit the refreshed `assets/iD-presets.zip` and `assets/iD-brands.zip` with updated release numbers and notices. Use the publish commands below for distribution. The optional `--test-updater` diagnostic checks the live registry, verifies a download in a temporary folder, and tests bad checksums and fallback without modifying the installed catalog.
 
+## Edit several features
+
+The status bar shows how many features are selected and updates as **Keep searching** adds matches. When two or more features are selected, the right panel switches to **Edit features**. Expand the node, way and relation counts to inspect one feature or remove it from the selection.
+
+Shared tags show their values. **Multiple values** means values differ or some features lack the tag. A count beside the key shows how many have it. Type a replacement or open the arrow for up to twelve common values and their counts. Use **×** to mark a tag for removal from the group. Enter new tags under **Add tags**, one key=value per line.
+
+Choose **Apply to N** to commit all changes in one undo step. Unedited tags retain their individual values. **Discard** cancels the draft. While edits are pending, new search matches wait so the group stays fixed. To use presets or see history, select a single feature.
+
+## Search loaded data
+
+Press **Ctrl+F** on the map or choose **View → Search local data**. Enter `building=yes` and press **Enter** to select every matching object. This searches the entire loaded document, including offscreen objects, local files and unsaved edits. The query stays on your computer. In editing view, **Z** zooms to the selection with Geometry editing enabled.
+
+Choose **Replace selection**, **Add to selection**, **Remove from selection** or **Keep only matches**. The last option narrows the current selection and can clear it. Closing the dialog, including with **Esc**, saves the current text, selection mode, case sensitivity and regex setting in `preferences.json`. After a restart, **Ctrl+F** restores them without running the search.
+
+Click the arrow inside the search box or press **↓** to choose from the last 20 distinct completed queries, newest first. Each restores the options you last used with it. Edit the query or press **Enter** to run it. Searches with no matches are included. Drafts and invalid queries stay out of the list. **Clear search history** empties both the list and the search box.
+
+Check **Keep searching** with **Replace selection** or **Add to selection** to highlight new matches as data loads. Your choice applies to the initial search. Later downloads add matching nodes, ways and relations, even if the first search found nothing. Changing or clearing the selection stops the search immediately. To stop and keep the current highlights, click **Stop searching** in the status bar. This option starts off, does not start downloads and resets when you open another document or restart AtlasForge.
+
+| Query | Matches |
+| --- | --- |
+| `building=* -name=*` | Objects with a building tag and no name tag |
+| `type:way (building=yes OR building=house)` | Ways with either building value |
+| `"addr:street"="Baker Street"` | An exact street value |
+| `name:park` | Names containing “park” |
+| `name~"^(Main\|Park)"` | Names starting with Main or Park |
+| `building:levels>=3` | Numeric tag values of at least three |
+| `closed nodes:5-10` | Closed ways with 5 to 10 node references, including the repeated endpoint |
+| `type:relation members:2- role:outer` | Relations with at least two members and an outer role |
+| `selected modified` | Selected objects queued for creation or modification |
+
+Spaces, `AND` and `&` require both terms. Use `OR` or `|` for alternatives and `-` or `NOT` to exclude. Group terms with parentheses. A bare word searches within keys and values. Use `=` for a whole value, `!=` to exclude it, `*` as a wildcard for an entire key or value, and `name:-` for a missing name. Quote text with spaces or query operators.
+
+Matching ignores case unless **Case sensitive** is checked. Use `~` or `!~` for a .NET regular expression on a value. **Regular expressions** also treats tag keys and text values as patterns. Use `^` and `$` to anchor matches. Invalid expressions and regex timeouts leave the selection unchanged.
+
+Other filters include `type:node`, `tagged`, `untagged`, `new`, `area` (standard OSM classification), `user:"Jane Doe"`, `id:42`, `version:2`, `changeset:123` and `tags:1-3`. Numeric filters accept a single number, an inclusive range or a minimum such as `tags:2-`.
+
 ## Search OpenStreetMap
 
 Click **Search** or press **Ctrl+Shift+F**. Type at least two characters of a place, address, street or landmark. Results appear automatically after a 450 ms pause. Click a result or use **↑/↓** and **Enter**. **Esc** closes the window. Reopen Search to return to one of your last six places this session.
@@ -112,7 +148,7 @@ Search sends typed queries to [Photon](https://github.com/komoot/photon) even wi
 
 Press **G** or use the globe beside the zoom controls to see the world. Scroll over the area you want or double-click to zoom two levels. **Shift + double-click** jumps directly into editing at that location. Start the app with `--world` to begin in the overview.
 
-Below zoom 15.5 the live workspace switches to standard OpenStreetMap tiles. Editing gestures are suspended, and existing changes and unfinished drawings are retained. At 15.5 and above the editable vector renderer takes over. The Labels switch controls the editor's own text. Names printed on raster tiles are part of the image.
+Below zoom 15.5 the live workspace switches to standard OpenStreetMap tiles. Editing gestures are suspended, and existing changes and unfinished drawings are retained. The selection count stays visible and **Keep searching** remains active if enabled. At 15.5 and above the editable vector renderer, selection highlights and inspector return. The Labels switch controls the editor's own text. Names printed on raster tiles are part of the image.
 
 The overview requests only visible tiles from [OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/). It keeps decoded images in memory and caches PNGs with HTTP expiry and validators in the per-user local application data directory under `AtlasForge/Maps`. To use another compatible PNG tile provider, set `ATLASFORGE_TILES` to an HTTPS template containing `{z}`, `{x}` and `{y}`. Set `ATLASFORGE_CACHE` to override the cache base directory.
 
@@ -135,6 +171,7 @@ After the map stops moving for 350 ms, the editor requests JSON for missing zoom
 | Pan | Right or middle drag in every tool. Left drag also pans in the world overview |
 | Zoom at center | = or −, or keypad + or −. Hold Alt for two levels |
 | Zoom around the pointer | Wheel |
+| Search loaded OSM data on the map | Ctrl+F |
 | Search OpenStreetMap worldwide | Ctrl+Shift+F |
 | World overview | G or globe |
 | Zoom in on the overview | Double-click |
@@ -147,7 +184,7 @@ After the map stops moving for 350 ms, the editor requests JSON for missing zoom
 | Zoom to selection | Z |
 | Step through vertices | [ and ] or Home and End. Shift+[ and Shift+] or Page Up and Page Down jump to the ends |
 | Select parent way or child node | Ctrl+Up or Ctrl+Down. Backslash or Pause cycles through parent ways |
-| Show vertex handles | Select a way or area to keep all its handles visible, even with Nodes off. With Nodes on, hover in Select mode for a preview |
+| Show vertex handles | Selected ways show handles even with Nodes off. In dense selections, hover over a way for its handles or zoom in to see more detail. With Nodes on, hover in Select mode to preview unselected ways |
 | Add a point | 1 or N, then click. Space also selects or places at the pointer |
 | Draw a way or area | 2 or W for a way, 3 for an area. Click successive vertices |
 | Continue a line | A on an endpoint or line. Select both to resolve an ambiguous endpoint |
@@ -179,7 +216,7 @@ In **Select**, drag a node within 9 screen pixels of another way. A ring preview
 
 **Point** selects a nearby node or inserts a point on an edge. **Way**, **Area** and line extensions also snap to edges. They update the other way only when you finish drawing. Hold **Alt** or **Shift** to bypass snapping, or turn it off under **Settings → Editing**.
 
-Right-click a highlighted feature to act on the whole selection. The menu shows available actions and current shortcuts. Right-click another feature to highlight it on the map and see its actions without opening the inspector. Dismissing the menu restores the previous selection. Choosing an action targets that feature. Left-click to inspect it. The inspector edits the last selected feature. Click empty space or the unshaded center of an area to deselect. Drag the inspector divider to widen long tag fields. A shared node moves for every way that uses it. New objects use negative IDs. Areas are closed ways, initially tagged `area=yes`. Add appropriate descriptive tags before using the data elsewhere.
+Right-click a highlighted feature to act on the whole selection. The menu shows available actions and current shortcuts. Right-click another feature to highlight it on the map and see its actions without opening the inspector. Dismissing the menu restores the previous selection. Choosing an action targets that feature. Left-click to inspect it. With several features selected, the inspector edits the group. Click empty space or the unshaded center of an area to deselect. Drag the inspector divider to widen long tag fields. A shared node moves for every way that uses it. New objects use negative IDs. Areas are closed ways, initially tagged `area=yes`. Add appropriate descriptive tags before using the data elsewhere.
 
 These defaults follow [iD’s geometry shortcuts](https://github.com/openstreetmap/iD/blob/develop/data/shortcuts.json). To square a building, select its outline and press **Q**. Squaring fits perpendicular axes to the whole way. It leaves individual nodes, already squared outlines and shapes that would fold or overlap unchanged. Check shared walls after reshaping. Undo restores the entire operation.
 

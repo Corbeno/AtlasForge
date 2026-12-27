@@ -6,6 +6,6 @@ using AtlasForge;
     "Search",
     "1.0.0",
     Author = "AtlasForge",
-    Description = "Find places, addresses and landmarks worldwide on OpenStreetMap."
+    Description = "Search loaded OSM tags and find places worldwide."
 )]
 [assembly: OptionalPlugin("live", ">=1.0.0")]

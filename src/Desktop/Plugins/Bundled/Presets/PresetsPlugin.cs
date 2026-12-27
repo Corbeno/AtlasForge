@@ -167,6 +167,7 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
         drawn = null;
         if (
             editor.IsBusy
+            || editor.Selection.Count != 1
             || editor.Camera.Overview
             || catalog == null
             || !editor.ApplyPendingEdits()

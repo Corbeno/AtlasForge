@@ -23,6 +23,8 @@ public sealed partial class EditingPlugin
     readonly Pen dot = new(outline, 1.5);
     readonly Pen rim = new(accent, 2);
 
+    readonly SelectionView selectionView = new();
+
     void DrawSelection(Editor host, DrawingContext dc)
     {
         var cam = editor.Camera;
@@ -32,14 +34,14 @@ public sealed partial class EditingPlugin
         selectedFill.Thickness = hoverFill.Thickness = 2 * RenderMetrics.AreaInset(cam.Zoom);
         void Mark(Point pt, bool active = false) =>
             dc.DrawEllipse(active ? accent : foreground, dot, pt, active ? 5 : 4, active ? 5 : 4);
+        Point Pos(Shape s, int i) =>
+            cam.Screen(
+                Drag != null && s.Data.Nodes.Length > 0 && s.Data.Nodes[i] == Drag.Key.Id
+                    ? DragAt
+                    : s.Points[i]
+            );
         void Outline(Shape s, bool focused, bool showBand = true)
         {
-            Point Pos(int i) =>
-                cam.Screen(
-                    Drag != null && s.Data.Nodes.Length > 0 && s.Data.Nodes[i] == Drag.Key.Id
-                        ? DragAt
-                        : s.Points[i]
-                );
             if (s.Points.Length == 1)
             {
                 var p = cam.Screen(Drag == s.Data ? DragAt : s.Points[0]);
@@ -50,9 +52,9 @@ public sealed partial class EditingPlugin
             var path = new StreamGeometry();
             using (var g = path.Open())
             {
-                g.BeginFigure(Pos(0), showBand && s.IsArea);
+                g.BeginFigure(Pos(s, 0), showBand && s.IsArea);
                 for (int i = 1; i < s.Points.Length; i++)
-                    g.LineTo(Pos(i));
+                    g.LineTo(Pos(s, i));
                 g.EndFigure(s.Data.Closed);
             }
             if (showBand && s.IsArea)
@@ -78,16 +80,66 @@ public sealed partial class EditingPlugin
             foreach (var key in doc.Users(Drag.Key))
                 if (doc.Index.Shapes.TryGetValue(key, out var way))
                     Outline(way, true);
-        var parts = Osm.Parts(doc, editor.Selection).Select(f => f.Key).ToArray();
-        foreach (var k in parts)
-            if (doc.Index.Shapes.TryGetValue(k, out var sel))
-                Outline(sel, true, editor.Selection.Contains(k));
-
-        // Selection handles stay visible even when the background Nodes layer is off.
-        foreach (var key in parts)
-            if (key.Type == Kind.Way && doc.Index.Shapes.TryGetValue(key, out var selectedWay))
-                Handles(selectedWay);
-
+        // Derive the size directly so rounding in world coordinates cannot invalidate a pan.
+        var view = new Rect(cam.World(default), cam.Size / cam.Scale);
+        var parts = selectionView.Update(doc, editor.Selection, view.Inflate(12 / cam.Scale));
+        void DrawBulk(DrawingContext target)
+        {
+            // One outline per way still shows its footprint. Reserve full editing detail
+            // for the object under the pointer while hundreds of objects are visible.
+            var lines = new StreamGeometry();
+            var dots = new HashSet<(int, int)>();
+            var scale = cam.Scale;
+            using (var g = lines.Open())
+            {
+                foreach (var shape in parts)
+                {
+                    // A footprint smaller than the outline width reads as a point. Avoid
+                    // drawing thousands of overlapping dots at the same screen location.
+                    if (
+                        shape.Data.Key.Type == Kind.Node
+                        || (Drag == null && shape.Box.Width * scale < 3 && shape.Box.Height * scale < 3)
+                    )
+                    {
+                        var p = cam.Screen(Drag == shape.Data ? DragAt : shape.Box.Center);
+                        if (dots.Add(((int)(p.X / 3), (int)(p.Y / 3))))
+                        {
+                            if (shape.Data.Key.Type == Kind.Node)
+                                target.DrawEllipse(accent, dot, p, 5, 5);
+                            else
+                                target.FillRectangle(
+                                    accent,
+                                    new Rect(Math.Round(p.X) - 2, Math.Round(p.Y) - 2, 4, 4)
+                                );
+                        }
+                        continue;
+                    }
+                    g.BeginFigure(Pos(shape, 0), false);
+                    for (int i = 1; i < shape.Points.Length; i++)
+                        g.LineTo(Pos(shape, i));
+                    g.EndFigure(shape.Data.Closed);
+                }
+            }
+            target.DrawGeometry(null, selected, lines);
+        }
+        if (parts.Count > 200)
+        {
+            selectionView.Draw(dc, cam, editor.RenderScaling, Drag != null, DrawBulk);
+            if (editor.Hover is { } hit && editor.Selection.Contains(hit.Data.Key))
+            {
+                Outline(hit, true);
+                if (hit.Data.Key.Type == Kind.Way)
+                    Handles(hit);
+            }
+        }
+        else
+        {
+            foreach (var shape in parts)
+                Outline(shape, true, editor.Selection.Contains(shape.Data.Key));
+            foreach (var shape in parts)
+                if (shape.Data.Key.Type == Kind.Way)
+                    Handles(shape);
+        }
         if (memberPreview is { } previewKey)
             foreach (var item in Osm.Parts(doc, [previewKey]))
                 if (doc.Index.Shapes.TryGetValue(item.Key, out var highlighted))

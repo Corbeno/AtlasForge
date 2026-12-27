@@ -42,7 +42,7 @@ internal sealed class FeatureHistory
     }
 
     static Feature? Selected(Editor e) =>
-        e.Selected is { Type: Kind.Node or Kind.Way } key ? e.Doc.Find(key) : null;
+        e.Selection.Count == 1 && e.Selected is { Type: Kind.Node or Kind.Way } key ? e.Doc.Find(key) : null;
 
     void Update(Editor e)
     {

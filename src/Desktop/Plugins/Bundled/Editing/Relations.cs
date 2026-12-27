@@ -31,7 +31,7 @@ public sealed partial class EditingPlugin
         p.Inspector(
             "editing.members",
             "Relation",
-            e => e.Selected?.Type == Kind.Relation,
+            e => e.Selection.Count == 1 && e.Selected?.Type == Kind.Relation,
             e => Members(e.Doc.Items[e.Selected!.Value]),
             5
         );
@@ -50,6 +50,8 @@ public sealed partial class EditingPlugin
 
     Control ParentsPanel()
     {
+        if (editor.Selection.Count > 1)
+            return Btn($"Add {editor.Selection.Count:N0} to relation…", () => BrowseRelations(true));
         var key = editor.Selected!.Value;
         var panel = Col(8, Section("Relations"));
         foreach (var parent in editor.Doc.Users(key).Where(k => k.Type == Kind.Relation))
@@ -59,14 +61,7 @@ public sealed partial class EditingPlugin
                 if (relation.Members[i].Ref == key)
                     panel.Children.Add(MemberRow(relation, i, true));
         }
-        panel.Children.Add(
-            Btn(
-                editor.Selection.Count > 1
-                    ? $"Add {editor.Selection.Count} to relation…"
-                    : "Add to relation…",
-                () => BrowseRelations(true)
-            )
-        );
+        panel.Children.Add(Btn("Add to relation…", () => BrowseRelations(true)));
         return panel;
     }
 

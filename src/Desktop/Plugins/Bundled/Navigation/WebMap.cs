@@ -54,7 +54,7 @@ internal sealed record WebMap(string Name, string Url)
         void Update(Editor editor)
         {
             if (button != null)
-                button.IsVisible = FeatureLink(editor.Selected) != null;
+                button.IsVisible = editor.Selection.Count == 1 && FeatureLink(editor.Selected) != null;
         }
         plugin.Add(
             "navigation.open-feature",

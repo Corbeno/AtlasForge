@@ -67,7 +67,13 @@ public class KeybindTests
         Assert.False(keys["Export"].Matches(save));
         Assert.False(keys["Select"].Matches(save));
         var find = new KeyEventArgs { Key = K.F, KeyModifiers = KeyModifiers.Control };
-        Assert.Same(keys["Find"], Assert.Single(keys.Values, b => b.Matches(find)));
+        foreach (var id in new[] { "Find", "search.local" })
+            Assert.Same(
+                keys[id],
+                Assert.Single(keys.Values, b => b.Scope.Overlaps(keys[id].Scope) && b.Matches(find))
+            );
+        Assert.True(keys["search.local"].Scope.Overlaps(ShortcutScope.Map));
+        Assert.False(keys["Find"].Scope.Overlaps(ShortcutScope.Map));
         foreach (var tool in new[] { "Select", "Point", "Way", "Area" })
             Assert.Contains(keys[tool.ToString()], keys.Values);
     }

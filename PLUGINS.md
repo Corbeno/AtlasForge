@@ -248,7 +248,7 @@ plugin.Settings("review.options", "Review", e => Ui.Note("Review options"), icon
 
 The returned handle also works with `Ui.Icon`, `Ui.Btn` and `editor.CommandButton`. You can pass a readable stream instead of an assembly and resource name. Dispose the stream after registration. Other plugins can use `editor.GetIcon("review.flag")` and fall back to a shared icon if it returns null.
 
-Use `UiSlot.StatusLeft` for bottom-left controls such as `validation.review`. Right-aligned indicators use `UiSlot.Status`. Their defaults in display order are `vector.count`, `vector.gpu`, `live.progress`, `navigation.coordinates`, `navigation.zoom` and `changes.review`. Replace or remove them by ID. Use `EditorEvent.Tick` for inexpensive updates.
+Use `UiSlot.StatusLeft` for bottom-left controls such as `validation.review` and `search.stop`. Search shows the latter while **Keep searching** watches new document merges. Right-aligned indicators use `UiSlot.Status`. Their defaults in display order are `editing.selected`, `vector.count`, `vector.gpu`, `live.progress`, `navigation.coordinates`, `navigation.zoom` and `changes.review`. Replace or remove them by ID. Use `EditorEvent.Tick` for inexpensive updates.
 
 ### Feature menu
 
@@ -464,7 +464,7 @@ Use the [Editor](src/Desktop/UI/Editor.cs) passed to your callback. It is an Ava
 | --- | --- |
 | `Doc` | Current map data and edit history. Read it again after a document change. |
 | `Selected` | Last selected feature key, or null. Call `Select(key)` to select one or `Select(null)` to clear it. |
-| `Selection` | All highlighted keys in selection order. Call `SelectMany(keys)` to replace them. The last key drives the inspector. |
+| `Selection` | All highlighted keys in selection order. Call `SelectMany(keys)` to replace them. Selected is the last key. Tags uses the whole selection for group edits. |
 | `ActiveTool` | Current tool ID. Call `ActivateTool(id)` to switch and `FinishTool()` to return to the default. |
 | `PendingOperation` | Current unfinished tool operation, or null. |
 | `Hover` | Shape under the pointer or snap target, if any. |
@@ -672,7 +672,7 @@ public sealed class InspectNode : IAtlasPlugin, IEditorTool
 
 `editor.Tools` lists registered IDs. Pass `isDefault: true` to `plugin.Tool` to choose the initial tool. The last default wins. Editing registers `editing.select` as the default alongside `editing.point`, `editing.way` and `editing.area`. `ActivateTool(id)` returns false for unknown IDs, a busy editor, invalid input or a blocked switch. By default a tool clears selection on entry and only works in detail mode. To change both, use `plugin.Tool(id, this, options: new ToolOptions(AllowOverview: true, PreserveSelection: true))`. Handlers with positive priority run first, followed by the active tool and then handlers at zero or below. Text boxes skip the active tool. Mark consumed input handled. Use `press.Pointer.Capture(editor.Surface)` for a drag and clear drag state in `CaptureLost`.
 
-Implement optional `Activate`, `Cancel` and `Deactivate` methods for setup and cleanup. Editing binds Escape to `editor.CancelTool()`. By default, cancellation exits the tool. The active tool can consume the key first, cancel one step, or call `editor.FinishTool()` to exit. The default `CanLeave(editor, target)` blocks switches during a pending operation. Override it for custom checks. A null target means entering overview. A veto keeps the previous detail view. Overview-enabled tools stay active. Explicit `FinishTool()`, document replacement and close deactivate directly. Call `MayDiscard()` before replacing a document. Implement `IPendingOperation` on the tool for unfinished work. Report `IsPending` so closing warns the user. Implement `CanCommit`, `Commit()` and `Cancel()` and optionally supply world positions in `PreviewPoints` for other overlays. Keep the actual preview on the tool and clear it during deactivation. Watch `ToolChanged` to refresh toolbar state.
+Implement optional `Activate`, `Cancel` and `Deactivate` methods for setup and cleanup. Editing binds Escape to `editor.CancelTool()`. By default, cancellation exits the tool. The active tool can consume the key first, cancel one step, or call `editor.FinishTool()` to exit. The default `CanLeave(editor, target)` blocks switches during a pending operation. Override it for custom checks. A null target means entering overview. A veto keeps the previous detail view. Overview-enabled tools stay active. Suspending and reactivating tools across the overview threshold preserves selection without firing a selection change. Explicit `FinishTool()`, document replacement and close deactivate directly. Call `MayDiscard()` before replacing a document. Implement `IPendingOperation` on the tool for unfinished work. Report `IsPending` so closing warns the user. Implement `CanCommit`, `Commit()` and `Cancel()` and optionally supply world positions in `PreviewPoints` for other overlays. Keep the actual preview on the tool and clear it during deactivation. Watch `ToolChanged` to refresh toolbar state.
 
 ## Run background work
 
@@ -1014,10 +1014,10 @@ The editor supplies the window, map surface, document, selection, settings shell
 | [Validation](src/Desktop/Plugins/Bundled/Validation/ValidationPlugin.cs) | `validation.osm` checks for tags, geometry, relations and road connectivity, with optional Presets geometry and name checks |
 | [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs) | Download switch, tile requests and editable data requests |
 | [Navigation](src/Desktop/Plugins/Bundled/Navigation/NavigationPlugin.cs) | Pan, zoom, world view and overview gestures |
-| [Search](src/Desktop/Plugins/Bundled/Search/SearchPlugin.cs) | Photon autocomplete, ranking by place type and map center, recent places and fitting results to the map (`search.open`) |
+| [Search](src/Desktop/Plugins/Bundled/Search/SearchPlugin.cs) | [Local tag search](README.md#search-loaded-data) and selection via `search.local` (Ctrl+F, `search.local.button` in ViewMenu). The `search.local.history` preference stores the draft, options and 20 recent queries. Photon autocomplete, recent places and fitting worldwide results via `search.open` (Ctrl+Shift+F) |
 | [Buildings](src/Desktop/Plugins/Bundled/Buildings/BuildingsPlugin.cs) | Building mode, drawing defaults, alignment, rectangle unions and configurations |
 | [Editing](src/Desktop/Plugins/Bundled/Editing/EditingPlugin.cs) | Drawing, snapping, dragging, deletion, undo and redo |
-| [Tags](src/Desktop/Plugins/Bundled/Tags/TagsPlugin.cs) | Tag form, validation, connected ways and pending edits |
+| [Tags](src/Desktop/Plugins/Bundled/Tags/TagsPlugin.cs) | Single-feature tag form (tags), group editor (tags.multiple), validation, connected ways and pending edits |
 | [Presets](src/Desktop/Plugins/Bundled/Presets/PresetsPlugin.cs) | Catalog, preset picker, updates and notifications to the tag form |
 | [Vector map](src/Desktop/Plugins/Bundled/VectorMap/VectorMapPlugin.cs) | Building priority, polygon and stroke shaders, visible chunks, vertex buffers and draw calls |
 | [Display](src/Desktop/Plugins/Bundled/Display/DisplayPlugin.cs) | Label and node visibility |
