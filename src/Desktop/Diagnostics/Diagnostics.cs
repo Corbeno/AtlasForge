@@ -421,6 +421,31 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         labels.IsChecked = nodes.IsChecked = true;
         if (!Required<DisplayPlugin>().labelsLayer.Names || !Required<DisplayPlugin>().Nodes)
             throw new Exception("Restoring labels and nodes failed");
+        var zoom = Camera.Zoom;
+        var center = Camera.Center;
+        Camera.Zoom = 6;
+        View(remember: false);
+        var satellite = Required<ImageryPlugin>().imagery;
+        var network = !Program.Args.Contains("--offline");
+        if (
+            !Camera.Overview
+            || Downloads.Live
+            || satellite.Active
+            || Tiles.Total == 0
+            || Tiles.Online != network
+        )
+            throw new Exception("Paused overview did not restore OSM tiles.");
+        Camera.Zoom = zoom;
+        Camera.Center = center;
+        View(remember: false);
+        if (
+            Camera.Overview
+            || Downloads.Live
+            || !satellite.Active
+            || satellite.Total == 0
+            || satellite.Online != network
+        )
+            throw new Exception("Paused detail view did not restore satellite imagery.");
         options.First().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         if (ReloadBackground() != ImageryPlugin.BackgroundMap.MapOnly)
             throw new Exception("Map only selection was not saved");
@@ -1029,10 +1054,8 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         if (!Downloads.Live)
         {
             var source = Required<LivePlugin>();
-            if (source.AllowLayerDownloads)
-                throw new Exception("A manual pause should stop layer downloads.");
             Downloads.PauseWithError(new HttpRequestException("HTTP 429 Too Many Requests"));
-            if (source.Online || !source.AllowLayerDownloads)
+            if (source.Online)
                 throw new Exception("An OSM error should pause only OSM downloads.");
             UpdateLayout();
             var details = this.GetVisualDescendants()

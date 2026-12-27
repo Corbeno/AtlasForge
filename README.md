@@ -7,7 +7,7 @@ AtlasForge is a desktop editor for OpenStreetMap nodes, ways and relations. It u
 - **Windows** — Run `AtlasForge.exe`. The build is unsigned. Use a GPU driver with Direct3D 11 support for ANGLE, or desktop OpenGL 3.3.
 - **Linux** — Extract `tar -xzf AtlasForge-linux-x64.tar.gz`, then run `./AtlasForge`. Use a glibc distribution with an X11 or XWayland desktop, fontconfig, libX11, libICE, libSM, libXext and a working GLX 3.3+ or EGL / GLES 3 driver. This build was cross-published from Windows. A Linux desktop was unavailable for testing.
 
-The first launch shows the world. Scroll to zoom, or Shift + double-click a place to edit there. When **Live data** is on, visible editing areas are sent as bounding boxes to the [OpenStreetMap editing API](https://wiki.openstreetmap.org/wiki/API_v0.6) at zoom 15.5 through 23. Click **Live data** to pause.
+The first launch shows the world. Scroll to zoom, or Shift + double-click a place to edit there. When **Live data** is on, visible editing areas are sent as bounding boxes to the [OpenStreetMap editing API](https://wiki.openstreetmap.org/wiki/API_v0.6) at zoom 15.5 through 23. Click **Live data** to pause editable data downloads. Overview tiles and satellite imagery continue to load.
 
 Use **File** to open a local map, save a copy or export changes. Use **View** for map display and imagery. Set snapping under **Settings → Editing** and manage preset data under **Settings → Presets**. AtlasForge remembers **Labels**, **Nodes** and **Snap to nodes and ways** between sessions. All three are on by default.
 
@@ -51,13 +51,13 @@ Start with the [SDK quick start](src/PluginSdk.md) to add an inspector control. 
 
 ## Satellite imagery
 
-Open **View** in the header and select **Satellite** to show Esri World Imagery from zoom 15.5. Choose **Map only** to turn it off. The renderer places aerial and satellite photos beneath the OSM geometry and reduces polygon opacity. In **View → Map display**, turn off **Labels** or **Nodes** if the map is crowded. The world overview continues to use OSM tiles.
+Open **View** in the header and select **Satellite** to show Esri World Imagery from zoom 15.5. Choose **Map only** to turn it off. The renderer places aerial and satellite photos beneath the OSM geometry and reduces polygon opacity. In **View → Map display**, turn off **Labels** or **Nodes** if the map is crowded. Below zoom 15.5 the world overview shows OSM tiles, even with Satellite selected and Live data paused.
 
 **Ctrl + left drag** shifts only the imagery. Use the alignment arrows in **View** for 0.25 m steps. Positive E moves east and positive N moves north. **Reset** restores zero offset. Check against reliable local control points or GPS traces before tracing. Photos can be old or displaced, and tall buildings can lean. Recheck the alignment when moving to another area. Offsets stay in memory for the current document and never change OSM coordinates or exports.
 
 [Esri World Imagery](https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer) is publicly accessible without a key. [Esri permits tracing for OSM](https://wiki.openstreetmap.org/wiki/Esri_World_Imagery). The imagery remains copyrighted. Source imagery credits include Esri, Vantor, Earthstar Geographics and the GIS User Community.
 
-AtlasForge starts with **Map only** by default and remembers your last imagery choice across restarts. When enabled, visible tile coordinates go to Esri. AtlasForge requests up to six imagery tiles at a time. Alongside visible imagery, it keeps up to 192 offscreen tiles in memory for the current session, favoring nearby areas and similar zoom levels. Panning back reuses those tiles without downloading them again. Imagery tiles are never saved to disk. Imagery continues when an OSM error pauses map downloads. Manually pausing Live data stops new imagery requests. Opening a local file turns Satellite off without changing your saved choice. Selecting it explicitly for a local file allows imagery downloads while OSM data downloads stay off.
+AtlasForge starts with **Map only** by default and remembers your last imagery choice across restarts. When enabled, visible tile coordinates go to Esri. AtlasForge requests up to six imagery tiles at a time. Alongside visible imagery, it keeps up to 192 offscreen tiles in memory for the current session, favoring nearby areas and similar zoom levels. Panning back reuses those tiles without downloading them again. Imagery tiles are never saved to disk. Satellite follows the visible map even when Live data is paused, an OSM request fails, or you open a local file. Choose **Map only** before opening a sensitive file to avoid sending its visible tile coordinates to Esri.
 
 ## Feature presets
 
@@ -152,7 +152,7 @@ Below zoom 15.5 the live workspace switches to standard OpenStreetMap tiles. Edi
 
 The overview requests only visible tiles from [OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/). It keeps decoded images in memory and caches PNGs with HTTP expiry and validators in the per-user local application data directory under `AtlasForge/Maps`. To use another compatible PNG tile provider, set `ATLASFORGE_TILES` to an HTTPS template containing `{z}`, `{x}` and `{y}`. Set `ATLASFORGE_CACHE` to override the cache base directory.
 
-Opening a local file centers its contents, pauses downloads and keeps its vectors visible at lower zooms. Press **G** to browse cached tiles. If live downloads fail, click **View details** on the map notification to see the cause and any retry time. Overview tiles retry automatically with increasing delays. Editable data stays paused until you click **Paused**. You can also hover over **Paused** to review the error. Use local extracts for large offline jobs and follow the [API usage policy](https://operations.osmfoundation.org/policies/api/).
+Opening a local file centers its contents, pauses editable data downloads and keeps its vectors visible at lower zooms. Press **G** to browse the online overview. If live downloads fail, click **View details** on the map notification to see the cause and any retry time. Overview tiles retry automatically with increasing delays. Editable data stays paused until you click **Paused**. You can also hover over **Paused** to review the error. Use local extracts for large offline jobs and follow the [API usage policy](https://operations.osmfoundation.org/policies/api/).
 
 ## Map appearance and loading
 
@@ -386,7 +386,7 @@ dotnet publish AtlasForge.csproj -c Release -r linux-x64 --self-contained true -
 
 The `--smoke --presets --detail --imports` test creates a temporary profile, excludes bundled discovery, imports and approves all fourteen plugin DLLs, exercises the editor and checks shutdown. The regular smoke run uses bundled discovery. To test the same sources built against the packaged public SDK, follow [Verify all fourteen plugins](PLUGINS.md#verify-all-fourteen-plugins-against-the-packaged-sdk). See [SDK packaging](PLUGINS.md#build-without-a-source-checkout) for the local NuGet feed.
 
-The xUnit suite runs offline after restore without a desktop or GPU. The additional executable self-check covers projection, tile coverage, JSON, picking, shared-node styling, label stability, edits, overlap behavior, undo, deletion, XML and change export. The smoke test needs a desktop and GPU. It runs the editor offscreen and checks rendering, editing interactions and overview transitions. Diagnostics append to `results.txt` and overwrite `preview.png` in the working directory. Use a writable scratch folder. Passing an OSM XML path as the sole argument opens it with downloads paused.
+The xUnit suite runs offline after restore without a desktop or GPU. The additional executable self-check covers projection, tile coverage, JSON, picking, shared-node styling, label stability, edits, overlap behavior, undo, deletion, XML and change export. The smoke test needs a desktop and GPU. It runs the editor offscreen and checks rendering, editing interactions and overview transitions. Diagnostics append to `results.txt` and overwrite `preview.png` in the working directory. Use a writable scratch folder. Passing an OSM XML path as the sole argument opens it with editable data downloads paused.
 
 ## Credits
 

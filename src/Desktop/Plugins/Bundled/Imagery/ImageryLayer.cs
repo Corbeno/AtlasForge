@@ -42,7 +42,7 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
     readonly DispatcherTimer timer = new();
     Rect view;
     DateTimeOffset retry;
-    bool online;
+    internal bool Online { get; private set; }
     bool disposed;
 
     /// <summary>True when the layer is enabled, including while downloads are paused.</summary>
@@ -139,7 +139,7 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
         if (disposed || !enabled && !Active)
             return;
         Active = enabled;
-        online = network;
+        Online = network;
         Shift = offset.Project(camera.Center);
         view = new(camera.View.TopLeft - Shift, camera.View.Size);
         visible.Clear();
@@ -152,7 +152,7 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
         // Finish requests just outside the viewport without starting offscreen downloads.
         foreach (var (key, request) in pending)
             if (
-                !online
+                !Online
                 || visible.Count == 0
                 || !needed.Contains(key) && (key.Z != visible[0].Z || DistanceSquared(key, view) > 1)
             )
@@ -162,7 +162,7 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
             timer.Stop();
             return;
         }
-        if (!online)
+        if (!Online)
         {
             timer.Stop();
             status("Imagery paused");
@@ -188,7 +188,7 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
 
     void Pump()
     {
-        if (disposed || !Active || !online || timer.IsEnabled)
+        if (disposed || !Active || !Online || timer.IsEnabled)
             return;
         var delay = (retry - DateTimeOffset.UtcNow).TotalMilliseconds;
         if (delay > 0)

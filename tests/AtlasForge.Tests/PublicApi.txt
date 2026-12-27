@@ -523,7 +523,6 @@ AtlasForge.PluginApi AtlasForge.IDataSource Public, Virtual, HideBySig, VtableLa
 AtlasForge.PluginApi AtlasForge.IDataSource Public, Virtual, HideBySig, VtableLayoutMask, Abstract Void ViewChanged(AtlasForge.Editor) (editor)
 AtlasForge.PluginApi AtlasForge.IDataSource Public, Virtual, HideBySig, VtableLayoutMask, Abstract, SpecialName Boolean get_Online() ()
 AtlasForge.PluginApi AtlasForge.IDataSource Public, Virtual, HideBySig, VtableLayoutMask, Abstract, SpecialName Void set_Online(Boolean) (value)
-AtlasForge.PluginApi AtlasForge.IDataSource Public, Virtual, HideBySig, VtableLayoutMask, SpecialName Boolean get_AllowLayerDownloads() ()
 AtlasForge.PluginApi AtlasForge.IEditBuffer :  Public, ClassSemanticsMask, Abstract, BeforeFieldInit
 AtlasForge.PluginApi AtlasForge.IEditBuffer Public, Virtual, HideBySig, VtableLayoutMask, Abstract Boolean ApplyEdits() ()
 AtlasForge.PluginApi AtlasForge.IEditBuffer Public, Virtual, HideBySig, VtableLayoutMask, Abstract, SpecialName Boolean get_HasPendingEdits() ()

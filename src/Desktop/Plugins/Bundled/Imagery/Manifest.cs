@@ -8,4 +8,3 @@ using AtlasForge;
     Author = "AtlasForge",
     Description = "Display and align aerial imagery."
 )]
-[assembly: OptionalPlugin("live", ">=1.0.0")]

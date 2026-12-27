@@ -18,8 +18,6 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource, IFeatur
         set => Downloads.Live = value;
     }
 
-    public bool AllowLayerDownloads => Online || Downloads?.Error != null;
-
     /// <inheritdoc/>
     public Func<Avalonia.Point, bool> CaptureCoverage()
     {
@@ -51,7 +49,8 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource, IFeatur
             Downloads.ViewChanged();
     }
 
-    void ITileSource.ViewChanged(Editor e) => Tiles.Change(e.Camera.Overview, e.DataSource?.Online == true);
+    void ITileSource.ViewChanged(Editor e) =>
+        Tiles.Change(e.Camera.Overview, !PluginHost.Args.Contains("--offline"));
 
     public void Draw(Editor e, Avalonia.Media.DrawingContext context) =>
         Tiles.Draw(context, TopLevel.GetTopLevel(e)?.RenderScaling ?? 1);
@@ -169,7 +168,11 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource, IFeatur
     void UpdateLive()
     {
         UpdateToast();
-        ToolTip.SetTip(live, Downloads.Error ?? "Pause or resume map tiles and editable data");
+        ToolTip.SetTip(
+            live,
+            Downloads.Error
+                ?? "Pause or resume editable OpenStreetMap data. Map tiles and satellite imagery keep loading."
+        );
         live.Content = Row(
             7,
             Icon("globe", Downloads.Live ? Mint : Muted),

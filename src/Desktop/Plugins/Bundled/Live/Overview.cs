@@ -20,7 +20,7 @@ public sealed class Overview : IDisposable
     };
     readonly List<Raster> visible = new();
     bool active;
-    bool online;
+    internal bool Online { get; private set; }
     bool closed;
     DateTimeOffset retry;
     int failures;
@@ -55,11 +55,11 @@ public sealed class Overview : IDisposable
         if (!enabled && !active)
             return;
         var oldZ = visible.Count == 0 ? -1 : visible[0].Z;
-        bool paused = online && !network;
-        if (online != network || active != enabled)
+        bool paused = Online && !network;
+        if (Online != network || active != enabled)
             missed.Clear();
         active = enabled;
-        online = network;
+        Online = network;
         visible.Clear();
         if (active)
         {
@@ -100,13 +100,13 @@ public sealed class Overview : IDisposable
                 break;
             if (requests.ContainsKey(key) || missed.Contains(key))
                 continue;
-            if (images.TryGetValue(key, out var entry) && (!online || entry.Expires > now))
+            if (images.TryGetValue(key, out var entry) && (!Online || entry.Expires > now))
                 continue;
-            if (online && now < retry)
+            if (Online && now < retry)
                 return;
             var cancel = new CancellationTokenSource();
             requests.Add(key, cancel);
-            Request(key, cancel, online);
+            Request(key, cancel, Online);
         }
     }
 

@@ -8,11 +8,8 @@ public interface IDataSource
     /// <summary>Capture a thread-safe test for positions with complete downloads. Null means coverage is unknown.</summary>
     Func<Avalonia.Point, bool>? CaptureCoverage() => null;
 
-    /// <summary>Whether network requests are allowed.</summary>
+    /// <summary>Whether this source may download map data.</summary>
     bool Online { get; set; }
-
-    /// <summary>Whether independent layers may download while this source is unavailable. Respect manual pauses.</summary>
-    bool AllowLayerDownloads => Online;
 
     /// <summary>Refresh the visible area. Avoid network work for local documents.</summary>
     void ViewChanged(Editor editor);

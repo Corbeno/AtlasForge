@@ -27,19 +27,8 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
         p.On(EditorEvent.ViewChanged, _ => UpdateImagery());
         p.On(EditorEvent.DocumentReplaced, _ =>
         {
-            offset = default;
-            localImagery = false;
             dragOffset = null;
-            // Opening a file disables downloads without changing the next launch's background.
-            backgrounds.Changed -= SaveBackground;
-            try
-            {
-                backgrounds.Select(BackgroundMap.MapOnly);
-            }
-            finally
-            {
-                backgrounds.Changed += SaveBackground;
-            }
+            SetOffset(default);
         });
         p.On(EditorEvent.PointerCaptureLost, _ => dragOffset = null);
         p.On(EditorEvent.Closed, _ => imagery.Dispose());
@@ -120,9 +109,6 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
         );
     }
 
-    /// <summary>Allows imagery requests for a local map after the user selects Satellite.</summary>
-    bool localImagery;
-
     /// <summary>True when Satellite is selected, even if the current zoom hides it.</summary>
     internal bool showImagery => backgrounds.Selected == BackgroundMap.Satellite;
 
@@ -166,7 +152,6 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
         RefreshControls();
         backgrounds.Changed += _ =>
         {
-            localImagery = showImagery && editor.IsLocal && editor.DataSource?.Online != true;
             RefreshControls();
             SetOffset(offset);
         };
@@ -177,7 +162,7 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
             8,
             backgrounds,
             Note(
-                $"Satellite imagery appears from zoom {Camera.EditingZoom}. It sends visible tile coordinates to Esri, even for local files."
+                $"From zoom {Camera.EditingZoom}, Satellite sends visible tile coordinates to Esri even with Live data paused or a local file open."
             ),
             adjust
         );
@@ -192,21 +177,13 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
         editor.Map.RequestNextFrameRendering();
     }
 
-    /// <summary>Checks zoom and network choices before updating visible imagery and attribution.</summary>
     void UpdateImagery()
     {
-        if (!editor.IsLocal)
-            localImagery = false;
         var active = showImagery && !editor.Camera.Overview && editor.Camera.Zoom >= Camera.EditingZoom;
         if (!active)
             dragOffset = null;
         imageryCredit.IsVisible = active;
-        imagery.Update(
-            editor.Camera,
-            active,
-            editor.IsLocal ? localImagery : editor.DataSource?.AllowLayerDownloads == true,
-            offset
-        );
+        imagery.Update(editor.Camera, active, !PluginHost.Args.Contains("--offline"), offset);
         if (showImagery && !active)
             imageryStatus.Text = $"Zoom to {Camera.EditingZoom}";
     }
