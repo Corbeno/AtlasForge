@@ -28,7 +28,7 @@ public readonly record struct Tile(int X, int Y)
     }
 }
 
-/// <summary>Requests editable map data for the current view. Use Editor.Downloads to share the editor's loader.</summary>
+/// <summary>Requests editable map data for the current view. Use Editor.DataSource to control the active provider.</summary>
 public class Downloader
 {
     static readonly MapRequests Requests = new(Network.Create(), TimeProvider.System);
@@ -193,8 +193,7 @@ public class Downloader
             {
                 active.Remove(tile);
                 merging.Remove(tile);
-                if (!timer.IsEnabled)
-                    Schedule();
+                Schedule();
             }
             request.Dispose();
         }

@@ -1,7 +1,5 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using static AtlasForge.Theme;
 using static AtlasForge.Ui;
 using Palette = AtlasForge.Theme;
 
@@ -74,8 +72,8 @@ partial class Editor
     /// <remarks>DocumentReplaced runs after clearing selection and the previous tool, before activating the default tool.</remarks>
     public void Replace(Document doc, string name, bool download)
     {
-        local = !download;
-        plugins.WithSource<IDataSource>(s => s.Reset());
+        IsLocal = !download;
+        plugins.WithSource<IDataSource>(nameof(IDataSource.Reset), s => s.Reset());
         foreach (var layer in Layers)
             layer.Reset();
         Map.Clear();
@@ -83,7 +81,7 @@ partial class Editor
         Doc.Changed -= DocumentUpdated;
         plugins.EndLifetime(true);
         Doc = doc;
-        BindRules();
+        plugins.BindRules(Doc);
         lastDetail = null;
         Selection = [];
         Doc.Changed += DocumentUpdated;

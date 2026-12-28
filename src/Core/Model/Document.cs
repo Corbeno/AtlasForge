@@ -393,6 +393,12 @@ public class Document
     {
         var affected = new HashSet<Key>(keys);
         affected.UnionWith(boundaryChanges);
+        // A relation alone can change a bare ring's fill and the visibility of its shared vertices.
+        foreach (var way in boundaryChanges)
+            if (Find(way) is { } ring && ring.Closed)
+                foreach (var id in ring.Nodes)
+                    if (WayUses(id) > 1 && Index.Shapes.ContainsKey(Key.N(id)))
+                        vertexChanges.Add(Key.N(id));
         boundaryChanges.Clear();
         foreach (var k in affected.ToArray())
             if (k.Type == Kind.Node && parents.TryGetValue(k, out var ways))

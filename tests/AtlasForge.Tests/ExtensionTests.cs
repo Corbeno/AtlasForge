@@ -9,13 +9,8 @@ public class ExtensionTests : IDisposable
 
     public void Dispose() => temp.Delete(true);
 
-    sealed class Sample(Action<PluginBuilder> configure) : IAtlasPlugin
-    {
-        public void Configure(PluginBuilder p) => configure(p);
-    }
-
     static PluginEntry Entry(string id, Action<PluginBuilder> configure, params Dependency[] needs) =>
-        new(id, id, () => new Sample(configure))
+        new(id, id, () => new TestPlugin(configure))
         {
             Manifest = new(id, id, new Version(1, 0, 0), "", "", needs),
         };
@@ -317,20 +312,46 @@ public class ExtensionTests : IDisposable
     {
         var runs = 0;
         var command = Entry("base", b => b.Command("go", _ => runs++));
-        var guard = Entry("guard", b => b.WrapCommand("go", (_, _, _) => Task.CompletedTask));
+        var vetoed = false;
+        var guard = Entry("guard", b =>
+            b.WrapCommand("go", (_, _, _) =>
+            {
+                vetoed = true;
+                return Task.CompletedTask;
+            })
+        );
         var registry = new PluginRegistry();
         registry.Start([guard, command], temp.FullName);
-        await registry.RunAsync("go", null!, default);
+        Assert.True(await registry.RunAsync("go", null!, default));
+        Assert.True(vetoed);
         Assert.Equal(0, runs);
         var broken = Entry("broken", b => b.WrapCommand("go", (_, _, _) => throw new Exception("blocked")));
         registry = new PluginRegistry();
         registry.Start([broken, command], temp.FullName);
-        Assert.False(await registry.RunAsync("go", null!, default));
-        for (int attempt = 0; attempt < 4; attempt++)
+        for (int attempt = 0; attempt < 5; attempt++)
             Assert.False(await registry.RunAsync("go", null!, default));
         Assert.Equal(0, runs);
         Assert.Equal("blocked", broken.Error);
         Assert.Null(command.Error);
+    }
+
+    [Fact]
+    public void SuspendedSourceCallbackDoesNotBlockOtherOperations()
+    {
+        var registry = new PluginRegistry();
+        var entry = Entry("provider", b => b.Service<string>("active"));
+        registry.Start([entry], temp.FullName);
+        int attempts = 0;
+        for (int i = 0; i < 4; i++)
+            registry.WithSource<string>("draw", _ =>
+            {
+                attempts++;
+                throw new InvalidOperationException("broken");
+            });
+        Assert.Equal(3, attempts);
+        string? stopped = null;
+        registry.WithSource<string>("deactivate", source => stopped = source);
+        Assert.Equal("active", stopped);
     }
 
     sealed class Life(string id, List<string> log, bool fail = false) : IAtlasPlugin, IPluginLifecycle

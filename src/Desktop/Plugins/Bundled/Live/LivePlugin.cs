@@ -128,16 +128,19 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource, IFeatur
             Tiles.ErrorChanged += TileErrorChanged;
             Downloads = new(e.Camera, e.MergeAsync);
             Downloads.LiveChanged += UpdateLive;
-            if (e.DataSource != this)
-            {
-                live.IsVisible = false;
+        });
+        // Later providers can fail during startup. Resolve the winner after initialization.
+        p.On(EditorEvent.Ready, e =>
+        {
+            live.IsVisible = e.DataSource == this;
+            if (!live.IsVisible)
                 Downloads.Live = false;
-                return;
+            else if (Downloads.Live)
+            {
+                e.IsLocal = false;
+                e.DocumentName = "Live map";
             }
-            Downloads.Live = true;
             UpdateLive();
-            e.IsLocal = false;
-            e.DocumentName = "Live map";
         });
         p.On(EditorEvent.SourceChanged, e =>
         {

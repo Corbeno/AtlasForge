@@ -1,4 +1,3 @@
-using Avalonia;
 using NetTopologySuite.Geometries;
 using NetTopologySuite.Operation.Overlay.Snap;
 using NetTopologySuite.Simplify;

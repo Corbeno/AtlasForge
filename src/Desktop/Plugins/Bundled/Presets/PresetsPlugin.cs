@@ -1,4 +1,3 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Threading;
@@ -21,7 +20,7 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
     Editor editor = null!;
 
     /// <inheritdoc/>
-    public PresetCatalog? Catalog => catalog;
+    public PresetCatalog? Catalog { get; private set; }
 
     /// <inheritdoc/>
     public event Action<PresetCatalog>? Changed;
@@ -92,7 +91,7 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
 
     void OpenAfterDrawing()
     {
-        if (catalog == null || drawn == null)
+        if (Catalog == null || drawn == null)
             return;
         var key = drawn;
         drawn = null;
@@ -108,7 +107,7 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
     /// <summary>Shows the installed tagging data version and the button to check for updates.</summary>
     Control PresetSettings()
     {
-        var presets = Col(
+        return Col(
             14,
             Section("Tagging data"),
             Note(
@@ -116,15 +115,10 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
             ),
             Columns("*,Auto", schemaVersion, schemaButton)
         );
-
-        return presets;
     }
 
     /// <summary>First background load of the tagging data. Starts when the presets plugin opens.</summary>
     internal Task<PresetCatalog> initialCatalog = null!;
-
-    /// <summary>Current tagging data. Null until a catalog loads successfully.</summary>
-    PresetCatalog? catalog;
 
     /// <summary>Shows the installed preset version or the current loading state.</summary>
     readonly TextBlock schemaVersion = T("Loading iD presets…", UiMetrics.SmallFont, Muted, true);
@@ -150,7 +144,7 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
     /// <summary>Makes the loaded presets available to the current tag form and update dialog.</summary>
     internal void UseCatalog(PresetCatalog value)
     {
-        catalog = value;
+        Catalog = value;
         schemaVersion.Text = $"iD presets   {value.Version}";
         ToolTip.SetTip(
             schemaVersion,
@@ -169,7 +163,7 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
             editor.IsBusy
             || editor.Selection.Count != 1
             || editor.Camera.Overview
-            || catalog == null
+            || Catalog == null
             || !editor.ApplyPendingEdits()
             || editor.Selected is not { } key
             || editor.Doc.Find(key) is not { } f
@@ -179,7 +173,7 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
         var doc = editor.Doc;
         string g = PresetCatalog.Geometry(doc, f);
         var recent = editor.Preferences.Get<string[]>(PresetHistory.Key, []);
-        var picker = new PresetPicker(bindings, catalog, f, g, catalog.Match(g, f.Tags), recent)
+        var picker = new PresetPicker(bindings, Catalog, f, g, Catalog.Match(g, f.Tags), recent)
         {
             Document = doc,
         };
@@ -209,7 +203,7 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
     /// <summary>Checks for preset and brand updates and lets the user install or restore bundled data.</summary>
     async void ManagePresets()
     {
-        if (catalog == null || TopLevel.GetTopLevel(schemaButton) is not Window owner)
+        if (Catalog is not { } catalog || TopLevel.GetTopLevel(schemaButton) is not Window owner)
             return;
         var window = new Window
         {

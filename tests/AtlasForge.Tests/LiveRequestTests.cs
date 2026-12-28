@@ -1,6 +1,4 @@
 using System.Net;
-using AtlasForge.Core;
-using Xunit;
 
 namespace AtlasForge.Tests;
 
@@ -125,7 +123,6 @@ public class LiveRequestTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => requests.FetchObject(Key.N(1), default));
         Assert.Equal(1, server.Calls);
         Assert.True(requests.RetryAt >= start.AddMinutes(4));
-        Assert.Equal(1, server.Calls);
     }
 
     [Fact]
@@ -136,6 +133,18 @@ public class LiveRequestTests
         Assert.Equal(now.AddMinutes(1), MapRequests.Backoff(response, now));
         response.Headers.RetryAfter = new(now.AddHours(1));
         Assert.Equal(now.AddHours(1), MapRequests.Backoff(response, now));
+    }
+
+    sealed class FrozenClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch;
+
+        public override ITimer CreateTimer(
+            TimerCallback callback,
+            object? state,
+            TimeSpan dueTime,
+            TimeSpan period
+        ) => new Timer(callback, state, Timeout.Infinite, Timeout.Infinite);
     }
 
     [Fact]
@@ -158,10 +167,11 @@ public class LiveRequestTests
             new(HttpStatusCode.OK) { Content = new StringContent("{\"elements\":[]}") }
         );
         using var client = new HttpClient(server);
-        var requests = new MapRequests(client, TimeProvider.System);
+        var requests = new MapRequests(client, new FrozenClock());
         await requests.Fetch(default, default);
         using var cancel = new CancellationTokenSource();
         var stale = requests.Fetch(default, cancel.Token);
+        Assert.False(stale.IsCompleted);
         cancel.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stale);
         Assert.Equal(1, server.Calls);

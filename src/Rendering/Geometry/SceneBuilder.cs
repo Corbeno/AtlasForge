@@ -1,5 +1,3 @@
-using Avalonia.OpenGL.Controls;
-
 namespace AtlasForge.Rendering;
 
 public sealed partial class MapRenderer

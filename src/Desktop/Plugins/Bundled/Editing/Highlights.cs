@@ -1,7 +1,4 @@
-using System.Globalization;
 using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Controls.Documents;
 using Avalonia.Media;
 
 namespace AtlasForge;
@@ -9,8 +6,6 @@ namespace AtlasForge;
 public sealed partial class EditingPlugin
 {
     static IBrush accent => Theme.Mint;
-    static IBrush foreground => Theme.Text;
-    static IBrush outline => Theme.Deep;
 
     static IBrush Ink(string hex) => new SolidColorBrush(Color.Parse("#" + hex));
 
@@ -20,7 +15,7 @@ public sealed partial class EditingPlugin
     readonly Pen selected = new(accent, 3);
     readonly Pen hover = new(Brushes.White, 2);
     readonly Pen guide = new(accent, 2, DashStyle.Dash);
-    readonly Pen dot = new(outline, 1.5);
+    readonly Pen dot = new(Theme.Deep, 1.5);
     readonly Pen rim = new(accent, 2);
 
     readonly SelectionView selectionView = new();
@@ -33,7 +28,7 @@ public sealed partial class EditingPlugin
         // The geometry clip keeps only the inner half of the stroke.
         selectedFill.Thickness = hoverFill.Thickness = 2 * RenderMetrics.AreaInset(cam.Zoom);
         void Mark(Point pt, bool active = false) =>
-            dc.DrawEllipse(active ? accent : foreground, dot, pt, active ? 5 : 4, active ? 5 : 4);
+            dc.DrawEllipse(active ? accent : Theme.Text, dot, pt, active ? 5 : 4, active ? 5 : 4);
         Point Pos(Shape s, int i) =>
             cam.Screen(
                 Drag != null && s.Data.Nodes.Length > 0 && s.Data.Nodes[i] == Drag.Key.Id

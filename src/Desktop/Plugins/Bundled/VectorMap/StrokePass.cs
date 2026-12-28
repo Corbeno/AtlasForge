@@ -1,5 +1,3 @@
-using Silk.NET.OpenGLES;
-
 namespace AtlasForge;
 
 internal sealed class StrokePass(Func<bool> nodes, Func<MeshLayer[]> extra) : VectorPass

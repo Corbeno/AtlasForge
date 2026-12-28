@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 
 namespace AtlasForge.Rendering;
@@ -75,6 +74,7 @@ public sealed class Overview : IDisposable
             );
             missed.RemoveWhere(k => !visible.Contains(k));
         }
+        TrimCache();
         foreach (var (key, ct) in requests.ToArray())
             if (!visible.Contains(key) || paused)
                 ct.Cancel();
@@ -83,10 +83,37 @@ public sealed class Overview : IDisposable
             failures = 0;
             ErrorChanged?.Invoke(null);
         }
-        if (!enabled || visible.Count == 0 || oldZ != visible[0].Z)
+        if (visible.Count == 0 || oldZ != visible[0].Z)
             timer.Stop();
         if (enabled && !timer.IsEnabled)
             timer.Start();
+    }
+
+    // A no-store image belongs only to the current display, never to a fallback or later visit.
+    internal static IEnumerable<Raster> Evictions(
+        IReadOnlyCollection<Raster> cached,
+        IReadOnlyCollection<Raster> visible,
+        Func<Raster, bool> noStore
+    )
+    {
+        var excess = cached.Count - Math.Max(RenderMetrics.TileCacheSize, visible.Count);
+        foreach (var key in cached)
+            if (noStore(key) && !visible.Contains(key))
+            {
+                excess--;
+                yield return key;
+            }
+        foreach (var key in cached.Where(k => !noStore(k) && !visible.Contains(k)).Take(excess))
+            yield return key;
+    }
+
+    void TrimCache()
+    {
+        foreach (var key in Evictions(images.Keys, visible, k => images[k].NoStore))
+        {
+            images.Remove(key, out var victim);
+            victim!.Bitmap.Dispose();
+        }
     }
 
     void Schedule()
@@ -131,11 +158,7 @@ public sealed class Overview : IDisposable
             if (result.Expires <= DateTimeOffset.UtcNow)
                 missed.Add(key);
             if (images.Count > Math.Max(RenderMetrics.TileCacheSize, visible.Count))
-            {
-                var drop = images.Keys.First(k => !visible.Contains(k));
-                images.Remove(drop, out var victim);
-                victim!.Bitmap.Dispose();
-            }
+                TrimCache();
             if (network && failures > 0 && DateTimeOffset.UtcNow >= retry)
             {
                 failures = 0;

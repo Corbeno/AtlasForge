@@ -1,6 +1,3 @@
-using AtlasForge.Core;
-using Avalonia;
-
 namespace AtlasForge.Tests;
 
 public class RelationTests

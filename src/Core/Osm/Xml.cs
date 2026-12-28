@@ -1,8 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
-using System.Net;
 using System.Xml;
-using Avalonia;
 
 namespace AtlasForge.Core;
 
@@ -62,16 +60,14 @@ public static partial class Osm
             string? action = r.GetAttribute("action");
             if (k.Id < 0 && action != "delete")
                 action = "create";
-            Point p = default;
-            if (
+            var node =
                 kind == Kind.Node
-                && (action != "delete" && revision?.Visible != false || r.GetAttribute("lat") != null)
-            )
-            {
-                double lat = XmlConvert.ToDouble(Req("lat"));
-                double lon = XmlConvert.ToDouble(Req("lon"));
-                p = NodePosition(lat, lon);
-            }
+                    ? NodePosition(
+                        r.GetAttribute("lat") is string lat ? XmlConvert.ToDouble(lat) : null,
+                        r.GetAttribute("lon") is string lon ? XmlConvert.ToDouble(lon) : null,
+                        action == "delete" || revision?.Visible == false
+                    )
+                    : default;
             refs.Clear();
             List<Member>? members = null;
             Dictionary<string, string>? tags = null;
@@ -99,7 +95,11 @@ public static partial class Osm
                     }
                 }
             data.Add(
-                new(k, version, p, refs.ToArray(), tags, members?.ToArray(), action) { Revision = revision }
+                new(k, version, node.Position, refs.ToArray(), tags, members?.ToArray(), action)
+                {
+                    Revision = revision,
+                    Source = node.Source,
+                }
             );
         }
         return data;
@@ -129,7 +129,7 @@ public static partial class Osm
         void Num(string k, long v) => Attr(k, XmlConvert.ToString(v));
         w.WriteStartElement(diff ? "osmChange" : "osm");
         Attr("version", "0.6");
-        Attr("generator", "AtlasForge 0.1");
+        Attr("generator", "AtlasForge");
         void WriteOne(Feature f)
         {
             w.WriteStartElement(f.Key.Type.ToString().ToLowerInvariant());
@@ -152,10 +152,12 @@ public static partial class Osm
             }
             if (!diff && f.Action is "modify" or "delete")
                 Attr("action", f.Action);
-            if (f.Key.Type == Kind.Node)
+            if (f.Key.Type == Kind.Node && f.Source is not { Latitude: null })
             {
-                Attr("lat", Mercator.Lat(f.Position.Y).ToString("F7", CultureInfo.InvariantCulture));
-                Attr("lon", Mercator.Lon(f.Position.X).ToString("F7", CultureInfo.InvariantCulture));
+                var lat = f.Source?.Latitude ?? Mercator.Lat(f.Position.Y);
+                var lon = f.Source?.Longitude ?? Mercator.Lon(f.Position.X);
+                Attr("lat", lat.ToString("F7", CultureInfo.InvariantCulture));
+                Attr("lon", lon.ToString("F7", CultureInfo.InvariantCulture));
             }
             foreach (var id in f.Nodes)
             {

@@ -1,11 +1,9 @@
-using Avalonia.Input;
 using K = Avalonia.Input.Key;
 
 namespace AtlasForge;
 
 internal sealed class TagsKeys
 {
-    /// <summary>Apply changes from a tag field.</summary>
     public readonly Shortcut TagEnter = new(
         nameof(TagEnter),
         "Tag fields",

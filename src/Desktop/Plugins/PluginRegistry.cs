@@ -34,14 +34,16 @@ internal sealed partial class PluginRegistry
         selectedSources.GetValueOrDefault(typeof(T))
         ?? services.GetValueOrDefault(typeof(T))?.Keys.LastOrDefault();
 
-    internal void WithSource<T>(Action<T> run)
+    internal void WithSource<T>(string operation, Action<T> run)
         where T : class
     {
         if (!services.TryGetValue(typeof(T), out var entries) || entries.Count == 0)
             return;
         var id = SourceId<T>()!;
         var source = entries[id];
-        active.First(a => a.Owner.Id == id).Owner.Attempt("source/" + typeof(T).Name, () => run((T)source));
+        active
+            .First(a => a.Owner.Id == id)
+            .Owner.Attempt($"source/{typeof(T).Name}/{operation}", () => run((T)source));
     }
 
     public IEnumerable<PluginEntry> Owners => active.Select(x => x.Owner);
@@ -459,8 +461,6 @@ internal sealed partial class PluginRegistry
     public bool HasCommand(string id) => commands.ContainsKey(id);
 
     public bool Has(UiSlot slot) => controls.Values.Any(c => c.Item.Slot == slot);
-
-    public bool HasShortcut(Shortcut shortcut) => Shortcuts.Contains(shortcut);
 
     public IEnumerable<string> CommandIds => commands.Keys;
 

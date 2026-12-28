@@ -192,15 +192,15 @@ internal sealed partial class OsmValidator(
     {
         var direction = Direction(way);
         bool road = Road(way);
-        if (direction == 0 || !road && !Water(way))
+        if (direction == 0)
             return false;
+        var start = first == (direction == 1);
         if (
             road ? Entrance(tip)
-            : first ? tip.Get("natural") == "spring"
+            : start ? tip.Get("natural") == "spring"
             : tip.Get("manhole") == "drain"
         )
             return false;
-        var start = first == (direction == 1);
         var attached = false;
         foreach (var other in Parents(tip.Key))
         {

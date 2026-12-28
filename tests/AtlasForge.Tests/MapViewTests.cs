@@ -66,12 +66,11 @@ public class MapViewTests
     }
 
     [Theory]
-    [InlineData(15.49, false, true)]
-    [InlineData(15.5, false, false)]
-    [InlineData(19, false, false)]
-    [InlineData(9, true, false)]
-    public void TileSwitchHonorsLocalFilesAndEditingBoundary(double zoom, bool file, bool tiles) =>
-        Assert.Equal(tiles, !file && new LivePlugin().UseOverview(new Camera { Zoom = zoom }));
+    [InlineData(15.49, true)]
+    [InlineData(15.5, false)]
+    [InlineData(19, false)]
+    public void TileSwitchHonorsEditingBoundary(double zoom, bool tiles) =>
+        Assert.Equal(tiles, new LivePlugin().UseOverview(new Camera { Zoom = zoom }));
 
     [Theory]
     [InlineData(-33.87, 151.21, 12.75)]

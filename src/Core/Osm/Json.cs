@@ -31,8 +31,8 @@ internal sealed record ApiElement(
     string Type,
     long Id,
     int Version,
-    double Lat,
-    double Lon,
+    double? Lat,
+    double? Lon,
     long[]? Nodes,
     Dictionary<string, string>? Tags,
     ApiMember[]? Members,
@@ -46,16 +46,18 @@ internal sealed record ApiElement(
     public Feature Convert()
     {
         var kind = Osm.ParseKind(Type);
+        var node = kind == Kind.Node ? Osm.NodePosition(Lat, Lon, Visible == false) : default;
         return new(
             new(kind, Id),
             Version,
-            kind == Kind.Node && Visible != false ? Osm.NodePosition(Lat, Lon) : default,
+            node.Position,
             Nodes ?? [],
             Tags,
             Members?.Select(m => new Member(new(Osm.ParseKind(m.Type), m.Ref), m.Role)).ToArray()
         )
         {
             Revision = Osm.Revision(User, Timestamp, Changeset, Visible ?? true),
+            Source = node.Source,
         };
     }
 }

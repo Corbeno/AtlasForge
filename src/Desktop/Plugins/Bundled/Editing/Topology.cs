@@ -109,10 +109,10 @@ internal sealed partial class FeatureEdit
         var keep = ways.FirstOrDefault() ?? nodes[0];
         foreach (var f in features)
             Independent(f);
-        IReadOnlyDictionary<string, string> tags = CombineTags(features);
         var ids = nodes.Select(n => n.Key.Id).ToHashSet();
         if (ways.Count == 0)
         {
+            var tags = CombineTags(features);
             foreach (var w in Targets(nodes, []))
                 Put(
                     w with
@@ -129,7 +129,7 @@ internal sealed partial class FeatureEdit
                 throw new InvalidOperationException("A selected point belongs to another way.");
             if (ways.Count > 1 && ways.All(doc.IsArea))
             {
-                if (!TryUnion(ways, selectedWays, ids, out var outline, out var roles))
+                if (TryUnion(ways, selectedWays, ids, features, out var roles) is not { } union)
                 {
                     if (nodes.Any(n => doc.Users(n.Key).Any()))
                         throw new InvalidOperationException("Select standalone points with separate areas.");
@@ -138,13 +138,12 @@ internal sealed partial class FeatureEdit
                         removed[node.Key] = node;
                     return;
                 }
-                keep = keep with { Nodes = [.. outline] };
+                keep = union;
             }
             else if (ways.Count > 1)
-            {
                 keep = JoinLines(ways, nodes);
-                tags = keep.Tags;
-            }
+            else
+                keep = keep with { Tags = CombineTags(features) };
 
             // Keep the geometry at an absorbed vertex without retaining the original point.
             var replacements = new Dictionary<long, long>();
@@ -154,13 +153,7 @@ internal sealed partial class FeatureEdit
                 Put(vertex);
                 replacements[id] = vertex.Key.Id;
             }
-            Put(
-                keep with
-                {
-                    Tags = tags,
-                    Nodes = [.. keep.Nodes.Select(id => replacements.GetValueOrDefault(id, id))],
-                }
-            );
+            Put(keep with { Nodes = [.. keep.Nodes.Select(id => replacements.GetValueOrDefault(id, id))] });
         }
         foreach (var f in features.Where(f => f.Key != keep.Key))
             removed[f.Key] = f;

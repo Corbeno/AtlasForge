@@ -3,7 +3,7 @@ using Silk.NET.OpenGLES;
 namespace AtlasForge.Rendering;
 
 // GLSL stages share one profile preamble per OpenGL context.
-internal sealed class ShaderCompiler(GL gl, bool gles, Func<string, string>? read = null)
+internal sealed class ShaderCompiler(GL gl, bool gles, Func<string, string> read)
 {
     internal static string ReadEmbedded(string asset)
     {
@@ -16,9 +16,8 @@ internal sealed class ShaderCompiler(GL gl, bool gles, Func<string, string>? rea
 
     internal static string Profile(bool gles) => gles ? "es.glsl" : "desktop.glsl";
 
-    internal static string Source(string file, bool gles, Func<string, string>? read = null)
+    internal static string Source(string file, bool gles, Func<string, string> read)
     {
-        read ??= ReadEmbedded;
         return read(Profile(gles)).TrimEnd() + "\n#line 1\n" + read(file);
     }
 

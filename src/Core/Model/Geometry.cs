@@ -148,10 +148,12 @@ public static class Geometry
     /// <summary>Align at least three ordered points between fixed endpoints. Throws if the line would fold or collapse.</summary>
     public static Point[] Straighten(Point[] points)
     {
+        if (points.Length < 3)
+            throw new InvalidOperationException("Select at least three points.");
         var a = points[0];
         var d = points[^1] - a;
         var length = Length(d);
-        if (points.Length < 3 || length < 1e-9)
+        if (length < 1e-9)
             throw new InvalidOperationException("Select an open line or at least three distinct points.");
         var unit = d / length;
         var result = points.ToArray();

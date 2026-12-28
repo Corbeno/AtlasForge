@@ -5,7 +5,6 @@ namespace AtlasForge;
 
 internal sealed class NavigationKeys
 {
-    /// <summary>Show the whole world.</summary>
     public readonly Shortcut World = new(nameof(World), "Map", "World map", ShortcutScope.Map, [new(K.G)]);
 
     /// <summary>Zoom in one level at the center of the map.</summary>
@@ -26,7 +25,6 @@ internal sealed class NavigationKeys
         [new(K.OemMinus), new(K.Subtract)]
     );
 
-    /// <summary>Zoom in two levels.</summary>
     public readonly Shortcut ZoomInMore = new(
         nameof(ZoomInMore),
         "Map",
@@ -35,7 +33,6 @@ internal sealed class NavigationKeys
         [new(K.OemPlus, KeyModifiers.Alt), new(K.Add, KeyModifiers.Alt)]
     );
 
-    /// <summary>Zoom out two levels.</summary>
     public readonly Shortcut ZoomOutMore = new(
         nameof(ZoomOutMore),
         "Map",

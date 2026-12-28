@@ -155,9 +155,7 @@ public sealed partial class EditingPlugin
             if (!single)
                 return false;
             if (key.Type == Kind.Way)
-                return action == bindings.Child
-                    || action == bindings.FirstVertex
-                    || action == bindings.LastVertex;
+                return Endpoint(feature, action) != null;
             var parents = Parents(key);
             if (action == bindings.CycleParent)
                 return parents.Length > 1;
@@ -268,7 +266,7 @@ public sealed partial class EditingPlugin
                 edit.Transform(points => Geo.Reflect(points, action == bindings.ReflectLong));
             else if (action.Section == "Selection")
             {
-                NavigateSelection(action, edit);
+                NavigateSelection(action);
                 return;
             }
             else if (action == bindings.Move || action == bindings.Rotate)

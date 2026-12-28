@@ -19,6 +19,17 @@ internal sealed record Place(string Name, string Context, string Kind, Rect Boun
 
     static bool Valid(double lon, double lat) => Math.Abs(lon) <= 180 && Math.Abs(lat) <= 90;
 
+    static double[]? Numbers(JsonElement value, int count)
+    {
+        if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != count)
+            return null;
+        var numbers = new double[count];
+        for (int i = 0; i < count; i++)
+            if (value[i].ValueKind != JsonValueKind.Number || !value[i].TryGetDouble(out numbers[i]))
+                return null;
+        return numbers;
+    }
+
     static Place? Read(JsonElement feature)
     {
         if (
@@ -28,7 +39,7 @@ internal sealed record Place(string Name, string Context, string Kind, Rect Boun
             || !feature.TryGetProperty("geometry", out var geometry)
             || geometry.ValueKind != JsonValueKind.Object
             || !geometry.TryGetProperty("coordinates", out var coordinates)
-            || coordinates.Deserialize<double[]>() is not [var lon, var lat]
+            || Numbers(coordinates, 2) is not [var lon, var lat]
             || !Valid(lon, lat)
         )
             return null;
@@ -39,7 +50,7 @@ internal sealed record Place(string Name, string Context, string Kind, Rect Boun
         {
             // Photon orders the corners west, north, east, south.
             if (
-                extent.Deserialize<double[]>() is not [var west, var north, var east, var south]
+                Numbers(extent, 4) is not [var west, var north, var east, var south]
                 || !Valid(west, north)
                 || !Valid(east, south)
                 || west > east

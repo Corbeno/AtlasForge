@@ -4,7 +4,7 @@ namespace AtlasForge;
 public static class PreferenceFile
 {
     /// <summary>Replace a file with the supplied bytes. Returns an error message on failure.</summary>
-    /// <param name="path">Full path under PluginBuilder.DataDirectory, including the file name. Missing directories are created.</param>
+    /// <param name="path">Full path to a file you own, usually under PluginBuilder.DataDirectory. Missing directories are created.</param>
     /// <param name="data">Complete file contents to replace the previous file.</param>
     /// <returns>Null on success, or a message for a file or permission error.</returns>
     public static string? Write(string path, byte[] data)

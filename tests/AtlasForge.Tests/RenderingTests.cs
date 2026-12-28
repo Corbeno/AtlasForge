@@ -348,10 +348,10 @@ public class RenderingTests
     {
         Assert.NotSame(typeof(Document).Assembly, typeof(MapRenderer).Assembly);
         Assert.DoesNotContain(typeof(Document).Assembly.GetReferencedAssemblies(), a =>
-            a.Name is "AtlasForge" or "AtlasForge.Rendering" or "Silk.NET.OpenGLES"
+            a.Name is "AtlasForge" or "AtlasForge.PluginApi" or "AtlasForge.Rendering" or "Silk.NET.OpenGLES"
         );
         Assert.DoesNotContain(typeof(MapRenderer).Assembly.GetReferencedAssemblies(), a =>
-            a.Name == "AtlasForge"
+            a.Name is "AtlasForge" or "AtlasForge.PluginApi"
         );
     }
 }

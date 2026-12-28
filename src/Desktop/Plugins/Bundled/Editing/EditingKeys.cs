@@ -104,7 +104,6 @@ internal sealed class EditingKeys
         [new(K.Apps), new(K.F10, KeyModifiers.Shift)]
     );
 
-    /// <summary>Select or place at pointer.</summary>
     public readonly Shortcut Place = new(
         nameof(Place),
         "Geometry",
@@ -113,7 +112,6 @@ internal sealed class EditingKeys
         [new(K.Space)]
     );
 
-    /// <summary>Continue line.</summary>
     public readonly Shortcut Continue = new(
         nameof(Continue),
         "Geometry",
@@ -122,7 +120,6 @@ internal sealed class EditingKeys
         [new(K.A)]
     );
 
-    /// <summary>Follow adjacent way.</summary>
     public readonly Shortcut Follow = new(
         nameof(Follow),
         "Geometry",
@@ -131,7 +128,6 @@ internal sealed class EditingKeys
         [new(K.F)]
     );
 
-    /// <summary>Split at vertices.</summary>
     public readonly Shortcut Split = new(
         nameof(Split),
         "Geometry",
@@ -140,7 +136,6 @@ internal sealed class EditingKeys
         [new(K.X)]
     );
 
-    /// <summary>Combine features.</summary>
     public readonly Shortcut Combine = new(
         nameof(Combine),
         "Geometry",
@@ -149,7 +144,6 @@ internal sealed class EditingKeys
         [new(K.C)]
     );
 
-    /// <summary>Disconnect shared vertices.</summary>
     public readonly Shortcut Disconnect = new(
         nameof(Disconnect),
         "Geometry",
@@ -158,7 +152,6 @@ internal sealed class EditingKeys
         [new(K.D)]
     );
 
-    /// <summary>Extract point.</summary>
     public readonly Shortcut Extract = new(
         nameof(Extract),
         "Geometry",
@@ -167,7 +160,6 @@ internal sealed class EditingKeys
         [new(K.E)]
     );
 
-    /// <summary>Extract without relations.</summary>
     public readonly Shortcut ExtractOnly = new(
         nameof(ExtractOnly),
         "Geometry",
@@ -176,7 +168,6 @@ internal sealed class EditingKeys
         [new(K.E, KeyModifiers.Shift)]
     );
 
-    /// <summary>Reverse direction.</summary>
     public readonly Shortcut Reverse = new(
         nameof(Reverse),
         "Geometry",
@@ -185,7 +176,6 @@ internal sealed class EditingKeys
         [new(K.V)]
     );
 
-    /// <summary>Square corners.</summary>
     public readonly Shortcut Square = new(
         nameof(Square),
         "Geometry",
@@ -194,7 +184,6 @@ internal sealed class EditingKeys
         [new(K.Q)]
     );
 
-    /// <summary>Straighten.</summary>
     public readonly Shortcut Straighten = new(
         nameof(Straighten),
         "Geometry",
@@ -203,7 +192,6 @@ internal sealed class EditingKeys
         [new(K.S)]
     );
 
-    /// <summary>Circularize.</summary>
     public readonly Shortcut Circularize = new(
         nameof(Circularize),
         "Geometry",
@@ -212,7 +200,6 @@ internal sealed class EditingKeys
         [new(K.O)]
     );
 
-    /// <summary>Flip along long axis.</summary>
     public readonly Shortcut ReflectLong = new(
         nameof(ReflectLong),
         "Geometry",
@@ -221,7 +208,6 @@ internal sealed class EditingKeys
         [new(K.T)]
     );
 
-    /// <summary>Flip along short axis.</summary>
     public readonly Shortcut ReflectShort = new(
         nameof(ReflectShort),
         "Geometry",
@@ -230,7 +216,6 @@ internal sealed class EditingKeys
         [new(K.Y)]
     );
 
-    /// <summary>Move selection.</summary>
     public readonly Shortcut Move = new(
         nameof(Move),
         "Geometry",
@@ -239,7 +224,6 @@ internal sealed class EditingKeys
         [new(K.M)]
     );
 
-    /// <summary>Rotate selection.</summary>
     public readonly Shortcut Rotate = new(
         nameof(Rotate),
         "Geometry",
@@ -248,7 +232,6 @@ internal sealed class EditingKeys
         [new(K.R)]
     );
 
-    /// <summary>Copy selection.</summary>
     public readonly Shortcut Copy = new(
         nameof(Copy),
         "Geometry",
@@ -257,7 +240,6 @@ internal sealed class EditingKeys
         [new(K.C, KeyModifiers.Control)]
     );
 
-    /// <summary>Paste at pointer.</summary>
     public readonly Shortcut Paste = new(
         nameof(Paste),
         "Geometry",
@@ -266,7 +248,6 @@ internal sealed class EditingKeys
         [new(K.V, KeyModifiers.Control)]
     );
 
-    /// <summary>Zoom to selection.</summary>
     public readonly Shortcut ZoomSelection = new(
         nameof(ZoomSelection),
         "Selection",
@@ -275,7 +256,6 @@ internal sealed class EditingKeys
         [new(K.Z)]
     );
 
-    /// <summary>Select parent way.</summary>
     public readonly Shortcut Parent = new(
         nameof(Parent),
         "Selection",
@@ -284,7 +264,6 @@ internal sealed class EditingKeys
         [new(K.Up, KeyModifiers.Control)]
     );
 
-    /// <summary>Select child node.</summary>
     public readonly Shortcut Child = new(
         nameof(Child),
         "Selection",
@@ -293,7 +272,6 @@ internal sealed class EditingKeys
         [new(K.Down, KeyModifiers.Control)]
     );
 
-    /// <summary>Cycle parent way.</summary>
     public readonly Shortcut CycleParent = new(
         nameof(CycleParent),
         "Selection",
@@ -302,7 +280,6 @@ internal sealed class EditingKeys
         [new(K.OemPipe), new(K.Pause)]
     );
 
-    /// <summary>Previous vertex.</summary>
     public readonly Shortcut PreviousVertex = new(
         nameof(PreviousVertex),
         "Selection",
@@ -311,7 +288,6 @@ internal sealed class EditingKeys
         [new(K.OemOpenBrackets), new(K.Home)]
     );
 
-    /// <summary>Next vertex.</summary>
     public readonly Shortcut NextVertex = new(
         nameof(NextVertex),
         "Selection",
@@ -320,7 +296,6 @@ internal sealed class EditingKeys
         [new(K.OemCloseBrackets), new(K.End)]
     );
 
-    /// <summary>First vertex.</summary>
     public readonly Shortcut FirstVertex = new(
         nameof(FirstVertex),
         "Selection",
@@ -329,7 +304,6 @@ internal sealed class EditingKeys
         [new(K.OemOpenBrackets, KeyModifiers.Shift), new(K.PageUp)]
     );
 
-    /// <summary>Last vertex.</summary>
     public readonly Shortcut LastVertex = new(
         nameof(LastVertex),
         "Selection",
@@ -338,7 +312,6 @@ internal sealed class EditingKeys
         [new(K.OemCloseBrackets, KeyModifiers.Shift), new(K.PageDown)]
     );
 
-    /// <summary>Nudge Up.</summary>
     public readonly Shortcut NudgeUp = new(
         nameof(NudgeUp),
         "Transform",
@@ -347,7 +320,6 @@ internal sealed class EditingKeys
         [new(K.Up)]
     );
 
-    /// <summary>Nudge Down.</summary>
     public readonly Shortcut NudgeDown = new(
         nameof(NudgeDown),
         "Transform",
@@ -356,7 +328,6 @@ internal sealed class EditingKeys
         [new(K.Down)]
     );
 
-    /// <summary>Nudge Left.</summary>
     public readonly Shortcut NudgeLeft = new(
         nameof(NudgeLeft),
         "Transform",
@@ -365,7 +336,6 @@ internal sealed class EditingKeys
         [new(K.Left)]
     );
 
-    /// <summary>Nudge Right.</summary>
     public readonly Shortcut NudgeRight = new(
         nameof(NudgeRight),
         "Transform",
@@ -374,7 +344,6 @@ internal sealed class EditingKeys
         [new(K.Right)]
     );
 
-    /// <summary>Grow.</summary>
     public readonly Shortcut Grow = new(
         nameof(Grow),
         "Transform",
@@ -383,7 +352,6 @@ internal sealed class EditingKeys
         [new(K.OemPlus, KeyModifiers.Shift), new(K.Add, KeyModifiers.Shift)]
     );
 
-    /// <summary>Shrink.</summary>
     public readonly Shortcut Shrink = new(
         nameof(Shrink),
         "Transform",
@@ -392,7 +360,6 @@ internal sealed class EditingKeys
         [new(K.OemMinus, KeyModifiers.Shift), new(K.Subtract, KeyModifiers.Shift)]
     );
 
-    /// <summary>Nudge Up more.</summary>
     public readonly Shortcut NudgeUpMore = new(
         nameof(NudgeUpMore),
         "Transform",
@@ -401,7 +368,6 @@ internal sealed class EditingKeys
         [new(K.Up, KeyModifiers.Alt)]
     );
 
-    /// <summary>Nudge Down more.</summary>
     public readonly Shortcut NudgeDownMore = new(
         nameof(NudgeDownMore),
         "Transform",
@@ -410,7 +376,6 @@ internal sealed class EditingKeys
         [new(K.Down, KeyModifiers.Alt)]
     );
 
-    /// <summary>Nudge Left more.</summary>
     public readonly Shortcut NudgeLeftMore = new(
         nameof(NudgeLeftMore),
         "Transform",
@@ -419,7 +384,6 @@ internal sealed class EditingKeys
         [new(K.Left, KeyModifiers.Alt)]
     );
 
-    /// <summary>Nudge Right more.</summary>
     public readonly Shortcut NudgeRightMore = new(
         nameof(NudgeRightMore),
         "Transform",
@@ -428,7 +392,6 @@ internal sealed class EditingKeys
         [new(K.Right, KeyModifiers.Alt)]
     );
 
-    /// <summary>Grow more.</summary>
     public readonly Shortcut GrowMore = new(
         nameof(GrowMore),
         "Transform",
@@ -440,7 +403,6 @@ internal sealed class EditingKeys
         ]
     );
 
-    /// <summary>Shrink more.</summary>
     public readonly Shortcut ShrinkMore = new(
         nameof(ShrinkMore),
         "Transform",

@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Interactivity;
 
 namespace AtlasForge;
@@ -392,12 +391,7 @@ public sealed partial class PluginBuilder
         Func<Editor, bool>? available = null,
         int order = 100,
         string group = ""
-    )
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(command);
-        ArgumentException.ThrowIfNullOrWhiteSpace(label);
-        FeatureActions[("feature", command)] = new(label, available, order, group);
-    }
+    ) => ContextMenu("feature", command, label, available, order, group);
 
     /// <summary>Hide a command from the feature menu without removing its shortcut.</summary>
     /// <param name="command">ID passed to FeatureMenu. Buttons and shortcuts can still run the command.</param>

@@ -1,5 +1,3 @@
-using Avalonia;
-
 namespace AtlasForge;
 
 internal sealed partial class FeatureEdit
@@ -15,11 +13,11 @@ internal sealed partial class FeatureEdit
     }
 
     // Preserve the existing multipolygon workflow for separate outlines and courtyards.
-    bool TryUnion(
+    Feature? TryUnion(
         List<Feature> ways,
         HashSet<Key> selectedWays,
         HashSet<long> absorbed,
-        out long[] outline,
+        Feature[] features,
         out string[] roles
     )
     {
@@ -34,8 +32,7 @@ internal sealed partial class FeatureEdit
         try
         {
             roles = Osm.MultipolygonRoles(shapes.Select(s => s.Points.ToArray()).ToArray());
-            outline = [];
-            return false;
+            return null;
         }
         catch (InvalidOperationException)
         {
@@ -43,6 +40,7 @@ internal sealed partial class FeatureEdit
             roles = [];
         }
 
+        var tags = CombineTags(features);
         // Join tests candidates against the starting outline. Retry with the expanded boundary.
         var remaining = shapes.Skip(1).ToList();
         while (remaining.Count > 0)
@@ -86,12 +84,12 @@ internal sealed partial class FeatureEdit
             )
                 boundary.Add(n.Key.Id);
         }
-        outline = Valid(ways[0], boundary);
+        var outline = Valid(ways[0], boundary);
         var retained = outline.ToHashSet();
         foreach (var n in vertices)
             if (!retained.Contains(n.Key.Id) && !Protected(n))
                 removed[n.Key] = n;
-        return true;
+        return ways[0] with { Nodes = [.. outline], Tags = tags };
     }
 
     void CombineAreas(List<Feature> ways, Feature[] nodes, string[] roles)

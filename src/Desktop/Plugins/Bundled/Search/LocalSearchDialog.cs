@@ -71,7 +71,6 @@ internal sealed class LocalSearchDialog : Window
             "Remove from selection",
             "Keep only matches",
         },
-        SelectedIndex = 0,
         MinWidth = 210,
     };
     readonly TextBlock status = Note("");
@@ -224,6 +223,12 @@ internal sealed class LocalSearchDialog : Window
             _ => matches.ToArray(),
         };
 
+    void EnableSearch(bool enabled)
+    {
+        keep.IsEnabled = enabled && CanKeepSearching;
+        submit.IsEnabled = query.IsEnabled = mode.IsEnabled = sensitive.IsEnabled = regex.IsEnabled = enabled;
+    }
+
     async void Submit()
     {
         if (!submit.IsEnabled)
@@ -253,13 +258,7 @@ internal sealed class LocalSearchDialog : Window
             ).Compile();
             if (CanKeepSearching && keep.IsChecked == true)
                 candidate = new(editor.Doc, options.Query, test);
-            keep.IsEnabled = false;
-            submit.IsEnabled =
-                query.IsEnabled =
-                mode.IsEnabled =
-                sensitive.IsEnabled =
-                regex.IsEnabled =
-                    false;
+            EnableSearch(false);
             status.Text = "Searching loaded data…";
             List<Key> matches = [];
             List<Key> Search(IReadOnlyList<Feature> features, CancellationToken cancel)
@@ -324,13 +323,7 @@ internal sealed class LocalSearchDialog : Window
             candidate?.Dispose();
             if (IsVisible)
             {
-                keep.IsEnabled = CanKeepSearching;
-                submit.IsEnabled =
-                    query.IsEnabled =
-                    mode.IsEnabled =
-                    sensitive.IsEnabled =
-                    regex.IsEnabled =
-                        true;
+                EnableSearch(true);
                 query.Focus();
             }
         }

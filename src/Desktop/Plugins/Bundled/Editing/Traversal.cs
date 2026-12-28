@@ -1,5 +1,3 @@
-using Avalonia;
-
 namespace AtlasForge;
 
 public sealed partial class EditingPlugin
@@ -33,7 +31,18 @@ public sealed partial class EditingPlugin
         editor.View();
     }
 
-    void NavigateSelection(Shortcut action, FeatureEdit edit)
+    Key? Endpoint(Feature way, Shortcut action)
+    {
+        if (way.Nodes.Length == 0)
+            return null;
+        if (action == bindings.LastVertex)
+            return editor.Doc.Find(Key.N(way.Nodes[way.Closed ? ^2 : ^1]))?.Key;
+        return action == bindings.Child || action == bindings.FirstVertex
+            ? editor.Doc.Find(Key.N(way.Nodes[0]))?.Key
+            : null;
+    }
+
+    void NavigateSelection(Shortcut action)
     {
         if (action == bindings.ZoomSelection)
         {
@@ -44,13 +53,10 @@ public sealed partial class EditingPlugin
             return;
         if (key.Type == Kind.Way)
         {
-            if (action == bindings.Child || action == bindings.FirstVertex || action == bindings.LastVertex)
+            if (editor.Doc.Find(key) is { } selected && Endpoint(selected, action) is { } endpoint)
             {
                 parent = key;
-                var f = editor.Doc.Items[key];
-                editor.Select(
-                    Key.N(action == bindings.LastVertex ? f.Nodes[f.Closed ? ^2 : ^1] : f.Nodes[0])
-                );
+                editor.Select(endpoint);
             }
             return;
         }

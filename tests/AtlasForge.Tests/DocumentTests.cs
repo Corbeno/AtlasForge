@@ -362,7 +362,12 @@ public class DocumentTests
         Assert.Single(new ChangeGeometry(doc).Groups()).Revert(doc);
         Assert.False(doc.Dirty);
         Assert.Equal(3, doc.Removed.Count);
-        Assert.All(doc.Snapshot(true), f => Assert.Equal("delete", f.Action));
+        var exported = doc.Snapshot(true);
+        Assert.Equal(
+            [a.Key, b.Key, way.Key],
+            exported.Select(f => f.Key).OrderBy(k => k.Type).ThenBy(k => k.Id)
+        );
+        Assert.All(exported, f => Assert.Equal("delete", f.Action));
     }
 
     [Fact]

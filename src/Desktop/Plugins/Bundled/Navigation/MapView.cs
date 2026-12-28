@@ -53,26 +53,9 @@ public sealed record MapView(double Latitude, double Longitude, double Zoom)
     /// <summary>Save the view to a full file path. Returns false on a file or permission error.</summary>
     public bool Save(string path)
     {
-        var temp = path + "." + Guid.NewGuid() + ".tmp";
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            try
-            {
-                File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(this));
-                File.Move(temp, path, true);
-            }
-            finally
-            {
-                if (File.Exists(temp))
-                    File.Delete(temp);
-            }
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            System.Diagnostics.Trace.WriteLine("Could not remember the map view. " + e.Message);
-            return false;
-        }
+        var error = PreferenceFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(this));
+        if (error != null)
+            System.Diagnostics.Trace.WriteLine("Could not remember the map view. " + error);
+        return error == null;
     }
 }

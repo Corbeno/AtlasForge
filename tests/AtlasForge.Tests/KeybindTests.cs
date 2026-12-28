@@ -75,7 +75,7 @@ public class KeybindTests
         Assert.True(keys["search.local"].Scope.Overlaps(ShortcutScope.Map));
         Assert.False(keys["Find"].Scope.Overlaps(ShortcutScope.Map));
         foreach (var tool in new[] { "Select", "Point", "Way", "Area" })
-            Assert.Contains(keys[tool.ToString()], keys.Values);
+            Assert.Contains(tool, keys.Keys);
     }
 
     [Theory]
@@ -141,7 +141,6 @@ public class KeybindTests
         finally
         {
             File.Delete(path);
-            store.Load(path);
         }
     }
 

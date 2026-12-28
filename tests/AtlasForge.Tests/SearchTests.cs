@@ -83,6 +83,10 @@ public class SearchTests
             {"features":[
               {"properties":{"name":"Bad","extent":[-100,99,1,0]},"geometry":{"coordinates":[0,0]}},
               {"properties":{"name":"Bad","extent":[1,0,0,0]},"geometry":{"coordinates":[0,0]}},
+              {"properties":{"name":"Bad","extent":"unknown"},"geometry":{"coordinates":[0,0]}},
+              {"properties":{"name":"Bad","extent":[1,0,null,0]},"geometry":{"coordinates":[0,0]}},
+              {"properties":{"name":"Bad"},"geometry":{"coordinates":["x",0]}},
+              {"properties":{"name":"Bad"},"geometry":{"coordinates":{}}},
               {"properties":{"street":"Baker Street","housenumber":"221B","city":"London"},"geometry":{"coordinates":[-0.16,51.52]}}
             ]}
             """

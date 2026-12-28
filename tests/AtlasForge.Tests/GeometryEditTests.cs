@@ -1,6 +1,3 @@
-using AtlasForge.Core;
-using Avalonia;
-
 namespace AtlasForge.Tests;
 
 public class GeometryEditTests
@@ -304,6 +301,21 @@ public class GeometryEditTests
     }
 
     [Fact]
+    public void CombineComparesOneWayTagsAfterOrientingTheLines()
+    {
+        var doc = Map();
+        doc.Commit([
+            new(Line, 3, default, [1, 2], new() { ["oneway"] = "yes" }),
+            new(Other, 4, default, [3, 2], new() { ["oneway"] = "-1" }),
+        ]);
+        var edit = new FeatureEdit(doc, [Line, Other]);
+        edit.Combine();
+        edit.Apply();
+        Assert.Equal(new long[] { 1, 2, 3 }, doc.Items[Line].Nodes);
+        Assert.Equal("yes", doc.Items[Line].Get("oneway"));
+    }
+
+    [Fact]
     public void CombineNestedAreasKeepsTheInnerBoundary()
     {
         var doc = Map();
@@ -316,6 +328,7 @@ public class GeometryEditTests
             doc.Items[Other] with
             {
                 Nodes = [5, 6, 7, 5],
+                Tags = new Dictionary<string, string> { ["building"] = "garage" },
             },
             new(Key.N(5), 1, new(19, 13), [], null),
             new(Key.N(6), 1, new(21, 13), [], null),
@@ -328,6 +341,7 @@ public class GeometryEditTests
         Assert.Contains(new Member(Other, "inner"), relation.Members!);
         Assert.Contains(new Member(Line, "outer"), relation.Members!);
         Assert.Equal("yes", relation.Get("building"));
+        Assert.Equal("garage", doc.Items[Other].Get("building"));
     }
 
     [Fact]
@@ -403,12 +417,15 @@ public class GeometryEditTests
     }
 
     [Fact]
-    public void PasteDuplicatesSharedNodesOnlyOnce()
+    public void PasteDuplicatesSharedNodesOnlyOnceAndDropsPublishedRevisions()
     {
         var doc = Map();
         var edit = new FeatureEdit(doc, []);
-        edit.Paste(doc.Items.Values.ToArray(), [Line, Other], new(500, 500));
+        var revision = new OsmRevision("Mapper", DateTimeOffset.UnixEpoch, 123);
+        var source = doc.Items.Values.Select(f => f with { Revision = revision }).ToArray();
+        edit.Paste(source, [Line, Other], new(500, 500));
         edit.Apply();
+        Assert.All(doc.Items.Values.Where(f => f.Key.Id < 0), f => Assert.Null(f.Revision));
         var shared = doc.Items[edit.Focus[0]].Nodes[1];
         Assert.True(shared < 0);
         Assert.Equal(shared, doc.Items[edit.Focus[1]].Nodes[0]);

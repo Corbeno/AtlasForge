@@ -65,8 +65,6 @@ internal sealed partial class PluginRegistry
 
 partial class Editor
 {
-    void BindRules() => plugins.BindRules(Doc);
-
     /// <summary>Resolved additional geometry generators. Capture on Ready before building worker meshes.</summary>
     public IReadOnlyList<MeshLayer> MeshLayers =>
         plugins

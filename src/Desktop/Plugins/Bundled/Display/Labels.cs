@@ -9,7 +9,6 @@ namespace AtlasForge;
 internal sealed class Labels(Editor editor) : OverlayText
 {
     protected override Control Surface => editor.Surface;
-    MapRenderer map => editor.Map;
     readonly LabelLayout labels = new();
     readonly List<(Key Key, Point Center, double Radius)> markers = [];
     readonly Pen rim = new(Theme.Deep, 2);
@@ -83,14 +82,14 @@ internal sealed class Labels(Editor editor) : OverlayText
             var text = TextFor(name);
             return new(text.Width, text.Height);
         }
-        labels.Update(camera, map.Revision, map.Scene.Values, Measure);
+        labels.Update(camera, editor.Map.Revision, editor.Map.Scene.Values, Measure);
         foreach (var l in labels.Accepted)
         {
             var text = TextFor(l.Text);
             var anchor = camera.Screen(l.Position);
             var rect = l.Background(anchor, new(text.Width, text.Height));
             var p = rect.Center;
-            if (p.Y < 20 || p.Y > Bounds.Height - 20 || p.X < 0 || p.X > Bounds.Width)
+            if (p.Y < 20 || p.Y > Bounds.Height - 20)
                 continue;
             var start = p - new Point(text.Width / 2, text.Height / 2);
             if (rect.Left < 5 || rect.Right > Bounds.Width - 5)

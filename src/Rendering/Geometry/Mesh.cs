@@ -78,7 +78,6 @@ public record Label(Key Key, Point Position, string Text, int Priority)
     }
 }
 
-// Declaration order is the painter's order used by the stroke pass.
 /// <summary>Groups of strokes in drawing order. Use these values to index Mesh.Starts.</summary>
 public enum StrokeLayer
 {
@@ -219,7 +218,6 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
                 rings.Add((s, fills.Count));
             }
             var style = paint.Stroke;
-            bool areaStroke = s.IsArea;
             float distance = 0;
             for (int i = 1; i < pts.Length; i++)
             {
@@ -230,7 +228,7 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
                         pts[i],
                         style.Outer,
                         style.Casing,
-                        areaStroke: areaStroke
+                        areaStroke: s.IsArea
                     );
                 Line(
                     style.Outer == 0 ? StrokeLayer.Outline
@@ -242,7 +240,7 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
                     style.Color,
                     style.Dash,
                     distance,
-                    areaStroke
+                    s.IsArea
                 );
                 if (style.Dash > 0)
                     distance += (float)(pts[i] - pts[i - 1]).ToVector().Length;

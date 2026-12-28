@@ -16,7 +16,6 @@ internal sealed class PresetsKeys
         [new(K.P)]
     );
 
-    /// <summary>Focus the preset search box.</summary>
     public readonly Shortcut Find = new(
         nameof(Find),
         "Preset picker",
@@ -25,7 +24,6 @@ internal sealed class PresetsKeys
         [new(K.F, KeyModifiers.Control)]
     );
 
-    /// <summary>Apply the chosen preset.</summary>
     public readonly Shortcut Accept = new(
         nameof(Accept),
         "Preset picker",
@@ -34,7 +32,6 @@ internal sealed class PresetsKeys
         [new(K.Enter, KeyModifiers.Control)]
     );
 
-    /// <summary>Select the previous preset search result.</summary>
     public readonly Shortcut Previous = new(
         nameof(Previous),
         "Preset picker",
@@ -43,7 +40,6 @@ internal sealed class PresetsKeys
         [new(K.Up)]
     );
 
-    /// <summary>Select the next preset search result.</summary>
     public readonly Shortcut Next = new(
         nameof(Next),
         "Preset picker",
@@ -61,7 +57,6 @@ internal sealed class PresetsKeys
         [new(K.Enter)]
     );
 
-    /// <summary>Close the preset picker without applying a preset.</summary>
     public readonly Shortcut ClosePicker = new(
         nameof(ClosePicker),
         "Preset picker",

@@ -10,7 +10,7 @@ public class NetworkValidationTests
     static Feature Road(long id, long[] nodes, Dictionary<string, string>? tags = null) =>
         new(new(Kind.Way, id), 1, default, nodes, tags ?? new() { ["highway"] = "residential" });
 
-    static ValidationResults Watch(Document doc)
+    internal static ValidationResults Watch(Document doc)
     {
         var results = ValidationResults.Scan(doc.Items.Values.ToArray(), default, ValidationPlugin.Rules());
         doc.Changed += change => results.Update(doc, change, ValidationPlugin.Rules());
@@ -126,6 +126,27 @@ public class NetworkValidationTests
         Assert.Equal(2, results.Issues.Count(i => i.Category == "Impossible one-ways"));
         doc.Commit([Directed(2, [3, 2], "-1")]);
         Assert.Empty(results.Issues);
+    }
+
+    [Fact]
+    public void SpringAndDrainExemptionsFollowWaterFlow()
+    {
+        var doc = new Document();
+        var reverse = Road(1, [1, 2], new() { ["waterway"] = "stream", ["oneway"] = "-1" });
+        doc.Merge([
+            Node(1, 0, 0, new() { ["manhole"] = "drain" }),
+            Node(2, 20, 0, new() { ["natural"] = "spring" }),
+            Node(3, 10, 5),
+            reverse,
+            Road(2, [2, 3, 1], new() { ["waterway"] = "stream" }),
+        ]);
+        var results = Watch(doc);
+        Assert.DoesNotContain(results.Issues, i => i.Category == "Impossible one-ways");
+        doc.Commit([Node(1, 0, 0), Node(2, 20, 0)]);
+        Assert.Equal(
+            2,
+            results.Issues.Count(i => i.Key == reverse.Key && i.Category == "Impossible one-ways")
+        );
     }
 
     [Fact]

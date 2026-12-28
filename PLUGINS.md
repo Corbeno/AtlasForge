@@ -437,7 +437,7 @@ These helpers ship in `AtlasForge.Core` and work in headless commands and worker
 
 Use `plugin.Layer("example.weather", "Weather", source, order: 20, attribution: "Weather team")` with an `IMapLayer`. Implement `ViewChanged` to request data, `Draw` to paint cached graphics, or both. Respect local mode, cancel old requests on `Reset` and release resources on `Closed`. Reset can run several times. Layers draw in ascending order above base tiles and below overlays. View lists each layer with visibility and opacity controls. From `Ready`, use `editor.Layers` to change those values. Hiding a layer resets it. `RemoveLayer(id)` suppresses an earlier registration.
 
-The primary editable and overview providers default to the last registration of each kind. When several exist, use View or call `SelectDataSource(pluginId)` and `SelectTileSource(pluginId)`. The previous provider receives `Reset` or `ITileSource.Deactivate`. Switching is per window and preserves local mode. Read `editor.DataSource` and `editor.TileSource` again on `SourceChanged`.
+The primary editable and overview providers default to the last registration of each kind. When several exist, use View or call `SelectDataSource(pluginId)` and `SelectTileSource(pluginId)`. The previous provider receives `Reset` or `ITileSource.Deactivate`. Switching is per window and preserves local mode. Resolve the final startup providers at `Ready` because a later provider can fail during initialization. Read `editor.DataSource` and `editor.TileSource` again on `SourceChanged`. Each provider operation has its own failure count so a suspended drawing or view callback does not suppress cleanup.
 
 ### Add generated vector geometry
 

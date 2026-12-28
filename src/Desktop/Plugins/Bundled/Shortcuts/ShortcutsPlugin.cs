@@ -1,4 +1,3 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -12,7 +11,6 @@ namespace AtlasForge;
 /// <summary>Adds the Keybinds page to Settings.</summary>
 public sealed class ShortcutsPlugin : IAtlasPlugin
 {
-    /// <summary>Close the settings dialog.</summary>
     readonly Shortcut CloseSettings = new(
         nameof(CloseSettings),
         "Settings",

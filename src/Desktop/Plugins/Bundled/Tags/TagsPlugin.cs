@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using static AtlasForge.Theme;
 using static AtlasForge.Ui;
 
 namespace AtlasForge;

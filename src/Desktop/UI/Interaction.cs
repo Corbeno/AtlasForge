@@ -149,7 +149,7 @@ partial class Editor
             return;
         var scope =
             e.Source is TextBox ? ShortcutScope.TextInput
-            : Cam.Overview ? ShortcutScope.Overview
+            : Camera.Overview ? ShortcutScope.Overview
             : ShortcutScope.Editing;
         e.Handled = plugins.Shortcut(this, e, scope);
     }

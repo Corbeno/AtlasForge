@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
-using Avalonia.Media;
 using Avalonia.Threading;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
@@ -83,12 +82,6 @@ public partial class Editor : Window
     /// <summary>True after the window opens. Earlier resize events must wait for the initial camera setup.</summary>
     bool started;
 
-    /// <summary>Keeps local data editable at low zoom levels and preserves the saved live map location.</summary>
-    bool local;
-
-    /// <summary>The camera shared by the renderer, overlay and downloaders.</summary>
-    Camera Cam => Map.Camera;
-
     /// <summary>Holds controls that plugins build for the current selection.</summary>
     readonly StackPanel inspector = Col(14);
 
@@ -143,7 +136,7 @@ public partial class Editor : Window
     public IDataSource? DataSource => GetService<IDataSource>();
 
     /// <summary>Map position and zoom. Set Center with Mercator.Project(latitude, longitude), then call View().</summary>
-    public Camera Camera => Cam;
+    public Camera Camera => Map.Camera;
 
     /// <summary>True while a file operation is in progress. Wait before changing the document.</summary>
     public bool IsBusy => busy;
@@ -176,17 +169,12 @@ public partial class Editor : Window
     )
     {
         Doc.MarkSaved(changes, pluginSnapshot);
-        documentName = name;
-        Counts();
+        DocumentName = name;
         plugins.Notify(EditorEvent.DocumentSaved, this);
     }
 
     /// <summary>True when the editor treats the map as local data. Check DataSource.Online separately for network state.</summary>
-    public bool IsLocal
-    {
-        get => local;
-        set => local = value;
-    }
+    public bool IsLocal { get; set; } = true;
 
     /// <summary>The View menu button. Use it to show when a layer is active.</summary>
     public Button ViewButton => viewButton;
@@ -210,7 +198,7 @@ public partial class Editor : Window
 
     /// <summary>Check whether this shortcut is registered in this window.</summary>
     /// <param name="shortcut">Shortcut instance to look for in the current command bindings.</param>
-    public bool HasShortcut(Shortcut shortcut) => plugins.HasShortcut(shortcut);
+    public bool HasShortcut(Shortcut shortcut) => plugins.Shortcuts.Contains(shortcut);
 
     /// <summary>Dispatch commands in a custom shortcut context. Call in your key handler and assign the result to Handled.</summary>
     public bool DispatchShortcut(ShortcutScope scope, KeyEventArgs key) =>
@@ -387,8 +375,6 @@ public partial class Editor : Window
 
         overlay = new Overlay { Focusable = true, ClipToBounds = true };
 
-        local = true;
-
         Map.Log = PluginHost.Log;
         Map.Error = PluginHost.Log;
         Map.Updated = overlay.InvalidateVisual;
@@ -405,13 +391,13 @@ public partial class Editor : Window
         Doc.Changed += DocumentUpdated;
         Map.Pipeline = plugins.Graphics();
         CompleteLifecycle(plugins.InitializeAsync(this, () => Map.Pipeline = plugins.Graphics()));
-        BindRules();
+        plugins.BindRules(Doc);
         InitializeLayers();
         overlays = plugins.ResolveOverlays(this);
         overlay.Draw = dc =>
         {
             if (Camera.Overview)
-                plugins.WithSource<ITileSource>(s => s.Draw(this, dc));
+                plugins.WithSource<ITileSource>(nameof(ITileSource.Draw), s => s.Draw(this, dc));
             foreach (var layer in Layers)
                 layer.Draw(dc);
             overlays.Draw(dc);
@@ -686,34 +672,36 @@ public partial class Editor : Window
     /// </example>
     public void View(bool remember = true)
     {
-        Cam.Size = Map.Bounds.Size;
-        if (Cam.Size.Width <= 0 || Cam.Size.Height <= 0)
+        Camera.Size = Map.Bounds.Size;
+        if (Camera.Size.Width <= 0 || Camera.Size.Height <= 0)
             return;
-        Cam.Constrain();
+        Camera.Constrain();
 
         bool browse = false;
-        if (!local)
-            plugins.WithSource<ITileSource>(s => browse = s.UseOverview(Cam));
+        if (!IsLocal)
+            plugins.WithSource<ITileSource>(nameof(ITileSource.UseOverview), s =>
+                browse = s.UseOverview(Camera)
+            );
         if (
             browse
-            && !Cam.Overview
+            && !Camera.Overview
             && activeTool?.Options.AllowOverview != true
             && (!CanLeaveTool(null) || !ApplyPendingEdits())
         )
         {
             if (lastDetail is { } previous)
-                (Cam.Zoom, Cam.Center) = previous;
+                (Camera.Zoom, Camera.Center) = previous;
             browse = false;
         }
         if (!browse)
-            lastDetail = (Cam.Zoom, Cam.Center);
+            lastDetail = (Camera.Zoom, Camera.Center);
         if (remember)
             plugins.Notify(EditorEvent.RememberView, this);
-        if (browse != Cam.Overview)
+        if (browse != Camera.Overview)
         {
             if (browse && ActiveTool != null && activeTool?.Options.AllowOverview != true)
                 ResetTool(useDefault: false, preserveSelection: true);
-            Cam.Overview = browse;
+            Camera.Overview = browse;
             Hover = null;
 
             RefreshToolbars();
@@ -724,8 +712,8 @@ public partial class Editor : Window
                 ResetTool(ActiveMode?.EntryTool, preserveSelection: true);
             plugins.Notify(EditorEvent.OverviewChanged, this);
         }
-        plugins.WithSource<IDataSource>(s => s.ViewChanged(this));
-        plugins.WithSource<ITileSource>(s => s.ViewChanged(this));
+        plugins.WithSource<IDataSource>(nameof(IDataSource.ViewChanged), s => s.ViewChanged(this));
+        plugins.WithSource<ITileSource>(nameof(ITileSource.ViewChanged), s => s.ViewChanged(this));
         foreach (var layer in Layers)
             layer.Update();
         plugins.Notify(EditorEvent.ViewChanged, this);
@@ -738,7 +726,7 @@ public partial class Editor : Window
     {
         bool visible =
             SidePanel != null
-            || !Cam.Overview
+            || !Camera.Overview
                 && (
                     inspector.Children.Count > 0 || hasActions && Selected is { } key && Doc.Find(key) != null
                 );

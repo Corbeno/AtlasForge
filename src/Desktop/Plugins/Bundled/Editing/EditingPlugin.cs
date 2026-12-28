@@ -146,19 +146,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
                 Finish();
         });
         p.Command(bindings.Cancel, e => e.CancelTool());
-        p.Command(bindings.RemoveLast, e =>
-        {
-            if (Draft.Count > 0)
-            {
-                if (extension != null && Draft.Count == 1)
-                {
-                    e.FinishTool();
-                    return;
-                }
-                Draft.RemoveAt(Draft.Count - 1);
-                RefreshHint();
-            }
-        });
+        p.Command(bindings.RemoveLast, _ => RemoveLast());
         p.Add("drawing", UiSlot.Tools, _ => DrawingTools(), 10);
         p.Add("hint", UiSlot.Map, _ => DrawingHint());
         p.Settings("editing", "Editing", _ => EditingSettings(), 10);
@@ -179,21 +167,27 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
     void ShortcutChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args) =>
         RefreshHint();
 
-    /// <summary>Removes the last draft node if drawing. Otherwise steps through document history.</summary>
-    /// <param name="forward">True to redo an edit or false to undo one.</param>
+    void RemoveLast()
+    {
+        if (Draft.Count == 0)
+            return;
+        if (extension != null && Draft.Count == 1)
+        {
+            editor.FinishTool();
+            return;
+        }
+        Draft.RemoveAt(Draft.Count - 1);
+        RefreshHint();
+    }
+
     void History(bool forward)
     {
         if (!editor.ApplyPendingEdits())
             return;
         if (Draft.Count > 0)
         {
-            if (extension != null && Draft.Count == 1)
-            {
-                editor.FinishTool();
-                return;
-            }
-            Draft.RemoveAt(Draft.Count - 1);
-            RefreshHint();
+            if (!forward)
+                RemoveLast();
             return;
         }
         editor.Doc.History(forward);
@@ -518,12 +512,9 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         editor.Commit([node, s.Data with { Nodes = [.. ids] }], node.Key, origin: pluginId);
     }
 
-    /// <summary>Completes the current draft using the active tool’s normal closing behavior.</summary>
-    void Finish() => Finish(false);
-
     /// <summary>Checks that the draft has enough distinct nodes and saves the way and new nodes together.</summary>
     /// <param name="close">Join the last node to the first even for a way. Areas always close.</param>
-    void Finish(bool close)
+    void Finish(bool close = false)
     {
         if (editor.ActiveTool != Drawing.Way && !DrawingArea)
             return;

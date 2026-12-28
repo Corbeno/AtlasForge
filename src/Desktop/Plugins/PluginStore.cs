@@ -50,8 +50,7 @@ internal sealed class PluginEntry(string id, string name, Func<IAtlasPlugin> cre
                         Message = ex.GetBaseException().Message,
                     }
         );
-        if (fault.Count <= 3)
-            PluginHost.Log($"{Id} {key} ({fault.Count}): {ex}");
+        PluginHost.Log($"{Id} {key} ({fault.Count}): {ex}");
     }
 
     internal void Retry()

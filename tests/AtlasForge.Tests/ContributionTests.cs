@@ -4,16 +4,16 @@ using Key = AtlasForge.Core.Key;
 
 namespace AtlasForge.Tests;
 
+internal sealed class TestPlugin(Action<PluginBuilder> configure) : IAtlasPlugin
+{
+    public void Configure(PluginBuilder p) => configure(p);
+}
+
 public class ContributionTests
 {
-    sealed class Probe(Action<PluginBuilder> configure) : IAtlasPlugin
-    {
-        public void Configure(PluginBuilder p) => configure(p);
-    }
-
     static PluginEntry Add(PluginRegistry registry, string id, Action<PluginBuilder> configure)
     {
-        var entry = new PluginEntry(id, id, () => new Probe(configure));
+        var entry = new PluginEntry(id, id, () => new TestPlugin(configure));
         registry.Activate(entry, Path.GetTempPath());
         return entry;
     }

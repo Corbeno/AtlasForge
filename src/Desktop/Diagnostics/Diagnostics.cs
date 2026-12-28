@@ -116,16 +116,21 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             DispatcherTimer.RunOnce(
                 () =>
                 {
-                    if (Program.Args.Contains("--imports"))
-                        throw new TimeoutException("Imported editor smoke timed out.");
-                    Program.Log($"Timeout after loading {Downloads.Loaded.Count} tiles. {Downloads.Error}");
-                    Close();
+                    throw new TimeoutException(
+                        $"Smoke timed out after loading {Downloads.Loaded.Count} tiles. {Downloads.Error}"
+                    );
                 },
                 TimeSpan.FromSeconds(35)
             );
         };
         Map.FrameTest = (w, h, error, capture) =>
         {
+            if (error != 0)
+            {
+                Map.FrameTest = null;
+                Dispatcher.UIThread.Post(() => throw new InvalidOperationException($"OpenGL error {error}"));
+                return;
+            }
             if (
                 Required<ImageryPlugin>().showImagery
                 && (
@@ -518,6 +523,21 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         public void Deactivate(Editor editor) => Calls.Add("exit");
     }
 
+    sealed class FailedSource : IAtlasPlugin, IDataSource
+    {
+        public bool Online { get; set; }
+
+        public void ViewChanged(Editor editor) { }
+
+        public void Reset() { }
+
+        public void Configure(PluginBuilder p)
+        {
+            p.DataSource(this);
+            p.On(EditorEvent.Starting, _ => throw new InvalidOperationException("Expected startup failure"));
+        }
+    }
+
     /// <summary>Checks the base window, plugin restart prompt and saved preferences.</summary>
     async Task ExerciseSettings()
     {
@@ -580,10 +600,9 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                     window.UpdateLayout();
                     var group = review.GetVisualDescendants().OfType<ValidationPanel.CategoryView>().Single();
                     var rows = group.Rows;
-                    int Rows() => rows.ItemCount;
                     if (review.ItemsPanelRoot?.IsVisible != false)
                         throw new Exception("Unexpected single dock header");
-                    if (!rows.IsVisible || Rows() != 1)
+                    if (!rows.IsVisible || rows.ItemCount != 1)
                         throw new Exception("New untagged point was not reported");
                     group.Toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                     window.Doc.Merge([
@@ -602,7 +621,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                     if (review.GetVisualDescendants().OfType<ValidationPanel.CategoryView>().Count() != 2)
                         throw new Exception("Validation did not group issues by check");
                     group.Toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-                    if (Rows() != 2)
+                    if (rows.ItemCount != 2)
                         throw new Exception("Validation missed existing data");
                     window.UpdateLayout();
                     var row = rows.GetVisualDescendants().OfType<Button>().First();
@@ -613,7 +632,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                         [node with { Tags = new Dictionary<string, string> { ["amenity"] = "bench" } }],
                         node.Key
                     );
-                    if (Rows() != 1)
+                    if (rows.ItemCount != 1)
                         throw new Exception("Fixed issue remained in validation");
                     window.Doc.Merge(
                         Enumerable
@@ -623,7 +642,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                     );
                     await window.RunAsync("validation.scan");
                     window.UpdateLayout();
-                    if (Rows() != 501 || rows.GetRealizedContainers().Count() >= 501)
+                    if (rows.ItemCount != 501 || rows.GetRealizedContainers().Count() >= 501)
                         throw new Exception("Large validation group was not virtualized");
                     rows.ScrollIntoView(500);
                     window.UpdateLayout();
@@ -761,6 +780,28 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             }
         }
         Program.Log("Each bundled plugin opened independently, handled document changes and closed.");
+        var fallback = Isolated();
+        foreach (var entry in fallback.Entries)
+            entry.Enabled = entry.Id == "live";
+        var broken = new PluginEntry("probe.failed", "Failed source", () => new FailedSource());
+        fallback.Entries.Add(broken);
+        var recovered = new SmokeEditor(fallback);
+        try
+        {
+            if (
+                broken.State != PluginState.Failed
+                || recovered.DataSource is not LivePlugin { Online: true }
+                || recovered.IsLocal
+            )
+                throw new Exception("Live did not recover after provider startup failed.");
+            recovered.Run("Live");
+            if (recovered.Downloads.Live)
+                throw new Exception("Live fallback did not accept a manual pause.");
+        }
+        finally
+        {
+            recovered.Close();
+        }
         var configuration = Isolated();
         foreach (var entry in configuration.Entries)
             entry.Enabled = false;
@@ -928,11 +969,18 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                 throw new Exception("Replacement did not cancel analysis");
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-            if (!lifetime.IsCancellationRequested || shell.ActiveTool != null || probe.Calls.Last() != "exit")
+            if (shell.ActiveTool != null || probe.Calls.Last() != "exit")
                 throw new Exception("Plugin state survived replacement");
             Program.Log("Plugin tools, background analysis and document cancellation passed.");
-            shell.FinishTool();
             shell.sections.SelectedIndex = 0;
+            static Button Action(Window window, string label) =>
+                window
+                    .GetVisualDescendants()
+                    .OfType<Button>()
+                    .Single(b =>
+                        b.Content is StackPanel row
+                        && row.Children.OfType<TextBlock>().Any(t => t.Text == label)
+                    );
             async Task CheckDependencies()
             {
                 var window = shell.SettingsDialog();
@@ -944,17 +992,9 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                         .GetVisualDescendants()
                         .OfType<CheckBox>()
                         .Single(box => box.Content as string == name);
-                Button Action(string label) =>
-                    window
-                        .GetVisualDescendants()
-                        .OfType<Button>()
-                        .Single(b =>
-                            b.Content is StackPanel row
-                            && row.Children.OfType<TextBlock>().Any(t => t.Text == label)
-                        );
                 Toggle(consumer.Name).IsChecked = true;
                 window.UpdateLayout();
-                var enable = Action("Enable all");
+                var enable = Action(window, "Enable all");
                 var approvals = window
                     .GetVisualDescendants()
                     .OfType<CheckBox>()
@@ -975,11 +1015,12 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                     throw new Exception("Incorrect dependency activation");
                 Toggle(dependency.Name).IsChecked = false;
                 window.UpdateLayout();
-                Action("Disable all")
+                Action(window, "Disable all")
                     .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 if (consumer.Enabled || dependency.Enabled)
                     throw new Exception("Failed to disable dependents");
-                Action("Done").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Action(window, "Done")
+                    .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 await closed;
                 if (shell.OwnedWindows.Any())
                     throw new Exception("Unnecessary restart after reverting dependencies");
@@ -1011,13 +1052,7 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                 }
                 if (window.OwnedWindows.Any())
                     throw new Exception("Restart prompt appeared before Done");
-                window
-                    .GetVisualDescendants()
-                    .OfType<Button>()
-                    .Single(b =>
-                        b.Content is StackPanel row
-                        && row.Children.OfType<TextBlock>().Any(t => t.Text == "Done")
-                    )
+                Action(window, "Done")
                     .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 await closed;
             }
@@ -1561,6 +1596,10 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         var detailZoom = Camera.Zoom;
         // The synthetic map normally stays in local-file mode at every zoom.
         var wasLocal = IsLocal;
+        Camera.Zoom = 9;
+        View(false);
+        if (!IsLocal || Camera.Overview || !sidebar.IsVisible)
+            throw new Exception("A local document switched to overview at low zoom.");
         IsLocal = false;
         Camera.Zoom = Camera.EditingZoom - 0.1;
         View(false);
@@ -1708,6 +1747,33 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         Button WithTip(string tip) =>
             this.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == tip);
         Test(ActiveMode == null, "Start in Standard");
+        PressMapKey(Avalonia.Input.Key.D2);
+        Click(new(200, 200));
+        Click(new(300, 200));
+        var draftTool = Required<EditingPlugin>();
+        Test(draftTool.Draft.Count == 2, "Start a two-point draft");
+        Run("Redo");
+        Test(draftTool.Draft.Count == 2, "Redo must not remove a draft vertex");
+        Run("Undo");
+        Test(draftTool.Draft.Count == 1, "Undo removes one draft vertex");
+        CancelTool();
+        Doc.Merge([
+            new Feature(Key.N(2), 1, Camera.Center, []),
+            new Feature(new(Kind.Way, 1), 1, default, [1, 2, 3]),
+            new Feature(new(Kind.Way, 2), 1, default, []),
+        ]);
+        foreach (var id in new[] { 1, 2 })
+        {
+            var wayKey = new Key(Kind.Way, id);
+            Select(wayKey);
+            foreach (var command in new[] { "Child", "FirstVertex", "LastVertex" })
+            {
+                Test(HasCommand(command), $"Missing {command}");
+                Run(command);
+                Test(Selected == wayKey, $"{command} selected an unloaded endpoint");
+            }
+        }
+        Replace(new Document(), "UI checks", false);
         var changesButton = WithTip("Review unsaved map changes");
         changesButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         var changesPanel = SidePanel;
@@ -2120,19 +2186,16 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         await CheckAutoOpen("area");
         Required<TagsPlugin>().tagForm!.Raw.Text =
             "building=apartments\naddr:housenumber=2333\naddr:street=Southwest Plaza Parkway\naddr:city=Ankeny\naddr:state=IA\naddr:postcode=50023\nbuilding:levels=2\nroof:levels=1";
-        if (Required<PresetsPlugin>().Catalog != null)
-        {
-            Test(Required<TagsPlugin>().tagForm!.Inputs["building:levels"].Text == "2", "Apartment fields");
-            Required<TagsPlugin>().tagForm!.Inputs["building:levels"].Text = "3";
-            await Task.Delay(UiMetrics.TagEditDelayMs + 150);
-            Test(Doc.Find(Selected!.Value)!.Get("building:levels") == "3", "Apartment levels");
-            UpdateLayout();
-            using var inspectorImage = new RenderTargetBitmap(
-                new((int)sidebar.Bounds.Width, (int)sidebar.Bounds.Height)
-            );
-            inspectorImage.Render(sidebar);
-            inspectorImage.Save("inspector.png");
-        }
+        Test(Required<TagsPlugin>().tagForm!.Inputs["building:levels"].Text == "2", "Apartment fields");
+        Required<TagsPlugin>().tagForm!.Inputs["building:levels"].Text = "3";
+        await Task.Delay(UiMetrics.TagEditDelayMs + 150);
+        Test(Doc.Find(Selected!.Value)!.Get("building:levels") == "3", "Apartment levels");
+        UpdateLayout();
+        using var inspectorImage = new RenderTargetBitmap(
+            new((int)sidebar.Bounds.Width, (int)sidebar.Bounds.Height)
+        );
+        inspectorImage.Render(sidebar);
+        inspectorImage.Save("inspector.png");
         Click(new(300, 440));
         UpdateLayout();
         Test(Map.Bounds == canvas && Surface.Bounds == canvas, "Stable map on deselection");

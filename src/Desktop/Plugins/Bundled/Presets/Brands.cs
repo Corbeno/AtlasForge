@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Tags = System.Collections.Generic.Dictionary<string, string>;
+using System.Text.RegularExpressions;
 
 namespace AtlasForge;
 
@@ -17,6 +17,7 @@ public sealed partial class TagPreset
 
     /// <summary>Keys retained when switching types.</summary>
     public readonly string[] Preserve = [];
+    readonly Regex[] protectedKeys = [];
     readonly string[] include = [];
     readonly string[] exclude = [];
     readonly string compact = "";
@@ -37,6 +38,16 @@ public sealed partial class TagPreset
 
     /// <summary>A selectable feature classification or brand suggestion.</summary>
     public TagPreset(TagPreset parent, string key, string value, JsonElement item)
+        : this(parent, key, value, item, [], []) { }
+
+    internal TagPreset(
+        TagPreset parent,
+        string key,
+        string value,
+        JsonElement item,
+        string[] defaults,
+        Dictionary<string, Regex> patterns
+    )
     {
         Parent = parent;
         FromTemplate = item.Prop("fromTemplate").ValueKind == JsonValueKind.True;
@@ -61,7 +72,15 @@ public sealed partial class TagPreset
         foreach (var (k, v) in tags)
             Add[k] = v;
         Remove = Add;
-        Preserve = item.Strings("preserveTags");
+        Preserve = item.TryGetProperty("preserveTags", out _) ? item.Strings("preserveTags") : defaults;
+        protectedKeys = new Regex[Preserve.Length];
+        for (int i = 0; i < Preserve.Length; i++)
+        {
+            var pattern = Preserve[i];
+            if (!patterns.TryGetValue(pattern, out var regex))
+                patterns[pattern] = regex = new Regex(pattern, RegexOptions.NonBacktracking);
+            protectedKeys[i] = regex;
+        }
         var set = item.Prop("locationSet");
         include = Locations(set, "include");
         exclude = Locations(set, "exclude");
@@ -97,12 +116,7 @@ public sealed partial class TagPreset
     }
 
     /// <summary>Check whether to preserve a key.</summary>
-    public bool Protected(string key) =>
-        Preserve.Any(pattern =>
-            pattern.EndsWith('$')
-                ? key == pattern[1..^1]
-                : key.StartsWith(pattern.TrimStart('^'), StringComparison.Ordinal)
-        );
+    public bool Protected(string key) => protectedKeys.Any(pattern => pattern.IsMatch(key));
 
     /// <summary>Rank this brand for a country code.</summary>
     public int RegionRank(string? country)
@@ -161,6 +175,7 @@ public sealed class BrandIndex
         Version = version;
         var entries = new List<TagPreset>();
         var ids = new HashSet<string>();
+        var patterns = new Dictionary<string, Regex>();
         if (data.Prop("_meta").Str("version") != version.ToString())
             throw new InvalidDataException("Wrong brand release.");
         foreach (var category in data.GetProperty("nsi").EnumerateObject())
@@ -172,9 +187,10 @@ public sealed class BrandIndex
             var parent = catalog.Presets.GetValueOrDefault(path)
                 ?? catalog.Presets.GetValueOrDefault(parts[0])
                 ?? throw new InvalidDataException("Unknown brand category " + path);
+            var defaults = category.Value.Prop("properties").Strings("preserveTags");
             foreach (var item in category.Value.GetProperty("items").EnumerateArray())
             {
-                var brand = new TagPreset(parent, parts[0], parts[1], item);
+                var brand = new TagPreset(parent, parts[0], parts[1], item, defaults, patterns);
                 if (!ids.Add(brand.Id))
                     throw new InvalidDataException("Repeated brand ID.");
                 entries.Add(brand);

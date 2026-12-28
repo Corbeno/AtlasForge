@@ -5,7 +5,6 @@ namespace AtlasForge;
 
 internal sealed class FilesKeys
 {
-    /// <summary>Open a local OSM file.</summary>
     public readonly Shortcut Open = new(
         nameof(Open),
         "Files",
@@ -14,7 +13,6 @@ internal sealed class FilesKeys
         [new(K.O, KeyModifiers.Control)]
     );
 
-    /// <summary>Save the map as an OSM file.</summary>
     public readonly Shortcut Save = new(
         nameof(Save),
         "Files",
@@ -23,7 +21,6 @@ internal sealed class FilesKeys
         [new(K.S, KeyModifiers.Control)]
     );
 
-    /// <summary>Export changes as an OSC file.</summary>
     public readonly Shortcut Export = new(
         nameof(Export),
         "Files",

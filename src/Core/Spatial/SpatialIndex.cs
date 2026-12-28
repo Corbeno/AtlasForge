@@ -356,5 +356,3 @@ public class SpatialIndex
         return node ?? way ?? area;
     }
 }
-
-// Packed, little-endian normalized RGBA attributes.

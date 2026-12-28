@@ -58,6 +58,25 @@ public class PresetTests
     }
 
     [Fact]
+    public void BrandCategoryPreservesLocalNamesWhenApplyingSuggestions()
+    {
+        var catalog = Catalog.Value;
+        var park = Assert.Single(catalog.Brands.All, p =>
+            p.Id == "brands/tourism/theme_park/legoland-744610"
+        );
+        var feature = new Feature(Key.N(1), 1, default, [], new() { ["name"] = "LEGOLAND California" });
+        var tags = catalog.Change(feature, "point", null, park);
+        Assert.Equal("LEGOLAND California", tags["name"]);
+        Assert.Equal("LEGOLAND", tags["brand"]);
+
+        var union = Assert.Single(catalog.Brands.All, p => p.Id == "brands/office/union/cfdt-98227a");
+        Assert.True(union.Protected("name:fr"));
+        Assert.True(union.Protected("official_name"));
+        Assert.True(union.Protected("short_name"));
+        Assert.False(union.Protected("old_name"));
+    }
+
+    [Fact]
     public void NameAloneDoesNotAssignBrandIdentity()
     {
         var match = Catalog.Value.Match(

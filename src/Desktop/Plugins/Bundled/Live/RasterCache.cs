@@ -1,9 +1,6 @@
 using System.Net;
 using System.Text.Json;
-using Avalonia;
-using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.Threading;
 
 namespace AtlasForge.Rendering;
 
@@ -25,7 +22,7 @@ sealed class RasterCache
 
     public record Headers(DateTimeOffset Expires, string? ETag, DateTimeOffset? Modified);
 
-    public record Image(Bitmap Bitmap, DateTimeOffset Expires);
+    public record Image(Bitmap Bitmap, DateTimeOffset Expires, bool NoStore = false);
 
     // Separate cache namespaces prevent a provider change from mixing map styles.
     public static async Task<Image?> Get(Raster key, bool online, CancellationToken ct)
@@ -92,20 +89,12 @@ sealed class RasterCache
                 cached?.Dispose();
                 cached = bitmap;
             }
-            if (directives?.NoStore != true)
-            {
-                try
-                {
-                    Directory.CreateDirectory(dir);
-                    if (bytes != null)
-                        AtomicWrite(path, bytes);
-                    AtomicWrite(path + ".json", JsonSerializer.SerializeToUtf8Bytes(info));
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    System.Diagnostics.Trace.WriteLine(ex.Message);
-                }
-            }
+            if (directives?.NoStore == true)
+                return new(cached!, now, NoStore: true);
+            var error = bytes == null ? null : PreferenceFile.Write(path, bytes);
+            error ??= PreferenceFile.Write(path + ".json", JsonSerializer.SerializeToUtf8Bytes(info));
+            if (error != null)
+                System.Diagnostics.Trace.WriteLine(error);
             return new(cached!, expiry);
         }
         catch
@@ -119,20 +108,5 @@ sealed class RasterCache
         : HttpRequestException($"HTTP {(int)response.StatusCode} {response.ReasonPhrase}")
     {
         internal DateTimeOffset RetryAt { get; } = MapRequests.Backoff(response, DateTimeOffset.UtcNow);
-    }
-
-    static void AtomicWrite(string path, byte[] bytes)
-    {
-        string temp = path + "." + Guid.NewGuid() + ".tmp";
-        try
-        {
-            File.WriteAllBytes(temp, bytes);
-            File.Move(temp, path, true);
-        }
-        finally
-        {
-            if (File.Exists(temp))
-                File.Delete(temp);
-        }
     }
 }

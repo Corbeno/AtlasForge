@@ -80,8 +80,7 @@ public class ValidationTests
             [new(way.Key, "outer")]
         );
         doc.Merge([relation]);
-        var results = ValidationResults.Scan([relation], default, ValidationPlugin.Rules());
-        doc.Changed += change => results.Update(doc, change, ValidationPlugin.Rules());
+        var results = NetworkValidationTests.Watch(doc);
         Assert.Empty(results.Issues);
         doc.Merge([way, Node(1, 1, 1)]);
         Assert.Empty(results.Issues);
@@ -132,9 +131,8 @@ public class ValidationTests
         var doc = new Document();
         var way = new Feature(new(Kind.Way, 1), 1, default, [1, 2], new() { ["barrier"] = "fence" });
         doc.Merge([Node(1, 1, 1), way]);
-        var results = ValidationResults.Scan(doc.Items.Values.ToArray(), default, ValidationPlugin.Rules());
+        var results = NetworkValidationTests.Watch(doc);
         Assert.False(Assert.Single(results.Issues).Error);
-        doc.Changed += change => results.Update(doc, change, ValidationPlugin.Rules());
         doc.Merge([Node(2, 2, 2)]);
         Assert.Empty(results.Issues);
         Assert.True(
@@ -176,8 +174,7 @@ public class ValidationTests
         };
         var second = Node(2, 2, 2) with { Tags = new Dictionary<string, string> { ["shop"] = "books " } };
         doc.Merge([first, second]);
-        var results = ValidationResults.Scan(doc.Items.Values.ToArray(), default, ValidationPlugin.Rules());
-        doc.Changed += change => results.Update(doc, change, ValidationPlugin.Rules());
+        var results = NetworkValidationTests.Watch(doc);
         Assert.Equal(2, Assert.Single(results.Groups).Count);
         doc.Commit([
             first with

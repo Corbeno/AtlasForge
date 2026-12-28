@@ -12,13 +12,7 @@ static class PresetStore
 
     public sealed record Source(string Package, string Bundle, int Major, string License, string[] Files)
     {
-        public string LocalFile =>
-            Path.Combine(
-                Environment.GetEnvironmentVariable("ATLASFORGE_DATA")
-                    ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "AtlasForge",
-                Bundle
-            );
+        public string LocalFile => Path.Combine(PluginHost.DataRoot, Bundle);
 
         public Version Installed(PresetCatalog c) => this == Schema ? c.Version : c.Brands.Version;
     }

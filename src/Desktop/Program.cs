@@ -6,7 +6,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.OpenGL;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
-using Avalonia.Threading;
 
 namespace AtlasForge;
 

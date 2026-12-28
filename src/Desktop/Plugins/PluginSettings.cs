@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Avalonia.Controls;
-using Avalonia.Platform.Storage;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
 
@@ -26,7 +25,7 @@ partial class Editor
     public void RetryPlugin(string id)
     {
         plugins.Owners.FirstOrDefault(o => o.Id == id)?.Retry();
-        BindRules();
+        plugins.BindRules(Doc);
         Doc.Index.InvalidateAll();
         Map.Rebuild(Doc.Index);
         View();

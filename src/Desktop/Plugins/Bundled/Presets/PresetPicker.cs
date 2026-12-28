@@ -236,8 +236,7 @@ sealed class PresetPicker : Flyout
     void Choose(TagPreset preset)
     {
         Review(preset);
-        if (unchanged || apply.IsEnabled)
-            Accept();
+        Accept();
     }
 
     void Review(TagPreset preset)

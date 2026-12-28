@@ -1,15 +1,10 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Threading;
-using static AtlasForge.Theme;
 using static AtlasForge.Ui;
-using Palette = AtlasForge.Theme;
 using Tags = System.Collections.Generic.Dictionary<string, string>;
 
 namespace AtlasForge;
@@ -59,7 +54,7 @@ public record FormField(PresetField Field, string Key, string Label, bool Extra,
                 keys.AddRange(f.Keys);
             }
             int index = 0;
-            foreach (var k in keys.Distinct())
+            foreach (var k in keys)
             {
                 if (k == "" || k.EndsWith(':') || k.Contains('*') || !seen.Add(k))
                     continue;

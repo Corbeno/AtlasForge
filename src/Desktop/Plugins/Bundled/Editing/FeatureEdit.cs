@@ -178,6 +178,7 @@ internal sealed partial class FeatureEdit(Document doc, IReadOnlyList<Key> selec
                 {
                     Key = map[f.Key],
                     Version = 0,
+                    Revision = null,
                     Position = position,
                     Tags = new Dictionary<string, string>(f.Tags),
                     Nodes = [.. f.Nodes.Select(id => map[Key.N(id)].Id)],

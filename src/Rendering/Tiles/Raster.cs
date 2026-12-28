@@ -1,9 +1,4 @@
-using System.Net;
-using System.Text.Json;
 using Avalonia;
-using Avalonia.Media;
-using Avalonia.Media.Imaging;
-using Avalonia.Threading;
 
 namespace AtlasForge.Rendering;
 

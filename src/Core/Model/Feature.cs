@@ -89,7 +89,19 @@ public sealed record Feature
     public OsmRevision? Revision { get; init; }
 
     /// <summary>Node position in projected world coordinates. Use Camera.Screen to draw it.</summary>
-    public Point Position { get; init; }
+    public Point Position
+    {
+        get;
+        init
+        {
+            if (value != field)
+                Source = null;
+            field = value;
+        }
+    }
+
+    // Only needed when projection cannot represent the input, including a deletion without coordinates.
+    internal SourceCoordinates? Source { get; init; }
 
     /// <summary>Ordered node IDs of a way. A closed way repeats the first ID at the end.</summary>
     public ImmutableArray<long> Nodes { get; init; }

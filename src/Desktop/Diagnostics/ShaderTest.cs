@@ -33,8 +33,7 @@ internal sealed class ShaderTestPlugin : IAtlasPlugin
 
 partial class SmokeEditor
 {
-    // Exercise real file notifications and GPU readback without touching the user's sources.
-    /// <summary>Uses temporary shader files to check GPU reloads and recovery from compilation errors.</summary>
+    // Exercise file notifications, GPU readback and error recovery on temporary shader copies.
     void PrepareShaderTest()
     {
         var scratch = Directory.CreateTempSubdirectory("AtlasForge-shaders-");

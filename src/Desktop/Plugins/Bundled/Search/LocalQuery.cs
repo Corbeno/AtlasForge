@@ -114,7 +114,6 @@ internal sealed class LocalQuery(string text, bool sensitive, bool regex, IReadO
 
     Func<Feature, bool> Term()
     {
-        More();
         var quoted = pos < text.Length && text[pos] == '"';
         var key = Word();
         foreach (var op in new[] { "!=", "!~", ">=", "<=", "=", "~", ">", "<" })
@@ -160,7 +159,10 @@ internal sealed class LocalQuery(string text, bool sensitive, bool regex, IReadO
         switch (name.ToLowerInvariant())
         {
             case "type":
-                if (!Enum.TryParse<Kind>(value, true, out var kind) || !Enum.IsDefined(kind))
+                if (
+                    !Enum.TryParse<Kind>(value, true, out var kind)
+                    || !value.Equals(Enum.GetName(kind), StringComparison.OrdinalIgnoreCase)
+                )
                     throw Error("Use type:node, type:way or type:relation");
                 return f => f.Key.Type == kind;
             case "user":

@@ -11,19 +11,21 @@ namespace AtlasForge;
 partial class Editor
 {
     /// <summary>Choose the editable data provider for this window by plugin ID. Resets the previous provider. Local mode stays unchanged.</summary>
-    public bool SelectDataSource(string id) => SwitchSource<IDataSource>(id, s => s.Reset());
+    public bool SelectDataSource(string id) =>
+        SwitchSource<IDataSource>(id, nameof(IDataSource.Reset), s => s.Reset());
 
     /// <summary>Choose the overview tile provider for this window by plugin ID.</summary>
-    public bool SelectTileSource(string id) => SwitchSource<ITileSource>(id, s => s.Deactivate());
+    public bool SelectTileSource(string id) =>
+        SwitchSource<ITileSource>(id, nameof(ITileSource.Deactivate), s => s.Deactivate());
 
-    bool SwitchSource<T>(string id, Action<T> stop)
+    bool SwitchSource<T>(string id, string operation, Action<T> stop)
         where T : class
     {
         if (GetService<T>(id) == null)
             return false;
         if (plugins.SourceId<T>() == id)
             return true;
-        plugins.WithSource(stop);
+        plugins.WithSource(operation, stop);
         plugins.SelectSource<T>(id);
         plugins.Notify(EditorEvent.SourceChanged, this);
         View(false);
