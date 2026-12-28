@@ -36,7 +36,7 @@ public sealed class SelectionName : IAtlasPlugin
 
 ## Where to go next
 
-Use `PluginBuilder` to register tools, map layers, generated geometry, menus and docked tabs. Use `Editor.RegisterCommand`, `RegisterControl` or `RegisterOverlay` for temporary contributions after Ready. Dispose their handles on the UI thread. Use `EditTransaction.SetPluginState` for undoable document data and `AnalyzeRegionAsync` for cancellable background work.
+Use `PluginBuilder` to register tools, map layers, generated geometry, menus and docked tabs. Use `Editor.RegisterCommand`, `RegisterControl` or `RegisterOverlay` for temporary contributions after Ready. Dispose their handles on the UI thread. Use `AnalyzeRegionAsync` for cancellable background work.
 
 - Use `PluginBuilder.Tool` to register a tool and `editor.ActivateTool(id)` to enter it. Keep unfinished work on the tool with `IPendingOperation`.
 - Use `Inspector` to show a section for specific selections, or `Panel` for a complete sidebar.

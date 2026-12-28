@@ -161,14 +161,9 @@ public partial class Editor : Window
     /// <summary>Record the saved changes and file name. Later edits remain unsaved.</summary>
     /// <param name="changes">A copy of Doc.UnsavedChanges when the saved snapshot was taken.</param>
     /// <param name="name">File name to show in the window title.</param>
-    /// <param name="pluginSnapshot">Saved plugin data captured alongside changes.</param>
-    public void MarkSaved(
-        Edit[] changes,
-        string name,
-        System.Collections.Immutable.ImmutableDictionary<string, PluginValue>? pluginSnapshot = null
-    )
+    public void MarkSaved(Edit[] changes, string name)
     {
-        Doc.MarkSaved(changes, pluginSnapshot);
+        Doc.MarkSaved(changes);
         DocumentName = name;
         plugins.Notify(EditorEvent.DocumentSaved, this);
     }

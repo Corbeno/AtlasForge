@@ -267,7 +267,7 @@ Use the arrow beside a way to expand its node edits. Clicking the way or an indi
 
 ## Data and limits
 
-- Keep the optional `<map>.atlasforge.json` companion file beside the map when moving it. It stores undoable plugin data. OSM exports exclude that data.
+- Restoring an unmodified object's original content by hand clears its export entry, even after saving during the session. Reopening a file with an existing `modify` marker keeps that edit queued because the file lacks the original server version's content. Undo and redo stop if a newly loaded way or relation still needs an object the step would remove.
 - Open OSM XML, including `.osm.gz`. Saving writes a fresh `.osm` snapshot, including action markers and object versions. Export writes `.osc` create, modify and delete groups for review. The export covers all pending edits, including edits saved in the workspace. Exporting does not mark the workspace saved.
 - No login, changeset upload, conflict resolution or PBF support is included. Review changes against current server data in an established editor before contributing. A download may omit dependencies outside its bounding box. Deletion checks cover loaded references only.
 - Relation members and tags round-trip through XML. Multipolygons and boundaries draw as lines only, including the outlines of holes. Route ways have a purple overlay. Other relation types highlight their loaded members on selection. Incomplete or ambiguous rings may only show the loaded member ways. There is no specialized turn restriction or transit validation. Closed-way styling uses tag heuristics. Lengths and areas are local approximations. The map uses Web Mercator, limited to about ±85.05° latitude. Avoid polar and antimeridian edits.

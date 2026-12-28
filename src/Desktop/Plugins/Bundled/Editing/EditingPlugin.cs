@@ -190,7 +190,15 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
                 RemoveLast();
             return;
         }
-        editor.Doc.History(forward);
+        try
+        {
+            editor.Doc.History(forward);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _ = editor.Alert(forward ? "Cannot redo" : "Cannot undo", ex.Message);
+            return;
+        }
         editor.RefreshDocument();
         editor.Select(null);
     }

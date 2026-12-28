@@ -2,6 +2,34 @@ namespace AtlasForge.Tests;
 
 public class OsmTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SaveReplacesDestinationOnlyAfterWritingValidXml(bool diff)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(directory.FullName, diff ? "changes.osc" : "map.osm");
+            var node = new Feature(Key.N(1), 1, new(10, 20), [], null, action: "modify");
+            Osm.Save(path, [node], diff);
+            var original = File.ReadAllBytes(path);
+            var invalid = node with { Tags = new Dictionary<string, string> { ["name"] = "bad\0value" } };
+            Assert.Throws<ArgumentException>(() => Osm.Save(path, [invalid], diff));
+            Assert.Equal(original, File.ReadAllBytes(path));
+            Assert.Single(directory.GetFiles());
+
+            Osm.Save(path, [node with { Version = 2 }], diff);
+            var xml = System.Xml.Linq.XDocument.Load(path);
+            Assert.Equal("2", xml.Descendants("node").Single().Attribute("version")!.Value);
+            Assert.Single(directory.GetFiles());
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
     [Fact]
     public void StandaloneClassificationWorksWithoutPlugins()
     {

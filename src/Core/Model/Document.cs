@@ -1,5 +1,3 @@
-using System.Collections.Immutable;
-using System.Text.Json;
 using Avalonia;
 
 namespace AtlasForge.Core;
@@ -14,24 +12,7 @@ public record Edit(Feature? Before, Feature? After)
     internal Feature? DeletedAfter { get; init; }
 }
 
-/// <summary>A plugin's saved data. Check Version before reading a previous schema.</summary>
-/// <param name="Version">Schema version supplied by the plugin.</param>
-/// <param name="Json">Serialized content independent of the plugin assembly.</param>
-public sealed record PluginValue(int Version, string Json)
-{
-    /// <summary>Read a new copy in the requested format.</summary>
-    public T? Read<T>() => JsonSerializer.Deserialize<T>(Json);
-}
-
-internal record Step(
-    Edit[] Edits,
-    long From,
-    long To,
-    string? Origin,
-    ImmutableDictionary<string, PluginValue> Before,
-    ImmutableDictionary<string, PluginValue> After,
-    ImmutableArray<string> Keys
-);
+internal record Step(Edit[] Edits, long From, long To, string? Origin);
 
 /// <summary>The loaded map and its undo history. Access the editor's document on the UI thread. Use Editor.Commit to refresh the window after an edit.</summary>
 public class Document
@@ -122,13 +103,7 @@ public class Document
 
     readonly record struct Impact(HashSet<Key> Keys, Rect? Bounds);
 
-    void Publish(
-        ChangeKind kind,
-        IEnumerable<Edit> edits,
-        Impact impact,
-        string? origin = null,
-        ImmutableArray<string> keys = default
-    )
+    void Publish(ChangeKind kind, IEnumerable<Edit> edits, Impact impact, string? origin = null)
     {
         Revision++;
         if (Changed == null)
@@ -137,7 +112,6 @@ public class Document
         {
             AffectedKeys = [.. impact.Keys],
             Bounds = impact.Bounds,
-            PluginKeys = keys.IsDefault ? [] : keys,
         };
         notifying = true;
         try
@@ -163,74 +137,23 @@ public class Document
     public long State { get; private set; }
     readonly Dictionary<Key, Edit> unsaved = new();
 
+    // A workspace save advances the review baseline, never the published OSM baseline.
+    // Imported modifications have no known published value and must stay queued.
+    readonly Dictionary<Key, Feature> originals = new();
+
     /// <summary>Number of objects queued for change export, including deletions. A full save keeps this queue.</summary>
     public int Changes { get; private set; }
 
     /// <summary>True when live content differs from the last full save or initial load.</summary>
-    public bool Dirty =>
-        unsaved.Count != 0
-        || (
-            saved != PluginState
-            && (saved.Count != PluginState.Count || saved.Any(pair => !PluginState.Contains(pair)))
-        );
-    ImmutableDictionary<string, PluginValue> saved = ImmutableDictionary<string, PluginValue>.Empty;
-
-    /// <summary>Immutable snapshot keyed by plugin-defined names. Capture this together with the map before saving.</summary>
-    public ImmutableDictionary<string, PluginValue> PluginState { get; private set; } =
-        ImmutableDictionary<string, PluginValue>.Empty;
-
-    /// <summary>Read the optional companion file while opening a map, before making any edits.</summary>
-    public void LoadPluginState(string mapPath)
-    {
-        CheckWritable();
-        if (undo.Count + redo.Count != 0)
-            throw new InvalidOperationException("Load plugin data before editing.");
-        var path = mapPath + ".atlasforge.json";
-        if (!File.Exists(path))
-            return;
-        var state = JsonSerializer.Deserialize<ImmutableDictionary<string, PluginValue>>(
-            File.ReadAllText(path)
-        ) ?? throw new InvalidDataException("Invalid plugin data.");
-        foreach (var (key, value) in state)
-        {
-            if (string.IsNullOrWhiteSpace(key) || value is not { Version: > 0, Json: not null })
-                throw new InvalidDataException("Invalid plugin data.");
-            using var json = JsonDocument.Parse(value.Json);
-        }
-        saved = PluginState = state;
-    }
-
-    /// <summary>Write the companion file for a full map save. Unknown plugin entries are retained.</summary>
-    public static void SavePluginState(string mapPath, ImmutableDictionary<string, PluginValue> snapshot)
-    {
-        var path = mapPath + ".atlasforge.json";
-        if (snapshot.Count == 0 && !File.Exists(path))
-            return;
-        var temp = path + "." + Guid.NewGuid();
-        try
-        {
-            File.WriteAllText(temp, JsonSerializer.Serialize(snapshot));
-            File.Move(temp, path, true);
-        }
-        finally
-        {
-            File.Delete(temp);
-        }
-    }
+    public bool Dirty => unsaved.Count != 0;
 
     /// <summary>Net map edits since loading or saving. A missing side means creation or deletion.</summary>
     public IReadOnlyCollection<Edit> UnsavedChanges => unsaved.Values;
 
     /// <summary>Use the edits captured alongside a successful full snapshot as the new baseline.</summary>
     /// <param name="snapshotChanges">Copy UnsavedChanges to an array when taking the full snapshot. Call only after writing that snapshot successfully.</param>
-    /// <param name="pluginSnapshot">State written to the companion file. Omit when saving only map objects.</param>
-    public void MarkSaved(
-        Edit[] snapshotChanges,
-        ImmutableDictionary<string, PluginValue>? pluginSnapshot = null
-    )
+    public void MarkSaved(Edit[] snapshotChanges)
     {
-        if (pluginSnapshot != null)
-            saved = pluginSnapshot;
         // Only these keys changed baseline. Edits made while writing the file still count.
         foreach (var edit in snapshotChanges)
         {
@@ -453,21 +376,11 @@ public class Document
         IEnumerable<Feature> deletions,
         string? origin = null,
         long? expectedRevision = null
-    ) => CommitBatch(updates, deletions, origin, expectedRevision, null);
-
-    internal void CommitBatch(
-        IEnumerable<Feature> updates,
-        IEnumerable<Feature> deletions,
-        string? origin,
-        long? expectedRevision,
-        Dictionary<string, PluginValue?>? state
     )
     {
         CheckWritable();
         var start = expectedRevision ?? Revision;
-        var edits = updates
-            .Select(f => new Edit(Find(f.Key), f with { Action = f.Key.Id < 0 ? "create" : "modify" }))
-            .ToList();
+        var edits = updates.Select(f => new Edit(Find(f.Key), f with { Action = null })).ToList();
         var removed = deletions.ToDictionary(f => f.Key);
         var changed = edits.ToDictionary(e => e.After!.Key, e => e.After!);
         if (start != Revision)
@@ -498,57 +411,65 @@ public class Document
         }
         foreach (var delete in removed.Values)
         {
-            if (
-                Find(delete.Key) != delete
-                || changed.ContainsKey(delete.Key)
-                || Users(delete.Key).Any(k => !removed.ContainsKey(k) && !changed.ContainsKey(k))
-            )
+            if (Find(delete.Key) != delete || changed.ContainsKey(delete.Key))
                 throw new InvalidOperationException("This object is still referenced.");
             edits.Add(new(delete, delete.Key.Id < 0 ? null : delete with { Action = "delete" }));
         }
-        if (
-            removed.Count > 0
-            && changed.Values.Any(f =>
-                f.Nodes.Any(id => removed.ContainsKey(Key.N(id)))
-                || f.Members.Any(m => removed.ContainsKey(m.Ref))
-            )
-        )
-            throw new InvalidOperationException("This object is still referenced.");
-        Record(edits, ChangeKind.Commit, origin, state);
+        Record(edits, ChangeKind.Commit, origin);
     }
 
-    void Record(
-        List<Edit> edits,
-        ChangeKind kind,
-        string? origin = null,
-        Dictionary<string, PluginValue?>? state = null
-    )
+    // Downloads can introduce new parents between recording a step and replaying it.
+    // Check the proposed result, including parents changed or removed in this same step.
+    void CheckRemovals(IReadOnlyList<Edit> edits, bool forward)
     {
-        var after = PluginState;
-        var keys = ImmutableArray.CreateBuilder<string>();
-        if (state != null)
-            foreach (var (key, value) in state)
-            {
-                if (PluginState.GetValueOrDefault(key) == value)
-                    continue;
-                keys.Add(key);
-                after = value == null ? after.Remove(key) : after.SetItem(key, value);
-            }
-        if (edits.Count == 0 && keys.Count == 0)
+        Feature? Result(Edit edit) => Live(forward ? edit.After : edit.Before);
+        if (!edits.Any(e => Result(e) == null))
             return;
-        var step = new Step(
-            edits.ToArray(),
-            State,
-            ++nextState,
-            origin,
-            PluginState,
-            after,
-            keys.ToImmutable()
-        );
+        var result = edits.ToDictionary(e => (e.Before ?? e.After)!.Key, Result);
+        bool Removing(Key key) => result.TryGetValue(key, out var value) && value == null;
+        foreach (var (key, feature) in result)
+        {
+            if (feature == null)
+            {
+                foreach (var parent in Users(key))
+                    if (!result.ContainsKey(parent))
+                        throw new InvalidOperationException($"{parent} still references {key}.");
+            }
+            else if (
+                feature.Nodes.Any(id => Removing(Key.N(id))) || feature.Members.Any(m => Removing(m.Ref))
+            )
+                throw new InvalidOperationException($"{key} still references an object being removed.");
+        }
+    }
+
+    Edit ForExport(Edit edit)
+    {
+        if (edit.Before is { Action: null, Key.Id: > 0 } clean)
+            originals.TryAdd(clean.Key, clean);
+        if (Live(edit.After) is not { } feature)
+            return edit;
+        if (feature.Key.Id < 0)
+            return edit with { After = feature with { Action = "create" } };
+        var after =
+            originals.TryGetValue(feature.Key, out var original) && SameContent(original, feature)
+                ? original
+                : feature with
+                {
+                    Action = "modify",
+                };
+        return edit with { After = after };
+    }
+
+    void Record(List<Edit> edits, ChangeKind kind, string? origin)
+    {
+        if (edits.Count == 0)
+            return;
+        CheckRemovals(edits, true);
+        var step = new Step(edits.Select(ForExport).ToArray(), State, ++nextState, origin);
         var impact = Apply(step, true);
         undo.Push(step);
         redo.Clear();
-        Publish(kind, step.Edits, impact, origin, step.Keys);
+        Publish(kind, step.Edits, impact, origin);
     }
 
     /// <summary>Restore unsaved objects to their saved state together in one undoable step.</summary>
@@ -629,18 +550,6 @@ public class Document
             var saved = unsaved.GetValueOrDefault(parent)?.Before;
             restore[parent] = SameContent(saved, updated) ? saved : updated;
         }
-        foreach (var feature in restore.Values)
-            if (
-                Live(feature) is { } item
-                && (
-                    item.Nodes.Any(id => removed.Contains(Key.N(id)))
-                    || item.Members.Any(m => removed.Contains(m.Ref))
-                )
-            )
-                throw new InvalidOperationException(
-                    $"The saved version of {item.Key} still uses this object."
-                );
-
         Record(
             restore.Select(pair => new Edit(Stored(pair.Key), pair.Value)).ToList(),
             ChangeKind.Revert,
@@ -650,19 +559,22 @@ public class Document
 
     /// <summary>Undo one step when forward is false or redo one when true. Does nothing if the corresponding stack is empty.</summary>
     /// <param name="forward">True to redo, false to undo. Refresh the window after a direct history change.</param>
+    /// <exception cref="InvalidOperationException">A loaded parent prevents removal. Both history stacks remain unchanged.</exception>
     public void History(bool forward)
     {
         CheckWritable();
-        if (!(forward ? redo : undo).TryPop(out var step))
+        var source = forward ? redo : undo;
+        if (!source.TryPeek(out var step))
             return;
+        CheckRemovals(step.Edits, forward);
+        source.Pop();
         var impact = Apply(step, forward);
         (forward ? undo : redo).Push(step);
         Publish(
             forward ? ChangeKind.Redo : ChangeKind.Undo,
             forward ? step.Edits : step.Edits.Select(e => new Edit(e.After, e.Before)),
             impact,
-            step.Origin,
-            step.Keys
+            step.Origin
         );
     }
 
@@ -701,7 +613,6 @@ public class Document
             }
             changed.Add(k);
         }
-        PluginState = forward ? step.After : step.Before;
         State = forward ? step.To : step.From;
         return Refresh(changed);
     }

@@ -531,7 +531,7 @@ Before editing, check `editor.IsBusy` and call `editor.ApplyPendingEdits()`. Sto
 | Change tags | Copy `feature.Tags` into a dictionary, edit it and assign it in a `with` expression. `feature.Get("name")` returns an empty string for a missing tag. |
 | Validate pasted tags | `TagText.Parse(text, out var tags)` returns null on success or the first error message. Only use the result on success. `TagText.Format(tags)` converts back to text. |
 | Delete an object | Stage `batch.Delete(feature)` and update or delete all parents that refer to it. `doc.Users(feature.Key)` only knows about loaded parents. |
-| Undo or redo | In the editor, use `editor.Run("Undo")` or `editor.Run("Redo")` when registered. For a standalone document use `doc.History(false)` to undo or `doc.History(true)` to redo. |
+| Undo or redo | In the editor, use `editor.Run("Undo")` or `editor.Run("Redo")` when registered. For a standalone document use `doc.History(false)` to undo or `doc.History(true)` to redo. If a newly loaded parent still references an object the step would remove, either call throws `InvalidOperationException` and leaves the document and both stacks unchanged. |
 | Restore saved objects | `doc.Revert(keys, plugin.Id)` records a new undo step. It can also restore missing members. Refresh the editor afterward. |
 
 To match area hover and selection, use `editor.Doc.Index.Pick(world, radius, areaInset: RenderMetrics.AreaInset(editor.Camera.Zoom) / editor.Camera.Scale)`. This includes points inside an area within the given world distance of its boundary. Pass `double.PositiveInfinity` for the whole interior. With area picking enabled, nodes and line features take priority. The highest matching area priority wins, including over lower-priority edges. Within each priority the nearest edge wins, followed by the band with the smallest bounding box. Use `Shape.Inside(point, ring)` to test a closed ring directly.
@@ -584,26 +584,6 @@ plugin.OnDocumentChanged((editor, change) =>
 `DocumentChange` arrives synchronously after indexes and history update, before the UI refresh and new selection. `Kind` is `Commit`, `Undo`, `Redo`, `Revert` or `Merge`. Use `AffectedKeys` for redraws, including parent ways of changed vertices. `Bounds` covers old and new indexed geometry in map coordinates and is null for changes with no indexed shape. The before and after values follow the direction of the operation. A missing object is null. A retained export deletion has `Action == "delete"`. Use the optional transaction origin to recognize your own work, including undo and redo. It is a caller-supplied label. `Doc.Revision` increases per nonempty batch, while `Doc.State` follows edit history. One download can produce several merge batches. A duplicate-only merge sends no batch.
 
 Keep observers short. Schedule follow-up writes after notification returns. For UI updates, keep using `EditorEvent.DocumentChanged`, which runs on refresh. Use `DocumentReplaced` to rebuild caches and `DocumentSaved` to reset comparisons. The editor connects detailed listeners to the new document automatically.
-
-### Save plugin data and undo changes
-
-Use document storage for data that travels with a map, such as review notes. Keep preferences in the plugin's data directory. A transaction may change plugin data alone or combine it with feature edits.
-
-```csharp
-var key = plugin.Id + ".notes";
-var edit = editor.Doc.BeginTransaction(plugin.Id);
-edit.SetPluginState(key, 1, new[] { "Check crossing" });
-editor.Commit(edit, editor.Selection);
-
-if (editor.Doc.PluginState.TryGetValue(key, out var saved) && saved.Version == 1)
-{
-    var notes = saved.Read<string[]>();
-}
-```
-
-Values are copied as JSON when staged. Use a positive schema version. Read an older format with its original type and write the upgraded value in a new transaction. Leave unknown newer versions intact. `edit.RemovePluginState(key)` deletes a value. Undo and redo restore both map and plugin values together. Watch `DocumentChange.PluginKeys` to refresh your UI. Plugin-only edits count toward `Dirty` and leave the OSM export queue unchanged.
-
-Files reads and writes a companion file such as `map.osm.atlasforge.json`. Keep it beside the map. Entries for disabled plugins survive a save. If you implement another file provider, call `doc.LoadPluginState(path)` before editing. Capture `var state = doc.PluginState` alongside the map snapshot, write `Document.SavePluginState(path, state)` on full save and pass that same snapshot to `editor.MarkSaved(changes, name, state)` after both writes succeed. The two files are separate writes. Files restores the previous map if writing the companion fails. A process interruption between writes can still leave the files out of sync. Report the error and keep the document dirty. Never include plugin data in an OSM change export.
 
 ## Register a mapping mode
 
@@ -744,7 +724,7 @@ Check `editor.PendingOperation` for unfinished work and apply pending edits befo
 
 | Goal | Data to capture on the UI thread | After the file is written |
 | --- | --- | --- |
-| Save a full .osm file | `doc.Snapshot(false)` and `doc.UnsavedChanges.ToArray()` taken together. Add `using System.Linq;` for `ToArray`. | If the same document is open, call `editor.MarkSaved(changes, name, state)` with the captured changes and [plugin snapshot](#save-plugin-data-and-undo-changes). Later edits stay unsaved. |
+| Save a full .osm file | `doc.Snapshot(false)` and `doc.UnsavedChanges.ToArray()` taken together. Add `using System.Linq;` for `ToArray`. | If the same document is open, call `editor.MarkSaved(changes, name)` with the captured changes. Later edits stay unsaved. |
 | Export a .osc change file | `doc.Snapshot(true)` includes the export actions and deletion records. | Leave the saved state alone. An export does not save the full map. |
 
 `doc.Dirty` compares live content to the last full save. `doc.Changes` counts objects in the export queue. After a full save, the first can be false while the second is positive. `editor.Unsaved` also includes unfinished drawings and pending form input.

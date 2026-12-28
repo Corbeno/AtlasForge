@@ -7,6 +7,76 @@ public class DocumentTests
     readonly Feature b = new(Key.N(2), 1, new(122, 81), [], new());
     readonly Feature way = new(new(Kind.Way, 3), 1, default, [1, 2], new() { ["highway"] = "path" });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RestoringPublishedContentClearsExportEvenAcrossWorkspaceSave(bool save)
+    {
+        doc.Merge([a, b, way]);
+        doc.Commit([way with { Tags = new Dictionary<string, string> { ["highway"] = "track" } }]);
+        if (save)
+            doc.MarkSaved(doc.UnsavedChanges.ToArray());
+        doc.Commit([way with { Tags = new Dictionary<string, string>(way.Tags) }]);
+        Assert.Equal(save, doc.Dirty);
+        Assert.Equal(0, doc.Changes);
+        Assert.Null(doc.Find(way.Key)!.Action);
+        Assert.Empty(doc.Snapshot(true));
+        doc.History(false);
+        Assert.Equal("modify", Assert.Single(doc.Snapshot(true)).Action);
+        doc.History(true);
+        Assert.Empty(doc.Snapshot(true));
+        if (save)
+        {
+            doc.Revert([way.Key]);
+            Assert.False(doc.Dirty);
+            Assert.Equal("track", Assert.Single(doc.Snapshot(true)).Get("highway"));
+        }
+    }
+
+    [Fact]
+    public void RedoChecksDownloadedParentsBeforeApplyingAnyPartOfTheStep()
+    {
+        doc.Merge([a, b]);
+        doc.Commit([b with { Position = new(230, 100) }], a);
+        doc.History(false);
+        doc.Merge([way]);
+        var revision = doc.Revision;
+        Assert.Throws<InvalidOperationException>(() => doc.History(true));
+        Assert.Equal(revision, doc.Revision);
+        Assert.Equal(1, doc.RedoCount);
+        Assert.Equal(0, doc.UndoCount);
+        Assert.Same(a, doc.Find(a.Key));
+        Assert.Same(b, doc.Find(b.Key));
+        Assert.Contains(way.Key, doc.Users(a.Key));
+        Assert.False(doc.Dirty);
+        Assert.Empty(doc.Snapshot(true));
+    }
+
+    [Fact]
+    public void RedoCanRemoveAChildWithItsParentAfterAnUnrelatedDownload()
+    {
+        doc.Merge([a, b, way]);
+        doc.CommitBatch([], [way, a]);
+        doc.History(false);
+        doc.Merge([b with { Key = Key.N(42) }]);
+        doc.History(true);
+        Assert.Equal(2, doc.Removed.Count);
+        Assert.Empty(doc.Users(a.Key));
+        Assert.NotNull(doc.Find(Key.N(42)));
+    }
+
+    [Fact]
+    public void UndoCannotRemoveANewlyReferencedRelationMember()
+    {
+        var node = doc.Node(new(1, 2));
+        doc.Commit([node]);
+        doc.Merge([new(new(Kind.Relation, 1), 1, default, [], null, [new(node.Key, "stop")])]);
+        Assert.Throws<InvalidOperationException>(() => doc.History(false));
+        Assert.Equal(1, doc.UndoCount);
+        Assert.Equal(0, doc.RedoCount);
+        Assert.Equal("create", Assert.Single(doc.Snapshot(true)).Action);
+    }
+
     [Fact]
     public void ReviewCombinesEditsAndIgnoresDownloadsAndRevertedContent()
     {
