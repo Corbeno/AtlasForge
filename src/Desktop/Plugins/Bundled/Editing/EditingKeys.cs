@@ -5,6 +5,43 @@ namespace AtlasForge;
 
 internal sealed class EditingKeys
 {
+    internal readonly IReadOnlyDictionary<Shortcut, Avalonia.Point> Nudges;
+    internal readonly IReadOnlyDictionary<Shortcut, double> ScaleFactors;
+    internal readonly HashSet<Shortcut> Navigation;
+
+    internal EditingKeys()
+    {
+        Navigation =
+        [
+            ZoomSelection,
+            Parent,
+            Child,
+            CycleParent,
+            PreviousVertex,
+            NextVertex,
+            FirstVertex,
+            LastVertex,
+        ];
+        Nudges = new Dictionary<Shortcut, Avalonia.Point>
+        {
+            [NudgeUp] = new(0, -1),
+            [NudgeDown] = new(0, 1),
+            [NudgeLeft] = new(-1, 0),
+            [NudgeRight] = new(1, 0),
+            [NudgeUpMore] = new(0, -10),
+            [NudgeDownMore] = new(0, 10),
+            [NudgeLeftMore] = new(-10, 0),
+            [NudgeRightMore] = new(10, 0),
+        };
+        ScaleFactors = new Dictionary<Shortcut, double>
+        {
+            [Grow] = 1.01,
+            [Shrink] = 1 / 1.01,
+            [GrowMore] = 1.1,
+            [ShrinkMore] = 1 / 1.1,
+        };
+    }
+
     /// <summary>Switch to selection mode.</summary>
     public readonly Shortcut Select = new(
         nameof(Select),

@@ -7,6 +7,31 @@ public class DocumentTests
     readonly Feature b = new(Key.N(2), 1, new(122, 81), [], new());
     readonly Feature way = new(new(Kind.Way, 3), 1, default, [1, 2], new() { ["highway"] = "path" });
 
+    [Fact]
+    public void InvalidBatchIdentifiesTheFeatureAndLeavesEarlierUpdatesUnapplied()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            doc.CommitBatch([a, way with { Nodes = [1] }], [])
+        );
+        Assert.Contains(way.Key.ToString(), error.Message);
+        Assert.Contains("at least two nodes", error.Message);
+        Assert.Null(doc.Find(a.Key));
+        Assert.Equal(0, doc.Changes);
+    }
+
+    [Fact]
+    public void BatchPreservesExistingGapsButRejectsNewMissingNodes()
+    {
+        doc.Merge([a, way]);
+        var changed = way with { Tags = new Dictionary<string, string> { ["highway"] = "track" } };
+        doc.CommitBatch([changed], []);
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            doc.CommitBatch([changed with { Nodes = [1, 2, 99] }], [])
+        );
+        Assert.Contains("99", error.Message);
+        Assert.Equal(way.Nodes, doc.Find(way.Key)!.Nodes);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -425,32 +425,47 @@ public sealed class PresetCatalog
             return result;
         }
         if (previous != null)
-        {
-            foreach (var (k, v) in previous.Remove)
-            {
-                if (previous.Protected(k) && !next.Add.ContainsKey(k))
-                    continue;
-                if (v == "*" || result.GetValueOrDefault(k) == v)
-                    result.Remove(k);
-            }
-            foreach (var a in previous.Fields.Select(id => Fields[id]))
-                if (a.Default != "" && a.Supports(geometry) && result.GetValueOrDefault(a.Key) == a.Default)
-                    result.Remove(a.Key);
-        }
-        // A manual or legacy identity may not be in the old preset's removal list.
-        if (
-            (next.Parent != null || previous?.Parent != null)
-            && (
-                feature.Tags.TryGetValue("brand", out var oldBrand)
-                    && oldBrand != next.Add.GetValueOrDefault("brand")
-                || feature.Tags.TryGetValue("brand:wikidata", out var oldId)
-                    && oldId != next.Add.GetValueOrDefault("brand:wikidata")
-            )
-        )
+            RemoveOldTags(result, previous, next, geometry);
+        if (BrandChanged(feature, previous, next))
         {
             result.Remove("brand:wikidata");
             result.Remove("brand:wikipedia");
         }
+        ApplyNewTags(result, next, geometry);
+        PreserveGeometry(result, feature, geometry, next, document);
+        return result;
+    }
+
+    void RemoveOldTags(Tags result, TagPreset previous, TagPreset next, string geometry)
+    {
+        foreach (var (k, v) in previous.Remove)
+        {
+            if (previous.Protected(k) && !next.Add.ContainsKey(k))
+                continue;
+            if (v == "*" || result.GetValueOrDefault(k) == v)
+                result.Remove(k);
+        }
+        foreach (var field in previous.Fields.Select(id => Fields[id]))
+            if (
+                field.Default != ""
+                && field.Supports(geometry)
+                && result.GetValueOrDefault(field.Key) == field.Default
+            )
+                result.Remove(field.Key);
+    }
+
+    static bool BrandChanged(Feature feature, TagPreset? previous, TagPreset next)
+    {
+        // A manual or legacy identity may not be in the old preset's removal list.
+        if (next.Parent == null && previous?.Parent == null)
+            return false;
+        bool Changed(string key) =>
+            feature.Tags.TryGetValue(key, out var old) && old != next.Add.GetValueOrDefault(key);
+        return Changed("brand") || Changed("brand:wikidata");
+    }
+
+    void ApplyNewTags(Tags result, TagPreset next, string geometry)
+    {
         foreach (var (k, v) in next.Add)
         {
             if (next.Protected(k) && result.ContainsKey(k))
@@ -460,9 +475,19 @@ public sealed class PresetCatalog
             else if (next.Match.ContainsKey(k) || !result.ContainsKey(k))
                 result[k] = "yes";
         }
-        foreach (var a in next.Fields.Select(id => Fields[id]))
-            if (a.Default != "" && a.Key != "" && a.Supports(geometry) && a.Eligible(result))
-                result.TryAdd(a.Key, a.Default);
+        foreach (var field in next.Fields.Select(id => Fields[id]))
+            if (field.Default != "" && field.Key != "" && field.Supports(geometry) && field.Eligible(result))
+                result.TryAdd(field.Key, field.Default);
+    }
+
+    static void PreserveGeometry(
+        Tags result,
+        Feature feature,
+        string geometry,
+        TagPreset next,
+        Document? document
+    )
+    {
         bool Area(Feature f) => document?.IsArea(f) ?? Osm.IsArea(f);
         if (geometry == "area" && !next.Add.ContainsKey("area"))
         {
@@ -476,6 +501,5 @@ public sealed class PresetCatalog
         }
         if (geometry == "line" && feature.Closed && Area(feature with { Tags = result }))
             result["area"] = "no";
-        return result;
     }
 }

@@ -43,61 +43,89 @@ public static class Geometry
         if (count < (closed ? 4 : 3) || Aligned(points, closed))
             return points;
 
-        // Multiplying angles by four makes perpendicular directions equivalent.
         var edges = closed ? count : count - 1;
+        if (DominantAngle(points, edges) is not { } angle)
+            return points;
+        var origin = points[0];
+        var local = points.Select(p => Rotate(p - origin, -angle)).ToArray();
+        var horizontal = ClassifyEdges(local, edges);
+        if (horizontal == null)
+            return points;
+
+        var xs = local.Select(p => p.X).ToArray();
+        var ys = local.Select(p => p.Y).ToArray();
+        AverageRuns(xs, horizontal, matchHorizontal: false);
+        AverageRuns(ys, horizontal, matchHorizontal: true);
+        var fit = xs.Select((x, i) => new Point(x, ys[i])).ToArray();
+        if (!ValidFit(local, fit, closed))
+            return points;
+
+        var result = fit.Select(p => origin + Rotate(p, angle)).ToArray();
+        // Match the editor's movement threshold before checking the final coordinates.
+        for (int i = 0; i < count; i++)
+            if (Length(result[i] - points[i]) <= 1e-8)
+                result[i] = points[i];
+        return Aligned(result, closed) ? result : points;
+    }
+
+    static double? DominantAngle(Point[] points, int edges)
+    {
+        // Multiplying angles by four makes perpendicular directions equivalent.
         Point sum = default;
         for (int i = 0; i < edges; i++)
         {
-            var edge = points[(i + 1) % count] - points[i];
+            var edge = points[(i + 1) % points.Length] - points[i];
             sum += Rotate(new(Length(edge), 0), 4 * Angle(edge));
         }
-        if (Length(sum) < 1e-10)
-            return points;
-        var angle = Angle(sum) / 4;
-        var origin = points[0];
-        var local = points.Select(p => Rotate(p - origin, -angle)).ToArray();
+        return Length(sum) < 1e-10 ? null : Angle(sum) / 4;
+    }
 
+    static bool[]? ClassifyEdges(Point[] local, int edges)
+    {
         // Every edge must fit the same axes. Leaving a diagonal unconstrained
         // would change the fitted angle again on the next invocation.
         var horizontal = new bool[edges];
         for (int i = 0; i < edges; i++)
         {
-            var d = local[(i + 1) % count] - local[i];
+            var d = local[(i + 1) % local.Length] - local[i];
             var x = Math.Abs(d.X);
             var y = Math.Abs(d.Y);
             if (Math.Min(x, y) > Math.Tan(Math.PI / 12) * Math.Max(x, y) || Length(d) < 1e-7)
-                return points;
+                return null;
             horizontal[i] = x > y;
         }
-        if (horizontal.All(h => h == horizontal[0]))
-            return points;
+        return horizontal.All(h => h == horizontal[0]) ? null : horizontal;
+    }
 
-        // Give each uninterrupted run one coordinate, including runs
-        // crossing the ring's starting vertex.
-        double[] Align(bool x)
+    // Horizontal edges share a Y coordinate, vertical edges share an X coordinate.
+    static void AverageRuns(double[] values, bool[] horizontal, bool matchHorizontal)
+    {
+        // Start just after a break so a run across the ring's origin stays together.
+        var first = Array.IndexOf(horizontal, !matchHorizontal) + 1;
+        var end = first + values.Length;
+        while (first < end)
         {
-            var values = local.Select(p => x ? p.X : p.Y).ToArray();
-            bool Match(int i) => i < edges && horizontal[i] != x;
-            var start = 0;
-            while (Match(start))
-                start++;
-            for (int i = start + 1; i <= start + count; )
+            var next = first;
+            double total = 0;
+            while (next < end)
             {
-                int first = i;
-                double total = 0;
-                do
-                {
-                    total += values[i % count];
-                    i++;
-                } while (Match((i - 1) % count));
-                for (int j = first; j < i; j++)
-                    values[j % count] = total / (i - first);
+                var vertex = next % values.Length;
+                total += values[vertex];
+                next++;
+                if (vertex == horizontal.Length || horizontal[vertex] != matchHorizontal)
+                    break;
             }
-            return values;
+            var average = total / (next - first);
+            for (var i = first; i < next; i++)
+                values[i % values.Length] = average;
+            first = next;
         }
-        var xs = Align(true);
-        var ys = Align(false);
-        var fit = xs.Select((x, i) => new Point(x, ys[i])).ToArray();
+    }
+
+    static bool ValidFit(Point[] local, Point[] fit, bool closed)
+    {
+        var count = fit.Length;
+        var edges = closed ? count : count - 1;
         var boxes = new Rect[edges];
         double before = 0;
         double after = 0;
@@ -106,7 +134,7 @@ public static class Geometry
             int next = (i + 1) % count;
             var budget = Length(local[next] - local[i]) * 0.25;
             if (Length(fit[i] - local[i]) > budget || Length(fit[next] - local[next]) > budget)
-                return points;
+                return false;
 
             // Consecutive parallel edges may continue straight, never double back.
             if (closed || i > 0)
@@ -114,15 +142,20 @@ public static class Geometry
                 var incoming = fit[i] - fit[(i + count - 1) % count];
                 var outgoing = fit[next] - fit[i];
                 if (incoming.X * outgoing.X + incoming.Y * outgoing.Y < 0)
-                    return points;
+                    return false;
             }
             before += local[i].X * local[next].Y - local[i].Y * local[next].X;
             after += fit[i].X * fit[next].Y - fit[i].Y * fit[next].X;
             boxes[i] = new Rect(fit[i], fit[next]).Normalize().Inflate(1e-7);
         }
         if (closed && (Math.Abs(before) < 1e-14 || Math.Abs(after - before) > Math.Abs(before) * 0.1))
-            return points;
+            return false;
+        return !HasCrossings(boxes, closed);
+    }
 
+    static bool HasCrossings(Rect[] boxes, bool closed)
+    {
+        var edges = boxes.Length;
         // In this frame every segment is axis-aligned. Overlapping bounds
         // therefore detect crossings, touches and coincident segments.
         var order = Enumerable.Range(0, edges).OrderBy(i => boxes[i].Left).ToArray();
@@ -135,14 +168,9 @@ public static class Geometry
                 break;
             var gap = Math.Abs(a - b);
             if (gap != 1 && !(closed && gap == edges - 1) && boxes[a].Intersects(boxes[b]))
-                return points;
+                return true;
         }
-        var result = fit.Select(p => origin + Rotate(p, angle)).ToArray();
-        // Match the editor's movement threshold before checking the final coordinates.
-        for (int i = 0; i < count; i++)
-            if (Length(result[i] - points[i]) <= 1e-8)
-                result[i] = points[i];
-        return Aligned(result, closed) ? result : points;
+        return false;
     }
 
     /// <summary>Align at least three ordered points between fixed endpoints. Throws if the line would fold or collapse.</summary>

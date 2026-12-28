@@ -55,14 +55,14 @@ internal sealed class LocalSearchDialog : Window
 {
     readonly Editor editor;
     readonly LocalSearchHistory history;
-    readonly Button recent = Btn("", null, "chevron", "Search history (↓)", flat: true);
-    readonly MenuFlyout menu = new() { Placement = PlacementMode.BottomEdgeAlignedLeft };
-    readonly TextBox query;
+    internal readonly Button recent = Btn("", null, "chevron", "Search history (↓)", flat: true);
+    internal readonly MenuFlyout menu = new() { Placement = PlacementMode.BottomEdgeAlignedLeft };
+    internal readonly TextBox query;
     readonly CheckBox sensitive;
     readonly CheckBox regex;
-    readonly CheckBox keep;
+    internal readonly CheckBox keep;
     readonly SearchWatch watch;
-    readonly ComboBox mode = new()
+    internal readonly ComboBox mode = new()
     {
         ItemsSource = new[]
         {
@@ -74,7 +74,7 @@ internal sealed class LocalSearchDialog : Window
         MinWidth = 210,
     };
     readonly TextBlock status = Note("");
-    readonly Button submit;
+    internal readonly Button submit;
     readonly CancellationTokenSource lifetime;
     LocalOptions Options =>
         new(

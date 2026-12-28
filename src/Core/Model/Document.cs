@@ -387,35 +387,60 @@ public class Document
             throw new InvalidOperationException("The document changed. Recompute the edit.");
         foreach (var f in changed.Values)
         {
-            var prior = Find(f.Key);
-            if (
-                Removed.ContainsKey(f.Key)
-                || !Enum.IsDefined(f.Key.Type)
-                || f.Nodes.IsDefault
-                || f.Members.IsDefault
-                || f.Key.Type != Kind.Way && f.Nodes.Length != 0
-                || f.Key.Type != Kind.Relation && f.Members.Length != 0
-                || f.Key.Type == Kind.Node && !double.IsFinite(f.Position.X + f.Position.Y)
-                || f.Key.Type == Kind.Way && f.Nodes.Length < 2
-                || f.Tags.Any(t => string.IsNullOrWhiteSpace(t.Key) || t.Value == null)
-                || f.Members.Any(m => m == null || m.Role == null)
-            )
-                throw new InvalidOperationException($"Invalid feature {f.Key}.");
-            // Extracts can contain unresolved references. Preserve those already present.
-            bool Missing(Key key) => !changed.ContainsKey(key) && !items.ContainsKey(key);
-            if (
-                f.Nodes.Any(id => Missing(Key.N(id)) && prior?.Nodes.Contains(id) != true)
-                || f.Members.Any(m => Missing(m.Ref) && prior?.Members.Any(old => old.Ref == m.Ref) != true)
-            )
-                throw new InvalidOperationException($"Missing reference in {f.Key}.");
+            ValidateFeature(f);
+            ValidateReferences(f, changed);
         }
         foreach (var delete in removed.Values)
         {
-            if (Find(delete.Key) != delete || changed.ContainsKey(delete.Key))
-                throw new InvalidOperationException("This object is still referenced.");
+            if (Find(delete.Key) != delete)
+                throw new InvalidOperationException(
+                    $"Cannot delete {delete.Key}. It has changed or is missing."
+                );
+            if (changed.ContainsKey(delete.Key))
+                throw new InvalidOperationException(
+                    $"Cannot update and delete {delete.Key} in the same batch."
+                );
             edits.Add(new(delete, delete.Key.Id < 0 ? null : delete with { Action = "delete" }));
         }
         Record(edits, ChangeKind.Commit, origin);
+    }
+
+    void ValidateFeature(Feature f)
+    {
+        void Reject(string reason) =>
+            throw new InvalidOperationException($"Invalid feature {f.Key}. {reason}");
+
+        if (Removed.ContainsKey(f.Key))
+            Reject("The feature has already been deleted.");
+        if (!Enum.IsDefined(f.Key.Type))
+            Reject("Unknown feature type.");
+        if (f.Nodes.IsDefault || f.Members.IsDefault)
+            Reject("Node and member lists must be initialized.");
+        if (f.Key.Type != Kind.Way && f.Nodes.Length != 0)
+            Reject("Only ways can contain nodes.");
+        if (f.Key.Type != Kind.Relation && f.Members.Length != 0)
+            Reject("Only relations can contain members.");
+        if (f.Key.Type == Kind.Node && !double.IsFinite(f.Position.X + f.Position.Y))
+            Reject("Invalid node coordinates.");
+        if (f.Key.Type == Kind.Way && f.Nodes.Length < 2)
+            Reject("A way needs at least two nodes.");
+        if (f.Tags.Any(t => string.IsNullOrWhiteSpace(t.Key) || t.Value == null))
+            Reject("Tags need a nonblank key and a non-null value.");
+        if (f.Members.Any(m => m == null || m.Role == null))
+            Reject("Missing relation member or role.");
+    }
+
+    void ValidateReferences(Feature f, Dictionary<Key, Feature> changed)
+    {
+        // Extracts can contain unresolved references. Preserve those already present.
+        var prior = Find(f.Key);
+        bool Missing(Key key) => !changed.ContainsKey(key) && !items.ContainsKey(key);
+        foreach (var id in f.Nodes)
+            if (Missing(Key.N(id)) && prior?.Nodes.Contains(id) != true)
+                throw new InvalidOperationException($"Missing node {id} in {f.Key}.");
+        foreach (var member in f.Members)
+            if (Missing(member.Ref) && prior?.Members.Any(old => old.Ref == member.Ref) != true)
+                throw new InvalidOperationException($"Missing member {member.Ref} in {f.Key}.");
     }
 
     // Downloads can introduce new parents between recording a step and replaying it.
@@ -479,6 +504,18 @@ public class Document
     public void Revert(IEnumerable<Key> keys, string? origin = null)
     {
         CheckWritable();
+        var restore = CollectRestorations(keys);
+        RestoreDeletedVertices(restore);
+        RemoveInsertedVertices(restore);
+        Record(
+            restore.Select(pair => new Edit(Stored(pair.Key), pair.Value)).ToList(),
+            ChangeKind.Revert,
+            origin
+        );
+    }
+
+    Dictionary<Key, Feature?> CollectRestorations(IEnumerable<Key> keys)
+    {
         var restore = new Dictionary<Key, Feature?>();
         var pending = new Queue<Key>(keys);
         while (pending.TryDequeue(out var key))
@@ -496,35 +533,44 @@ public class Document
                 if (Find(member.Ref) == null)
                     pending.Enqueue(member.Ref);
         }
+        return restore;
+    }
 
+    void RestoreDeletedVertices(Dictionary<Key, Feature?> restore)
+    {
         // Reinsert individually restored vertices when only deletions changed the node order.
         var restoredNodes = restore
             .Where(pair => pair.Key.Type == Kind.Node && pair.Value != null && Find(pair.Key) == null)
             .Select(pair => pair.Key.Id)
             .ToHashSet();
-        if (restoredNodes.Count > 0)
-        {
-            foreach (var (key, edit) in unsaved)
-            {
-                if (
-                    key.Type != Kind.Way
-                    || restore.ContainsKey(key)
-                    || edit.Before is not { } saved
-                    || edit.After is not { } way
-                    || !saved.Nodes.Any(restoredNodes.Contains)
-                )
-                    continue;
-                bool Deleted(long id) => unsaved.TryGetValue(Key.N(id), out var node) && node.After == null;
-                if (!saved.Nodes.Where(id => !Deleted(id)).SequenceEqual(way.Nodes))
-                    continue;
-                var updated = way with
-                {
-                    Nodes = [.. saved.Nodes.Where(id => restoredNodes.Contains(id) || !Deleted(id))],
-                };
-                restore[key] = SameContent(saved, updated) ? saved : updated;
-            }
-        }
+        if (restoredNodes.Count == 0)
+            return;
 
+        bool StillPresent(long id) => !unsaved.TryGetValue(Key.N(id), out var node) || node.After != null;
+        foreach (var (key, edit) in unsaved)
+        {
+            if (
+                key.Type != Kind.Way
+                || restore.ContainsKey(key)
+                || edit.Before is not { } saved
+                || edit.After is not { } way
+                || !saved.Nodes.Any(restoredNodes.Contains)
+            )
+                continue;
+            // Only splice vertices back if the surviving nodes are in their original order.
+            var surviving = saved.Nodes.Where(StillPresent);
+            if (!surviving.SequenceEqual(way.Nodes))
+                continue;
+            var updated = way with
+            {
+                Nodes = [.. saved.Nodes.Where(id => restoredNodes.Contains(id) || StillPresent(id))],
+            };
+            restore[key] = SameContent(saved, updated) ? saved : updated;
+        }
+    }
+
+    void RemoveInsertedVertices(Dictionary<Key, Feature?> restore)
+    {
         // Plan all reference changes before touching the document.
         var removed = restore.Where(pair => Live(pair.Value) == null).Select(pair => pair.Key).ToHashSet();
         foreach (var parent in removed.SelectMany(Users).Distinct())
@@ -538,10 +584,9 @@ public class Document
             var ids = way.Nodes.Where(id => !removed.Contains(Key.N(id))).ToList();
             if (way.Closed && ids.Count > 0 && ids[0] != ids[^1])
                 ids.Add(ids[0]);
-            if (
-                ids.Distinct().Count() < (way.Closed || (ids.Count > 0 && ids[0] == ids[^1]) ? 3 : 2)
-                || ids.Zip(ids.Skip(1)).Any(p => p.First == p.Second)
-            )
+            var ring = way.Closed || (ids.Count > 0 && ids[0] == ids[^1]);
+            var adjacentDuplicates = ids.Zip(ids.Skip(1)).Any(p => p.First == p.Second);
+            if (ids.Distinct().Count() < (ring ? 3 : 2) || adjacentDuplicates)
                 throw new InvalidOperationException(
                     $"Revert {parent} as a group. Removing this vertex would leave an invalid way."
                 );
@@ -550,11 +595,6 @@ public class Document
             var saved = unsaved.GetValueOrDefault(parent)?.Before;
             restore[parent] = SameContent(saved, updated) ? saved : updated;
         }
-        Record(
-            restore.Select(pair => new Edit(Stored(pair.Key), pair.Value)).ToList(),
-            ChangeKind.Revert,
-            origin
-        );
     }
 
     /// <summary>Undo one step when forward is false or redo one when true. Does nothing if the corresponding stack is empty.</summary>

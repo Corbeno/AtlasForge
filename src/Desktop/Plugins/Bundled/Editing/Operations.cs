@@ -79,12 +79,7 @@ public sealed partial class EditingPlugin
             });
             if (action == bindings.Place || action == bindings.Follow)
                 continue;
-            var group =
-                action.Section == "Selection" && action != bindings.ZoomSelection ? "Select"
-                : action.Section == "Transform"
-                    ? action.Id.StartsWith("Nudge") ? "Nudge"
-                        : "Scale"
-                : "";
+            var group = MenuGroup(action);
             p.FeatureMenu(
                 action.Id,
                 action.Name,
@@ -137,6 +132,15 @@ public sealed partial class EditingPlugin
         });
     }
 
+    string MenuGroup(Shortcut action)
+    {
+        if (bindings.Navigation.Contains(action) && action != bindings.ZoomSelection)
+            return "Select";
+        if (bindings.Nudges.ContainsKey(action))
+            return "Nudge";
+        return bindings.ScaleFactors.ContainsKey(action) ? "Scale" : "";
+    }
+
     bool Available(Shortcut action)
     {
         if (editor.Selected is not { } key || editor.Doc.Find(key) is not { } feature || transform != null)
@@ -150,35 +154,23 @@ public sealed partial class EditingPlugin
             return clipboard.Length > 0;
         if (action == bindings.ZoomSelection || action == bindings.Move || action == bindings.Copy)
             return true;
-        if (action.Section == "Selection")
-        {
-            if (!single)
-                return false;
-            if (key.Type == Kind.Way)
-                return Endpoint(feature, action) != null;
-            var parents = Parents(key);
-            if (action == bindings.CycleParent)
-                return parents.Length > 1;
-            if (action == bindings.Child || parents.Length == 0)
-                return false;
-            if (action == bindings.Parent)
-                return true;
-            var way = parents.FirstOrDefault(w => w.Key == parent) ?? parents[0];
-            var first = way.Nodes[0] == key.Id;
-            var last = way.Nodes[way.Closed ? ^2 : ^1] == key.Id;
-            if (action == bindings.FirstVertex)
-                return !first;
-            if (action == bindings.LastVertex)
-                return !last;
-            return way.Closed || (action == bindings.PreviousVertex ? !first : !last);
-        }
+        if (bindings.Navigation.Contains(action))
+            return single && CanNavigate(feature, action);
+        if (bindings.Nudges.ContainsKey(action))
+            return true;
         if (
-            action.Section == "Transform"
+            bindings.ScaleFactors.ContainsKey(action)
             || action == bindings.Rotate
             || action == bindings.ReflectLong
             || action == bindings.ReflectShort
         )
-            return action.Id.StartsWith("Nudge") || !single || key.Type == Kind.Way;
+            return !single || key.Type == Kind.Way;
+        return CanEdit(action, feature, single);
+    }
+
+    bool CanEdit(Shortcut action, Feature feature, bool single)
+    {
+        var key = feature.Key;
         if (action == bindings.Combine && single)
             return false;
         if (action == bindings.Split && single && key.Type == Kind.Way)
@@ -218,96 +210,90 @@ public sealed partial class EditingPlugin
             return;
         try
         {
-            if (transform != null)
-            {
-                if (action == bindings.Place)
-                    AcceptTransform();
-                return;
-            }
-            if (action == bindings.Place)
-            {
-                if (editor.ActiveTool != Drawing.Select)
-                    Place(KeyModifiers.None, 1);
-                else
-                    editor.Select(PickAt(editor.Mouse, KeyModifiers.None)?.Data.Key);
-                return;
-            }
-            if (action == bindings.Follow)
-            {
-                Follow();
-                return;
-            }
-            if (editor.ActiveTool != Drawing.Select || (editor.Selected == null && action != bindings.Paste))
-                return;
-            if (editor.Selection.Any(k => k.Type == Kind.Relation) && action != bindings.ZoomSelection)
-                return;
-            var edit = new FeatureEdit(editor.Doc, editor.Selection);
-            if (action == bindings.Copy)
-            {
-                clipboard = edit.Nodes()
-                    .Concat(editor.Selection.Select(k => editor.Doc.Items[k]))
-                    .DistinctBy(f => f.Key)
-                    .ToArray();
-                copiedKeys = editor.Selection.ToArray();
-                return;
-            }
-            if (action == bindings.Paste)
-            {
-                if (clipboard.Length == 0)
-                    return;
-                edit.Paste(clipboard, copiedKeys, World);
-            }
-            else if (action == bindings.Continue)
-            {
-                ContinueLine();
-                return;
-            }
-            else if (action == bindings.ReflectLong || action == bindings.ReflectShort)
-                edit.Transform(points => Geo.Reflect(points, action == bindings.ReflectLong));
-            else if (action.Section == "Selection")
-            {
-                NavigateSelection(action);
-                return;
-            }
-            else if (action == bindings.Move || action == bindings.Rotate)
-            {
-                pivot = Shape.Extent(edit.Nodes().Select(n => n.Position)).Center;
-                anchor = World;
-                transform = action;
-                RefreshHint();
-                ShowPreview();
-                return;
-            }
-            else if (!Stage(edit, action))
-            {
-                var more = action.Id.EndsWith("More");
-                var step = (more ? 10 : 1) / editor.Camera.Scale;
-                Point delta = action.Id.Replace("More", "") switch
-                {
-                    nameof(bindings.NudgeUp) => new(0, -step),
-                    nameof(bindings.NudgeDown) => new(0, step),
-                    nameof(bindings.NudgeLeft) => new(-step, 0),
-                    nameof(bindings.NudgeRight) => new(step, 0),
-                    _ => default,
-                };
-                if (delta != default)
-                    edit.Transform(points => points.Select(p => p + delta).ToArray());
-                else
-                    edit.Transform(points =>
-                    {
-                        var center = Shape.Extent(points).Center;
-                        var factor = more ? 1.1 : 1.01;
-                        if (action == bindings.Shrink || action == bindings.ShrinkMore)
-                            factor = 1 / factor;
-                        return points.Select(p => center + (p - center) * factor).ToArray();
-                    });
-            }
-            Save(edit);
+            DispatchOperation(action);
         }
         catch (InvalidOperationException ex)
         {
             _ = editor.Alert(action.Name, ex.Message);
         }
+    }
+
+    void DispatchOperation(Shortcut action)
+    {
+        if (action == bindings.Place)
+        {
+            if (transform != null)
+                AcceptTransform();
+            else if (editor.ActiveTool != Drawing.Select)
+                Place(KeyModifiers.None, 1);
+            else
+                editor.Select(PickAt(editor.Mouse, KeyModifiers.None)?.Data.Key);
+            return;
+        }
+        if (transform != null)
+            return;
+        if (action == bindings.Follow)
+        {
+            Follow();
+            return;
+        }
+        if (editor.ActiveTool != Drawing.Select || (editor.Selected == null && action != bindings.Paste))
+            return;
+        if (editor.Selection.Any(k => k.Type == Kind.Relation) && action != bindings.ZoomSelection)
+            return;
+        if (bindings.Navigation.Contains(action))
+            NavigateSelection(action);
+        else if (action == bindings.Continue)
+            ContinueLine();
+        else
+            EditSelection(action);
+    }
+
+    void EditSelection(Shortcut action)
+    {
+        var edit = new FeatureEdit(editor.Doc, editor.Selection);
+        if (action == bindings.Copy)
+        {
+            clipboard = edit.Nodes()
+                .Concat(editor.Selection.Select(k => editor.Doc.Items[k]))
+                .DistinctBy(f => f.Key)
+                .ToArray();
+            copiedKeys = editor.Selection.ToArray();
+            return;
+        }
+        if (action == bindings.Move || action == bindings.Rotate)
+        {
+            pivot = Shape.Extent(edit.Nodes().Select(n => n.Position)).Center;
+            anchor = World;
+            transform = action;
+            RefreshHint();
+            ShowPreview();
+            return;
+        }
+        if (action == bindings.Paste)
+        {
+            if (clipboard.Length == 0)
+                return;
+            edit.Paste(clipboard, copiedKeys, World);
+        }
+        else if (action == bindings.ReflectLong || action == bindings.ReflectShort)
+            edit.Transform(points => Geo.Reflect(points, action == bindings.ReflectLong));
+        else if (bindings.Nudges.TryGetValue(action, out var pixels))
+        {
+            var delta = pixels * (1 / editor.Camera.Scale);
+            edit.Transform(points => points.Select(p => p + delta).ToArray());
+        }
+        else if (bindings.ScaleFactors.TryGetValue(action, out var factor))
+            edit.Transform(points => ScaleAboutCenter(points, factor));
+        else if (!Stage(edit, action))
+            return;
+        Save(edit);
+    }
+
+    static Point[] ScaleAboutCenter(Point[] points, double factor)
+    {
+        var center = Shape.Extent(points).Center;
+        return points.Select(p => center + (p - center) * factor).ToArray();
     }
 
     bool Stage(FeatureEdit edit, Shortcut action)

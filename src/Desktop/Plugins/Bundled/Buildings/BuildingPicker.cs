@@ -91,179 +91,183 @@ public sealed partial class BuildingsPlugin
             MaxHeight = 480,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
-        void Page(string title)
-        {
-            panel.Children.Clear();
-            var back = Btn("", Home, "chevron", "Back to building types", flat: true);
-            back.Content = new Avalonia.Controls.LayoutTransformControl
-            {
-                LayoutTransform = new Avalonia.Media.RotateTransform(90),
-                Child = Icon("chevron"),
-            };
-            panel.Children.Add(Row(6, back, T(title, 14, bold: true)));
-        }
+        ShowBuildingTypes(panel);
+    }
 
-        void AllTypes()
+    void StartPage(StackPanel panel, string title)
+    {
+        panel.Children.Clear();
+        var back = Btn("", () => ShowBuildingTypes(panel), "chevron", "Back to building types", flat: true);
+        back.Content = new Avalonia.Controls.LayoutTransformControl
         {
-            Page("Building type");
-            var types = new Dictionary<string, Tags>();
-            foreach (
-                var type in new[]
-                {
-                    "yes",
-                    "house",
-                    "detached",
-                    "garage",
-                    "shed",
-                    "apartments",
-                    "commercial",
-                    "industrial",
-                    "residential",
-                    "warehouse",
-                    "barn",
-                    "retail",
-                    "school",
-                    "church",
-                    "roof",
-                }
-            )
-                types[Label(type)] = new() { { "building", type } };
-            if (editor.HasDependency("buildings", "presets"))
-                AddPresets(types);
-            var search = Field("Find a building type");
-            var list = Col(2);
-            void Filter()
+            LayoutTransform = new Avalonia.Media.RotateTransform(90),
+            Child = Icon("chevron"),
+        };
+        panel.Children.Add(Row(6, back, T(title, 14, bold: true)));
+    }
+
+    Dictionary<string, Tags> BuildingTypes()
+    {
+        var types = new Dictionary<string, Tags>();
+        foreach (
+            var type in new[]
             {
-                list.Children.Clear();
-                foreach (var (title, values) in types.OrderBy(pair => pair.Key))
-                {
-                    var text = TagText.Format(values);
-                    if (
-                        !(title + " " + text).Contains(
-                            search.Text?.Trim() ?? "",
-                            StringComparison.OrdinalIgnoreCase
-                        )
-                    )
-                        continue;
-                    list.Children.Add(Choice(title, () => Apply(values), text == TagText.Format(tags), text));
-                }
-                if (list.Children.Count == 0)
-                    list.Children.Add(Note("No matching types"));
+                "yes",
+                "house",
+                "detached",
+                "garage",
+                "shed",
+                "apartments",
+                "commercial",
+                "industrial",
+                "residential",
+                "warehouse",
+                "barn",
+                "retail",
+                "school",
+                "church",
+                "roof",
             }
-            search.TextChanged += (_, _) => Filter();
-            panel.Children.Add(search);
-            panel.Children.Add(new ScrollViewer { Content = list, MaxHeight = 280 });
-            Filter();
-            search.Focus();
-        }
+        )
+            types[Label(type)] = new() { { "building", type } };
+        if (editor.HasDependency("buildings", "presets"))
+            AddPresets(types);
+        return types;
+    }
 
-        void Edit()
+    void ShowAllTypes(StackPanel panel)
+    {
+        StartPage(panel, "Building type");
+        var types = BuildingTypes().OrderBy(pair => pair.Key).ToArray();
+        var selected = TagText.Format(tags);
+        var search = Field("Find a building type");
+        var list = Col(2);
+        void Filter()
         {
-            Page("Default tags");
-            var draft = Field("key=value", TagText.Format(tags));
-            draft.AcceptsReturn = true;
-            draft.Height = 110;
-            draft.VerticalContentAlignment = VerticalAlignment.Top;
-            var name = Field("Save as a preset (optional)");
-            var error = Note("");
-            error.Foreground = Palette.Warn;
-            error.IsVisible = false;
-            void Accept()
+            list.Children.Clear();
+            var query = search.Text?.Trim() ?? "";
+            foreach (var (title, values) in types)
             {
-                var message = Parse(draft.Text ?? "", out var values);
-                if (message != null)
-                {
-                    error.Text = message;
-                    error.IsVisible = true;
-                    return;
-                }
-                var key = name.Text?.Trim() ?? "";
-                if (key.Length > 0)
-                {
-                    saved[key] = TagText.Format(values);
-                    editor.SetPreference("buildings.configurations", saved);
-                }
-                Apply(values);
+                var text = TagText.Format(values);
+                if ((title + " " + text).Contains(query, StringComparison.OrdinalIgnoreCase))
+                    list.Children.Add(Choice(title, () => Apply(values), text == selected, text));
             }
-            var apply = Btn("Apply", Accept, accent: true);
-            name.TextChanged += (_, _) =>
-                apply.Content = T(
-                    string.IsNullOrWhiteSpace(name.Text) ? "Apply"
-                        : saved.ContainsKey(name.Text.Trim()) ? "Update preset and apply"
-                        : "Save preset and apply",
-                    color: Palette.Deep,
-                    bold: true
-                );
-            apply.HorizontalAlignment = HorizontalAlignment.Stretch;
-            panel.Children.Add(Col(8, Note("One key=value per line"), draft, name, error, apply));
+            if (list.Children.Count == 0)
+                list.Children.Add(Note("No matching types"));
         }
+        search.TextChanged += (_, _) => Filter();
+        panel.Children.Add(search);
+        panel.Children.Add(new ScrollViewer { Content = list, MaxHeight = 280 });
+        Filter();
+        search.Focus();
+    }
 
-        void Home()
+    void ShowTagEditor(StackPanel panel)
+    {
+        StartPage(panel, "Default tags");
+        var draft = Field("key=value", TagText.Format(tags));
+        draft.AcceptsReturn = true;
+        draft.Height = 110;
+        draft.VerticalContentAlignment = VerticalAlignment.Top;
+        var name = Field("Save as a preset (optional)");
+        var error = Note("");
+        error.Foreground = Palette.Warn;
+        error.IsVisible = false;
+        var apply = Btn("Apply", () => AcceptTags(draft, name, error), accent: true);
+        name.TextChanged += (_, _) =>
+            apply.Content = T(ApplyLabel(name.Text?.Trim() ?? ""), color: Palette.Deep, bold: true);
+        apply.HorizontalAlignment = HorizontalAlignment.Stretch;
+        panel.Children.Add(Col(8, Note("One key=value per line"), draft, name, error, apply));
+    }
+
+    string ApplyLabel(string key)
+    {
+        if (key.Length == 0)
+            return "Apply";
+        return saved.ContainsKey(key) ? "Update preset and apply" : "Save preset and apply";
+    }
+
+    void AcceptTags(TextBox draft, TextBox name, TextBlock error)
+    {
+        var message = Parse(draft.Text ?? "", out var values);
+        if (message != null)
         {
-            panel.Children.Clear();
-            Button TypeButton(string type) =>
-                Choice(
-                    Label(type),
-                    () => Apply(new() { { "building", type } }),
-                    tags.Count == 1 && tags["building"] == type,
-                    "building=" + type
-                );
-            var common = Col(
-                2,
-                Columns("*,*", TypeButton("yes"), TypeButton("house")),
-                Columns("*,*", TypeButton("garage"), TypeButton("shed")),
-                Columns("*,*", TypeButton("apartments"), TypeButton("commercial"))
+            error.Text = message;
+            error.IsVisible = true;
+            return;
+        }
+        var key = name.Text?.Trim() ?? "";
+        if (key.Length > 0)
+        {
+            saved[key] = TagText.Format(values);
+            editor.SetPreference("buildings.configurations", saved);
+        }
+        Apply(values);
+    }
+
+    void ShowBuildingTypes(StackPanel panel)
+    {
+        panel.Children.Clear();
+        Button TypeButton(string type) =>
+            Choice(
+                Label(type),
+                () => Apply(new() { { "building", type } }),
+                tags.Count == 1 && tags["building"] == type,
+                "building=" + type
             );
-            var more = Btn("All types", AllTypes, flat: true);
-            more.Content = T("All types", color: Palette.Mint, bold: true);
-            var heading = Section("Building type");
-            heading.Margin = new(8, 0);
-            panel.Children.Add(Columns("*,Auto", heading, more));
-            panel.Children.Add(common);
-            if (saved.Count > 0)
-            {
-                var savedTitle = Section("Saved");
-                savedTitle.Margin = new(8, 3, 0, 0);
-                panel.Children.Add(savedTitle);
-                var list = Col(2);
-                foreach (var (key, data) in saved.OrderBy(pair => pair.Key))
-                {
-                    if (Parse(data, out var values) != null)
-                        continue;
-                    var remove = Btn(
-                        "",
-                        () =>
-                        {
-                            saved.Remove(key);
-                            editor.SetPreference("buildings.configurations", saved);
-                            Home();
-                        },
-                        "close",
-                        "Remove " + key,
-                        flat: true
-                    );
-                    list.Children.Add(
-                        Columns(
-                            "*,Auto",
-                            Choice(key, () => Apply(values), data == TagText.Format(tags), data),
-                            remove
-                        )
-                    );
-                }
-                panel.Children.Add(new ScrollViewer { Content = list, MaxHeight = 112 });
-            }
-            panel.Children.Add(Rule());
-            var edit = Btn("Edit tags", Edit, "tag", TagText.Format(tags), flat: true);
-            var summary = T(
-                "building=" + tags["building"] + (tags.Count > 1 ? " +" + (tags.Count - 1) : ""),
-                12,
-                Palette.Muted
+        var common = Col(
+            2,
+            Columns("*,*", TypeButton("yes"), TypeButton("house")),
+            Columns("*,*", TypeButton("garage"), TypeButton("shed")),
+            Columns("*,*", TypeButton("apartments"), TypeButton("commercial"))
+        );
+        var more = Btn("All types", () => ShowAllTypes(panel), flat: true);
+        more.Content = T("All types", color: Palette.Mint, bold: true);
+        var heading = Section("Building type");
+        heading.Margin = new(8, 0);
+        panel.Children.Add(Columns("*,Auto", heading, more));
+        panel.Children.Add(common);
+        if (saved.Count > 0)
+            AddSavedTypes(panel);
+        panel.Children.Add(Rule());
+        var edit = Btn("Edit tags", () => ShowTagEditor(panel), "tag", TagText.Format(tags), flat: true);
+        var summary = T(
+            "building=" + tags["building"] + (tags.Count > 1 ? " +" + (tags.Count - 1) : ""),
+            12,
+            Palette.Muted
+        );
+        summary.HorizontalAlignment = HorizontalAlignment.Right;
+        summary.Margin = new(0, 0, 8, 0);
+        panel.Children.Add(Columns("Auto,*", edit, summary));
+    }
+
+    void AddSavedTypes(StackPanel panel)
+    {
+        var savedTitle = Section("Saved");
+        savedTitle.Margin = new(8, 3, 0, 0);
+        panel.Children.Add(savedTitle);
+        var list = Col(2);
+        foreach (var (key, data) in saved.OrderBy(pair => pair.Key))
+        {
+            if (Parse(data, out var values) != null)
+                continue;
+            var remove = Btn("", () => RemoveSavedType(panel, key), "close", "Remove " + key, flat: true);
+            list.Children.Add(
+                Columns(
+                    "*,Auto",
+                    Choice(key, () => Apply(values), data == TagText.Format(tags), data),
+                    remove
+                )
             );
-            summary.HorizontalAlignment = HorizontalAlignment.Right;
-            summary.Margin = new(0, 0, 8, 0);
-            panel.Children.Add(Columns("Auto,*", edit, summary));
         }
-        Home();
+        panel.Children.Add(new ScrollViewer { Content = list, MaxHeight = 112 });
+    }
+
+    void RemoveSavedType(StackPanel panel, string key)
+    {
+        saved.Remove(key);
+        editor.SetPreference("buildings.configurations", saved);
+        ShowBuildingTypes(panel);
     }
 
     // Keep optional assembly references out of the picker when Presets is disabled.

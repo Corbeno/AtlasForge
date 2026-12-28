@@ -917,75 +917,83 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
 
     async Task ExerciseLocalSearch()
     {
+        await CheckBuildingSearch();
+        CheckSearchHistory();
+        await WatchBenches();
+        var (bench, named, count) = await LoadMatchingBenches();
+        await CheckGroupEdit(bench, named);
+        CheckSelectionAcrossZoom(count);
+        await CheckSearchCancellation(bench, count);
+    }
+
+    LocalSearchDialog OpenSearch()
+    {
+        var key = new KeyEventArgs { Key = Avalonia.Input.Key.F, KeyModifiers = KeyModifiers.Control };
+        if (!DispatchShortcut(ShortcutScope.Map, key))
+            throw new Exception("Ctrl+F did not open local search.");
+        var search = OwnedWindows.OfType<LocalSearchDialog>().Single();
+        search.UpdateLayout();
+        return search;
+    }
+
+    static async Task SubmitSearch(LocalSearchDialog dialog, string query)
+    {
+        dialog.query.Text = query;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        dialog.Closed += (_, _) => done.TrySetResult();
+        dialog.submit.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    async Task CheckBuildingSearch()
+    {
         var expected = Doc.Items.Values.Where(f => f.Get("building") == "yes").Select(f => f.Key).ToHashSet();
-        LocalSearchDialog OpenSearch()
-        {
-            var key = new KeyEventArgs { Key = Avalonia.Input.Key.F, KeyModifiers = KeyModifiers.Control };
-            if (!DispatchShortcut(ShortcutScope.Map, key))
-                throw new Exception("Ctrl+F did not open local search.");
-            var search = OwnedWindows.OfType<LocalSearchDialog>().Single();
-            search.UpdateLayout();
-            return search;
-        }
-        static async Task Submit(LocalSearchDialog dialog, string query)
-        {
-            ((StackPanel)dialog.Content!).Children.OfType<TextBox>().Single().Text = query;
-            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            dialog.Closed += (_, _) => done.TrySetResult();
-            var select = dialog
-                .GetVisualDescendants()
-                .OfType<Button>()
-                .Single(b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Select"));
-            select.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        }
-        static CheckBox Keep(LocalSearchDialog dialog) =>
-            dialog
-                .GetVisualDescendants()
-                .OfType<CheckBox>()
-                .Single(box => box.Content as string == "Keep searching");
         var dialog = OpenSearch();
-        if (Keep(dialog).IsChecked != false)
+        if (dialog.keep.IsChecked != false)
             throw new Exception("Keep searching must start off.");
-        await Submit(dialog, "building=yes");
+        await SubmitSearch(dialog, "building=yes");
         if (expected.Count == 0 || !expected.SetEquals(Selection))
             throw new Exception("Local tag search returned the wrong buildings.");
         Program.Log($"Ctrl+F selected all {Selection.Count} matching buildings.");
         CheckSelectionOverlay();
         Select(null);
+    }
+
+    void CheckSearchHistory()
+    {
         var draft = OpenSearch();
-        var input = ((StackPanel)draft.Content!).Children.OfType<TextBox>().Single();
-        if (input.Text != "building=yes")
+        if (draft.query.Text != "building=yes")
             throw new Exception("Local search did not restore the last query.");
-        input.Text = "name~";
-        draft.GetVisualDescendants().OfType<ComboBox>().Single().SelectedIndex = (int)SelectionMode.Keep;
+        draft.query.Text = "name~";
+        draft.mode.SelectedIndex = (int)SelectionMode.Keep;
         draft.Close();
         var reopened = OpenSearch();
-        input = ((StackPanel)reopened.Content!).Children.OfType<TextBox>().Single();
-        var mode = reopened.GetVisualDescendants().OfType<ComboBox>().Single();
-        if (input.Text != "name~" || mode.SelectedIndex != (int)SelectionMode.Keep)
+        if (reopened.query.Text != "name~" || reopened.mode.SelectedIndex != (int)SelectionMode.Keep)
             throw new Exception("Local search lost the draft or selection mode.");
-        var arrow = (Button)input.InnerRightContent!;
-        arrow.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        var menu = (MenuFlyout)Avalonia.Controls.Primitives.FlyoutBase.GetAttachedFlyout(input)!;
-        if (!menu.IsOpen || arrow.Bounds.Width == 0)
+        reopened.recent.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        var menu = reopened.menu;
+        if (!menu.IsOpen || reopened.recent.Bounds.Width == 0)
             throw new Exception("Search history dropdown did not open.");
-        var item = (MenuItem)menu.Items[0]!;
+        var item = menu.Items.OfType<MenuItem>().First();
         item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
-        if (input.Text != "building=yes" || mode.SelectedIndex != 0 || Selection.Count != 0)
+        if (reopened.query.Text != "building=yes" || reopened.mode.SelectedIndex != 0 || Selection.Count != 0)
             throw new Exception("Search history did not restore the query and mode without selecting.");
         menu.Hide();
         reopened.Close();
         Program.Log("Local search draft, selection mode and history dropdown passed.");
-        async Task WatchBenches()
-        {
-            var live = OpenSearch();
-            if (Keep(live).IsChecked != false)
-                throw new Exception("A stopped search was still active.");
-            Keep(live).IsChecked = true;
-            await Submit(live, "type:node amenity=bench");
-        }
-        await WatchBenches();
+    }
+
+    async Task WatchBenches()
+    {
+        var live = OpenSearch();
+        if (live.keep.IsChecked != false)
+            throw new Exception("A stopped search was still active.");
+        live.keep.IsChecked = true;
+        await SubmitSearch(live, "type:node amenity=bench");
+    }
+
+    async Task<(Feature Bench, Feature Named, TextBlock Count)> LoadMatchingBenches()
+    {
         var bench = new Feature(Key.N(9000001), 1, new Point(100, 100), [], new() { ["amenity"] = "bench" });
         await MergeAsync([bench, new Feature(Key.N(9000002), 1, new Point(101, 101), [])], default);
         for (int i = 0; i < 80 && Selected == null; i++)
@@ -1003,37 +1011,18 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
             await Task.Delay(50);
         if (count.Text != "2 selected" || Selection.Count != 2)
             throw new Exception("Selection count failed to follow new matches.");
+        return (bench, named, count);
+    }
+
+    async Task CheckGroupEdit(Feature bench, Feature named)
+    {
         UpdateLayout();
         var multiple = this.GetVisualDescendants().OfType<MultiTagForm>().Single();
         if (Required<TagsPlugin>().tagForm != null)
             throw new Exception("Single-feature editor appeared for a group.");
         var fields = multiple.GetVisualDescendants().OfType<TextBox>().ToArray();
         var mixed = fields.Single(f => ToolTip.GetTip(f) as string == "name");
-        if (!string.IsNullOrEmpty(mixed.Text) || mixed.Watermark != "Multiple values")
-            throw new Exception("Partially tagged selection needs a mixed value.");
-        var choose = (Button)mixed.InnerRightContent!;
-        choose.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        var values = (MenuFlyout)Avalonia.Controls.Primitives.FlyoutBase.GetAttachedFlyout(mixed)!;
-        await Task.Delay(100);
-        var value = (MenuItem)values.Items[0]!;
-        var rendered = value
-            .GetVisualDescendants()
-            .OfType<TextBlock>()
-            .FirstOrDefault(t => t.Text == "Park bench");
-        if (
-            rendered == null
-            || !rendered.IsAttachedToVisualTree()
-            || !rendered.IsEffectivelyVisible
-            || rendered.Bounds.Width <= 0
-        )
-            throw new Exception("The multi-selection value was missing from the open dropdown.");
-        value.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
-        values.Hide();
-        if (mixed.Text != "Park bench" || !HasPendingEdits)
-            throw new Exception("Picking an existing value must stage it for the group.");
-        mixed.Clear();
-        if (HasPendingEdits)
-            throw new Exception("Clearing the mixed field must restore the individual values.");
+        await CheckMixedName(mixed);
         var added = fields.Single(f => f.AcceptsReturn);
         added.Text = "material=wood";
         UpdateLayout();
@@ -1063,6 +1052,41 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         if (Selection.Any(k => Doc.Items[k].Tags.ContainsKey("material")))
             throw new Exception("Group tags were not undone together.");
         Program.Log("Live selection count, mixed tags, group edit and undo passed.");
+    }
+
+    async Task CheckMixedName(TextBox mixed)
+    {
+        if (!string.IsNullOrEmpty(mixed.Text) || mixed.Watermark != "Multiple values")
+            throw new Exception("Partially tagged selection needs a mixed value.");
+        if (mixed.InnerRightContent is not Button choose)
+            throw new Exception("Missing mixed-value dropdown button.");
+        choose.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        if (Avalonia.Controls.Primitives.FlyoutBase.GetAttachedFlyout(mixed) is not MenuFlyout values)
+            throw new Exception("Missing mixed-value menu.");
+        await Task.Delay(100);
+        var value = values.Items.OfType<MenuItem>().First();
+        var rendered = value
+            .GetVisualDescendants()
+            .OfType<TextBlock>()
+            .FirstOrDefault(t => t.Text == "Park bench");
+        if (
+            rendered == null
+            || !rendered.IsAttachedToVisualTree()
+            || !rendered.IsEffectivelyVisible
+            || rendered.Bounds.Width <= 0
+        )
+            throw new Exception("The multi-selection value was missing from the open dropdown.");
+        value.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        values.Hide();
+        if (mixed.Text != "Park bench" || !HasPendingEdits)
+            throw new Exception("Picking an existing value must stage it for the group.");
+        mixed.Clear();
+        if (HasPendingEdits)
+            throw new Exception("Clearing the mixed field must restore the individual values.");
+    }
+
+    void CheckSelectionAcrossZoom(TextBlock count)
+    {
         var selectedBeforeZoom = Selection;
         var detailZoom = Camera.Zoom;
         // The synthetic map normally stays in local-file mode at every zoom.
@@ -1084,6 +1108,10 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
         if (Camera.Overview || Selection != selectedBeforeZoom || !sidebar.IsVisible)
             throw new Exception("Returning to detail lost the selection or inspector.");
         Program.Log("Multi-selection, count and inspector survived overview zoom.");
+    }
+
+    async Task CheckSearchCancellation(Feature bench, TextBlock count)
+    {
         var stop = this.GetVisualDescendants()
             .OfType<Button>()
             .Single(b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Stop searching"));

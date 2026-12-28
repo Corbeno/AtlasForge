@@ -31,12 +31,37 @@ public sealed partial class EditingPlugin
         editor.View();
     }
 
+    // The final node of a closed way repeats its first vertex.
+    static int VertexCount(Feature way) => way.Nodes.Length - (way.Closed ? 1 : 0);
+
+    bool CanNavigate(Feature feature, Shortcut action)
+    {
+        var key = feature.Key;
+        if (key.Type == Kind.Way)
+            return Endpoint(feature, action) != null;
+        var parents = Parents(key);
+        if (action == bindings.CycleParent)
+            return parents.Length > 1;
+        if (action == bindings.Child || parents.Length == 0)
+            return false;
+        if (action == bindings.Parent)
+            return true;
+        var way = parents.FirstOrDefault(w => w.Key == parent) ?? parents[0];
+        var first = way.Nodes[0] == key.Id;
+        var last = way.Nodes[VertexCount(way) - 1] == key.Id;
+        if (action == bindings.FirstVertex)
+            return !first;
+        if (action == bindings.LastVertex)
+            return !last;
+        return way.Closed || (action == bindings.PreviousVertex ? !first : !last);
+    }
+
     Key? Endpoint(Feature way, Shortcut action)
     {
         if (way.Nodes.Length == 0)
             return null;
         if (action == bindings.LastVertex)
-            return editor.Doc.Find(Key.N(way.Nodes[way.Closed ? ^2 : ^1]))?.Key;
+            return editor.Doc.Find(Key.N(way.Nodes[VertexCount(way) - 1]))?.Key;
         return action == bindings.Child || action == bindings.FirstVertex
             ? editor.Doc.Find(Key.N(way.Nodes[0]))?.Key
             : null;
@@ -79,7 +104,7 @@ public sealed partial class EditingPlugin
             editor.Surface.InvalidateVisual();
             return;
         }
-        var count = way.Nodes.Length - (way.Closed ? 1 : 0);
+        var count = VertexCount(way);
         int i = way.Nodes.IndexOf(key.Id);
         i =
             action == bindings.FirstVertex ? 0
