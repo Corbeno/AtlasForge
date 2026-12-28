@@ -3,6 +3,43 @@ namespace AtlasForge.Tests;
 public class RenderingTests
 {
     [Theory]
+    [InlineData(0, true, StrokeLayer.Outline)]
+    [InlineData(6, false, StrokeLayer.Road)]
+    [InlineData(6, true, StrokeLayer.Arterial)]
+    public void MeshPacksStrokesAndPointPatternsInLayerOrder(float outer, bool arterial, StrokeLayer layer)
+    {
+        var doc = new Document();
+        var vertex = doc.Node(new(10, 20));
+        var tagged = doc.Node(new(30, 40)) with
+        {
+            Tags = new Dictionary<string, string> { ["natural"] = "tree" },
+        };
+        var way = doc.Way([vertex.Key.Id, tagged.Key.Id], false);
+        var line = new Shape(way, [vertex.Position, tagged.Position], new Rect(10, 20, 20, 20));
+        var mesh = Mesh.Build(
+            default,
+            [
+                new Shape(tagged, [tagged.Position], default),
+                line,
+                new Shape(vertex, [vertex.Position], default),
+            ],
+            _ => new FeatureStyle { Stroke = new(0, 3, Outer: outer, Arterial: arterial), Size = 8 }
+        );
+
+        Stroke SingleStroke(StrokeLayer group)
+        {
+            int i = (int)group;
+            return Assert.Single(mesh.Lines[mesh.Starts[i]..mesh.Starts[i + 1]]);
+        }
+        Assert.Equal(outer == 0 ? 3 : 4, mesh.Lines.Length);
+        if (outer > 0)
+            Assert.Equal(outer, SingleStroke(StrokeLayer.Casing).Width);
+        Assert.Equal(3, SingleStroke(layer).Width);
+        Assert.Equal(-1, SingleStroke(StrokeLayer.Vertex).Dash);
+        Assert.Equal(-2, SingleStroke(StrokeLayer.TaggedPoint).Dash);
+    }
+
+    [Theory]
     [InlineData(15.5, 24)]
     [InlineData(19, 24)]
     [InlineData(20.5, 39)]

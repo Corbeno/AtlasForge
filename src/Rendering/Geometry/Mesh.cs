@@ -155,17 +155,125 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
         IReadOnlyList<MeshLayer>? extra = null
     )
     {
-        var origin = cell.Origin;
-        var layers = Enumerable
-            .Range(0, Layers + (extra?.Count ?? 0))
-            .Select(_ => new List<Stroke>())
-            .ToArray();
-        List<(int Priority, int FillEnd, int OutlineEnd)> areaLayers = new();
-        List<Stroke> areaOutlines = new();
-        List<Fill> fills = new();
-        List<(Shape, int)> rings = new();
-        List<Label> labels = new();
-        Rect bounds = new(origin, new Size(Cell.Span, Cell.Span));
+        var builder = new MeshBuilder(cell, extra?.Count ?? 0);
+        foreach (
+            var shape in features
+                .OrderBy(s => s.AreaPriority)
+                .ThenByDescending(s => s.Box.Width * s.Box.Height)
+        )
+            builder.AddFeature(shape, styleFor(shape));
+        if (extra != null)
+            builder.AddExtraLayers(cell, features, extra);
+        return builder.Build();
+    }
+
+    sealed class MeshBuilder
+    {
+        // VectorMap's line fragment shader reads negative dash lengths as point types.
+        const float VertexPattern = -1;
+        const float TaggedPointPattern = -2;
+        readonly Point origin;
+        readonly List<Stroke>[] layers;
+        Rect bounds;
+
+        readonly List<(int Priority, int FillEnd, int OutlineEnd)> areaLayers = new();
+        readonly List<Stroke> areaOutlines = new();
+        readonly List<Fill> fills = new();
+        readonly List<(Shape, int)> rings = new();
+        readonly List<Label> labels = new();
+
+        public MeshBuilder(Cell cell, int extraCount)
+        {
+            origin = cell.Origin;
+            layers = Enumerable.Range(0, Layers + extraCount).Select(_ => new List<Stroke>()).ToArray();
+            bounds = new(origin, new Size(Cell.Span, Cell.Span));
+        }
+
+        public void AddFeature(Shape shape, FeatureStyle paint)
+        {
+            bounds = bounds.Union(shape.Box.Inflate(0.1));
+            if (paint.Label is { Length: > 0 } name)
+                labels.Add(
+                    new(shape.Data.Key, Label.Anchor(shape), name, paint.Priority)
+                    {
+                        Marker = paint.Marker,
+                        MarkerRadius = paint.Size / 2d,
+                        Gap = paint.LabelGap,
+                    }
+                );
+            if (shape.Points.Length == 1)
+            {
+                AddPoint(shape, paint);
+                return;
+            }
+            if (shape.IsArea)
+            {
+                Triangulate(shape.Points, origin, Rgb(paint.Fill), fills);
+                rings.Add((shape, fills.Count));
+            }
+            AddStrokes(shape, paint.Stroke);
+            if (shape.IsArea)
+                RecordAreaLayer(shape.AreaPriority);
+        }
+
+        void AddPoint(Shape shape, FeatureStyle paint)
+        {
+            if (shape.HoverOnly)
+                return;
+            var point = shape.Points[0];
+            if (shape.Data.Tags.Count == 0)
+                Line(StrokeLayer.Vertex, point, point, paint.Size, paint.Point, VertexPattern);
+            else
+                Line(StrokeLayer.TaggedPoint, point, point, paint.Size, paint.Point, TaggedPointPattern);
+        }
+
+        void AddStrokes(Shape shape, PenStyle style)
+        {
+            var points = shape.Points;
+            var layer = ResolveLayer(style);
+            float distance = 0;
+            for (int i = 1; i < points.Length; i++)
+            {
+                if (style.Outer > 0)
+                    Line(
+                        StrokeLayer.Casing,
+                        points[i - 1],
+                        points[i],
+                        style.Outer,
+                        style.Casing,
+                        areaStroke: shape.IsArea
+                    );
+                Line(
+                    layer,
+                    points[i - 1],
+                    points[i],
+                    style.Width,
+                    style.Color,
+                    style.Dash,
+                    distance,
+                    shape.IsArea
+                );
+                if (style.Dash > 0)
+                    distance += (float)(points[i] - points[i - 1]).ToVector().Length;
+            }
+        }
+
+        static StrokeLayer ResolveLayer(PenStyle style)
+        {
+            if (style.Outer == 0)
+                return StrokeLayer.Outline;
+            return style.Arterial ? StrokeLayer.Arterial : StrokeLayer.Road;
+        }
+
+        void RecordAreaLayer(int priority)
+        {
+            var layer = (priority, fills.Count, areaOutlines.Count);
+            if (areaLayers.Count > 0 && areaLayers[^1].Priority == priority)
+                areaLayers[^1] = layer;
+            else
+                areaLayers.Add(layer);
+        }
+
         void Line(
             StrokeLayer layer,
             Point a,
@@ -183,96 +291,32 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
                 new((float)a.X, (float)a.Y, (float)b.X, (float)b.Y, width, Rgb(color), dash, distance)
             );
         }
-        foreach (
-            var s in features.OrderBy(s => s.AreaPriority).ThenByDescending(s => s.Box.Width * s.Box.Height)
-        )
+
+        public void AddExtraLayers(Cell cell, Shape[] features, IReadOnlyList<MeshLayer> extra)
         {
-            var f = s.Data;
-            var pts = s.Points;
-            var paint = styleFor(s);
-            bounds = bounds.Union(s.Box.Inflate(0.1));
-            if (paint.Label is { Length: > 0 } name)
-                labels.Add(
-                    new(f.Key, Label.Anchor(s), name, paint.Priority)
-                    {
-                        Marker = paint.Marker,
-                        MarkerRadius = paint.Size / 2d,
-                        Gap = paint.LabelGap,
-                    }
-                );
-            if (pts.Length == 1)
-            {
-                if (s.HoverOnly)
-                    continue;
-                if (f.Tags.Count == 0)
-                    Line(StrokeLayer.Vertex, pts[0], pts[0], paint.Size, paint.Point, -1);
-                else
-                {
-                    Line(StrokeLayer.TaggedPoint, pts[0], pts[0], paint.Size, paint.Point, -2);
-                }
-                continue;
-            }
-            if (s.IsArea)
-            {
-                Triangulate(pts, origin, Rgb(paint.Fill), fills);
-                rings.Add((s, fills.Count));
-            }
-            var style = paint.Stroke;
-            float distance = 0;
-            for (int i = 1; i < pts.Length; i++)
-            {
-                if (style.Outer > 0)
-                    Line(
-                        StrokeLayer.Casing,
-                        pts[i - 1],
-                        pts[i],
-                        style.Outer,
-                        style.Casing,
-                        areaStroke: s.IsArea
-                    );
-                Line(
-                    style.Outer == 0 ? StrokeLayer.Outline
-                        : style.Arterial ? StrokeLayer.Arterial
-                        : StrokeLayer.Road,
-                    pts[i - 1],
-                    pts[i],
-                    style.Width,
-                    style.Color,
-                    style.Dash,
-                    distance,
-                    s.IsArea
-                );
-                if (style.Dash > 0)
-                    distance += (float)(pts[i] - pts[i - 1]).ToVector().Length;
-            }
-            if (s.IsArea)
-            {
-                var layer = (s.AreaPriority, fills.Count, areaOutlines.Count);
-                if (areaLayers.Count > 0 && areaLayers[^1].Priority == s.AreaPriority)
-                    areaLayers[^1] = layer;
-                else
-                    areaLayers.Add(layer);
-            }
-        }
-        if (extra != null)
             for (int i = 0; i < extra.Count; i++)
                 foreach (var line in extra[i].Build(cell, features))
                 {
                     bounds = bounds.Union(new Rect(line.A, line.B).Normalize().Inflate(0.1));
                     Line((StrokeLayer)(Layers + i), line.A, line.B, line.Width, line.Color, line.Dash);
                 }
-        var starts = new int[layers.Length + 1];
-        for (int i = 0; i < layers.Length; i++)
-            starts[i + 1] = starts[i] + layers[i].Count;
-        var lines = new Stroke[starts[^1]];
-        for (int i = 0; i < layers.Length; i++)
-            layers[i].CopyTo(lines, starts[i]);
-        return new(bounds, fills.ToArray(), lines, starts, labels.ToArray())
+        }
+
+        public Mesh Build()
         {
-            FillRings = rings.ToArray(),
-            AreaOutlines = areaOutlines.ToArray(),
-            AreaLayers = areaLayers.ToArray(),
-        };
+            var starts = new int[layers.Length + 1];
+            for (int i = 0; i < layers.Length; i++)
+                starts[i + 1] = starts[i] + layers[i].Count;
+            var lines = new Stroke[starts[^1]];
+            for (int i = 0; i < layers.Length; i++)
+                layers[i].CopyTo(lines, starts[i]);
+            return new(bounds, fills.ToArray(), lines, starts, labels.ToArray())
+            {
+                FillRings = rings.ToArray(),
+                AreaOutlines = areaOutlines.ToArray(),
+                AreaLayers = areaLayers.ToArray(),
+            };
+        }
     }
 
     static void Triangulate(
