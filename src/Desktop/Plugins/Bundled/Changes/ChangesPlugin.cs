@@ -18,7 +18,7 @@ public sealed class ChangesPlugin : IAtlasPlugin
     readonly HashSet<Key> expanded = new();
     readonly AvaloniaList<Change> rows = new();
     readonly ListBox list = new() { Background = Theme.Base, BorderThickness = new(0) };
-    bool reviewing;
+    const string DockId = "changes.panel";
     readonly Grid panel = new() { RowDefinitions = new("Auto,*,Auto") };
     IVertexDisplay? vertices;
     ChangeOverlay overlay = null!;
@@ -45,7 +45,14 @@ public sealed class ChangesPlugin : IAtlasPlugin
                 vertices.Changed += overlay.InvalidateVisual;
             BuildPanel();
         });
-        p.Panel("changes.panel", _ => reviewing, _ => panel);
+        p.Dock(
+            DockId,
+            "Changes",
+            DockSide.Right,
+            _ => panel,
+            initiallyVisible: false,
+            close: _ => TogglePanel()
+        );
         p.Add("changes.overlay", UiSlot.Map, _ => overlay);
         p.Add("changes.review", UiSlot.Status, e =>
         {
@@ -80,10 +87,10 @@ public sealed class ChangesPlugin : IAtlasPlugin
 
     void TogglePanel()
     {
-        if (!reviewing && !editor.ApplyPendingEdits())
+        var show = !editor.IsDockActive(DockId);
+        if (show && !editor.ApplyPendingEdits())
             return;
-        reviewing = !reviewing;
-        editor.RefreshPanels(panel);
+        editor.SetDockVisible(DockId, show);
     }
 
     void BuildPanel()
@@ -101,12 +108,7 @@ public sealed class ChangesPlugin : IAtlasPlugin
             overlay.ShowAll = enabled;
             overlay.InvalidateVisual();
         });
-        var header = Col(
-            5,
-            Columns("*,Auto", heading, Btn("", TogglePanel, "close", "Close changes", flat: true)),
-            toggle,
-            legend
-        );
+        var header = Col(5, heading, toggle, legend);
         header.Margin = new(16, 9, 10, 12);
         panel.Children.Add(header);
         list.ItemsSource = rows;
@@ -125,7 +127,6 @@ public sealed class ChangesPlugin : IAtlasPlugin
         };
         panel.DetachedFromVisualTree += (_, _) =>
         {
-            reviewing = false;
             overlay.IsVisible = false;
             overlay.Clear();
             geometry = null;

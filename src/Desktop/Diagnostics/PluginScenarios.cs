@@ -31,11 +31,207 @@ partial class SmokeEditor
             }
             await ExerciseIndividualPlugins(Isolated);
             CheckFailedSource(Isolated());
+            CheckDockRestart(scratch.FullName);
             await ExerciseDisabledShell(Isolated());
         }
         finally
         {
             scratch.Delete(true);
+        }
+    }
+
+    sealed class LayoutProbe : IAtlasPlugin
+    {
+        public bool ShowSidebar { get; set; }
+
+        public void Configure(PluginBuilder p)
+        {
+            p.Panel("layout.sidebar", _ => ShowSidebar, _ => Ui.Note("Sidebar"));
+            p.Dock("layout.first", "First", DockSide.Left, _ => Ui.Note("First"));
+            p.Dock("layout.second", "Second", DockSide.Left, _ => Ui.Note("Second"), initiallyVisible: false);
+            p.Dock("layout.hidden", "Hidden", DockSide.Bottom, _ => Ui.Note("Hidden"));
+            p.Dock(
+                "layout.transfer",
+                "Transfer",
+                DockSide.Right,
+                _ => Ui.Note("Transfer"),
+                close: e => e.SetDockVisible("layout.transfer", false)
+            );
+            p.Dock(
+                "layout.float",
+                "Floating",
+                DockSide.Right,
+                _ => Ui.Note("Floating"),
+                initiallyVisible: false,
+                initiallyFloating: true
+            );
+        }
+    }
+
+    static void CheckDockRestart(string folder)
+    {
+        SmokeEditor Open()
+        {
+            var store = new PluginStore(folder, defaultsOnly: true, includeBundled: false);
+            store.Entries.Add(new PluginEntry("layout", "Layout", () => new LayoutProbe()));
+            var window = new SmokeEditor(store, new PluginPreferences(Path.Combine(folder, "layout.json")))
+            {
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Position = new(-7100, -7100),
+            };
+            window.Show();
+            window.UpdateLayout();
+            return window;
+        }
+
+        var first = Open();
+        try
+        {
+            first.SetDockVisible("layout.hidden", false);
+            first.SetDockVisible("layout.float", true);
+            first.SetDockVisible("layout.second", true);
+            first.SetDockVisible("layout.first", true);
+            first.UpdateLayout();
+            var floating = first.OwnedWindows.Single();
+            floating.UpdateLayout();
+            var incoming = first
+                .GetVisualDescendants()
+                .OfType<TabItem>()
+                .Single(t =>
+                    t.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Transfer")
+                );
+            first.DragControl(first, incoming, floating.PointToScreen(new(42, 18)));
+            floating.UpdateLayout();
+            var strip = floating.GetVisualDescendants().OfType<TabControl>().Single();
+            Test(
+                first.OwnedWindows.Single() == floating
+                    && strip.ItemCount == 2
+                    && strip.Items[0] == incoming
+                    && first.IsDockActive("layout.transfer")
+                    && !first.IsDockActive("layout.float"),
+                "Join a floating tab before its original panel"
+            );
+            first.DragControl(floating, incoming, floating.PointToScreen(new(280, 18)));
+            floating.UpdateLayout();
+            Test(
+                strip.Items[1] == incoming && first.OwnedWindows.Count == 1,
+                "Reorder within floating window"
+            );
+            var away = first.PointToScreen(new(first.ClientSize.Width + 120, 160));
+            first.DragControl(floating, incoming, away, source =>
+                source.RaiseEvent(
+                    new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Avalonia.Input.Key.Escape }
+                )
+            );
+            floating.UpdateLayout();
+            Test(
+                first.OwnedWindows.Single() == floating && strip.Items[1] == incoming,
+                "Cancel tear-off from a floating group"
+            );
+            var grip = floating
+                .GetVisualDescendants()
+                .OfType<Border>()
+                .Single(b => b.Name == "FloatingHeader");
+            var moved = new PixelPoint(floating.Position.X + 80, floating.Position.Y + 60);
+            var grab = grip.PointToScreen(new(10, 10));
+            first.DragControl(floating, grip, new(grab.X + 80, grab.Y + 60));
+            Test(
+                first.OwnedWindows.Single() == floating && strip.ItemCount == 2 && floating.Position == moved,
+                "Move a floating group without tearing off the selected tab"
+            );
+            var close = floating
+                .GetVisualDescendants()
+                .OfType<Button>()
+                .Single(b => ToolTip.GetTip(b) as string == "Close Transfer");
+            close.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Test(first.IsDockActive("layout.float") && strip.ItemCount == 1, "Hide one floating tab");
+            first.SetDockVisible("layout.transfer", true);
+            Test(
+                strip.Items[1] == incoming && first.IsDockActive("layout.transfer"),
+                "Reopen floating tab in its group"
+            );
+            var group = first.GetVisualDescendants().OfType<TabControl>().Single(t => t.IsVisible);
+            group.SelectedIndex = 1;
+        }
+        finally
+        {
+            first.Close();
+        }
+        var restored = Open();
+        try
+        {
+            var group = restored.GetVisualDescendants().OfType<TabControl>().Single(t => t.IsVisible);
+            Test(
+                group.ItemCount == 2
+                    && restored.IsDockActive("layout.second")
+                    && !restored.IsDockActive("layout.hidden")
+                    && restored.IsDockActive("layout.transfer")
+                    && !restored.IsDockActive("layout.float")
+                    && restored.OwnedWindows.Count == 1,
+                $"Restore hidden, grouped, active and floating panels after restart ({group.ItemCount}, {group.SelectedIndex}, {restored.OwnedWindows.Count}, {restored.OwnedWindows.FirstOrDefault()?.Title})"
+            );
+            var floating = restored.OwnedWindows.Single();
+            floating.UpdateLayout();
+            var strip = floating.GetVisualDescendants().OfType<TabControl>().Single();
+            Test(strip.ItemCount == 2 && strip.SelectedIndex == 1, "Restore floating order and active tab");
+            var incoming = (TabItem)strip.SelectedItem!;
+            restored.DragControl(
+                floating,
+                incoming,
+                restored.PointToScreen(new(restored.ClientSize.Width + 120, 150))
+            );
+            Test(
+                restored.OwnedWindows.Count == 2
+                    && restored.IsDockActive("layout.float")
+                    && restored.IsDockActive("layout.transfer"),
+                "Tear a tab into a separate floating window"
+            );
+            var other = restored.OwnedWindows.Single(w => w != floating);
+            other.UpdateLayout();
+            restored.DragControl(other, incoming, floating.PointToScreen(new(180, 100)));
+            Test(
+                restored.OwnedWindows.Single() == floating && strip.ItemCount == 2,
+                "Join two floating windows"
+            );
+            restored.MoveDock("layout.transfer", DockSide.Right);
+            Test(
+                restored.IsDockActive("layout.float") && strip.ItemCount == 1,
+                "Dock one member of a floating group"
+            );
+            var probe = restored.Required<LayoutProbe>();
+            probe.ShowSidebar = true;
+            restored.RefreshPanels();
+            restored.UpdateLayout();
+            var inspector = restored
+                .GetVisualDescendants()
+                .OfType<TabItem>()
+                .Single(t =>
+                    t.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Inspector")
+                );
+            restored.DragControl(restored, inspector, floating.PointToScreen(new(150, 100)));
+            Test(
+                restored.IsDockActive("atlas.inspector") && strip.ItemCount == 2,
+                "Group the contextual inspector"
+            );
+            probe.ShowSidebar = false;
+            restored.RefreshPanels();
+            Test(
+                strip.ItemCount == 1 && restored.IsDockActive("layout.float"),
+                "Hiding contextual content selects the remaining floating tab"
+            );
+            probe.ShowSidebar = true;
+            restored.RefreshPanels();
+            Test(
+                restored.IsDockActive("layout.float") && strip.ItemCount == 2,
+                $"Showing contextual content preserves the selected floating tab ({strip.ItemCount}, {strip.SelectedIndex}, {floating.Title})"
+            );
+            Program.Log("Dock session restored from disk in a new editor.");
+        }
+        finally
+        {
+            restored.Close();
         }
     }
 
@@ -81,6 +277,9 @@ partial class SmokeEditor
             }
             finally
             {
+                // An assertion can fail before Replace clears the test node. Never leave
+                // an offscreen editor waiting for confirmation to discard synthetic edits.
+                window.closing = true;
                 window.Close();
             }
         }
@@ -94,7 +293,8 @@ partial class SmokeEditor
         var review = window.GetVisualDescendants().OfType<TabControl>().Single(t => t.IsVisible);
         if (review.TranslatePoint(default, window.Surface)?.X >= 0 || window.SidePanel != null)
             throw new Exception("Validation did not open left of the map");
-        var column = ((Grid)review.Parent!).ColumnDefinitions[Grid.GetColumn(review)];
+        var stack = (Grid)review.Parent!;
+        var column = ((Grid)stack.Parent!).ColumnDefinitions[Grid.GetColumn(stack)];
         var initialWidth = column.Width;
         column.Width = new(150);
         window.UpdateLayout();
@@ -104,8 +304,7 @@ partial class SmokeEditor
         window.UpdateLayout();
         var group = review.GetVisualDescendants().OfType<ValidationPanel.CategoryView>().Single();
         var rows = group.Rows;
-        if (review.ItemsPanelRoot?.IsVisible != false)
-            throw new Exception("Unexpected single dock header");
+        window.CheckDockDrag(review);
         if (!rows.IsVisible || rows.ItemCount != 1)
             throw new Exception("New untagged point was not reported");
         group.Toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -151,6 +350,8 @@ partial class SmokeEditor
 
     static void CheckIsolatedChanges(SmokeEditor window, Feature node)
     {
+        const string id = "changes.panel";
+        Test(!window.IsDockActive(id), "Changes starts hidden");
         window.Commit(
             [
                 window.Doc.Node(window.Camera.Center) with
@@ -167,8 +368,13 @@ partial class SmokeEditor
             .Single(b => b.Content is TextBlock { Text: "Changes (2)" });
         open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         window.UpdateLayout();
-        var review = window.SidePanel ?? throw new Exception("Missing changes panel");
+        var review = window.GetVisualDescendants().OfType<TabControl>().Single(t => t.IsVisible);
         var list = review.GetVisualDescendants().OfType<ListBox>().Single();
+        Test(
+            window.IsDockActive(id)
+                && review.TranslatePoint(default, window.Surface)?.X >= window.MapViewport.Right,
+            "Changes opens on its registered right edge"
+        );
         var layer = window.GetVisualDescendants().OfType<ChangeOverlay>().Single();
         var cafe = list.GetVisualDescendants()
             .OfType<Button>()
@@ -209,8 +415,26 @@ partial class SmokeEditor
         if (list.ItemCount != 0)
             throw new Exception("Saved items remained in the panel");
         open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        if (layer.IsVisible || window.SidePanel != null)
+        if (layer.IsVisible || window.IsDockActive(id))
             throw new Exception("Changes panel did not close");
+        Test(window.MoveDock(id, DockSide.Bottom), "Move plugin panel to bottom");
+        window.SetDockVisible(id, false);
+        open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        window.UpdateLayout();
+        Test(
+            window.IsDockActive(id)
+                && list.TranslatePoint(default, window.Surface)?.Y >= window.MapViewport.Bottom,
+            "Reopening uses the user placement and keeps the plugin control"
+        );
+        window.ResetDocks();
+        window.UpdateLayout();
+        Test(
+            window.IsDockActive(id)
+                && list.TranslatePoint(default, window.Surface)?.X >= window.MapViewport.Right,
+            "Reset restores the plugin's registered edge"
+        );
+        window.SetDockVisible(id, false);
+        Program.Log("Plugin dock default, placement override, reopen and reset passed.");
         Program.Log("Changes panel, tag preview, map focus, overlay toggle and save passed.");
     }
 
@@ -327,6 +551,7 @@ partial class SmokeEditor
         try
         {
             CheckToolLifecycle(shell, probe);
+            CheckFloatingDefaults(shell);
             await ExerciseAnalysis(shell, probe);
             shell.sections.SelectedIndex = 0;
             await CheckDependencies(shell, dependency, consumer);
@@ -339,6 +564,43 @@ partial class SmokeEditor
             if (probe.Initialized)
                 throw new Exception("Plugin shutdown did not complete.");
         }
+    }
+
+    static void CheckFloatingDefaults(SmokeEditor shell)
+    {
+        const string id = "probe.results";
+        void CheckBounds()
+        {
+            var window = shell.OwnedWindows.Single();
+            window.UpdateLayout();
+            Test(
+                shell.IsDockActive(id)
+                    && window.Position == shell.PointToScreen(new Point(80, 64))
+                    && window.ClientSize == new Size(420, 360),
+                "Plugin floating size and position"
+            );
+        }
+        CheckBounds();
+        var moved = shell.PointToScreen(new Point(120, 100));
+        shell.OwnedWindows.Single().Position = moved;
+        shell.SetDockVisible(id, false);
+        shell.SetDockVisible(id, true);
+        Test(shell.OwnedWindows.Single().Position == moved, "Saved floating position takes precedence");
+        shell.MoveDock(id, DockSide.Right);
+        shell.SetDockVisible(id, false);
+        shell.SetDockVisible(id, true);
+        Test(shell.IsDockActive(id) && !shell.OwnedWindows.Any(), "Saved dock overrides floating default");
+        shell.ResetDocks();
+        CheckBounds();
+        shell.SetDockVisible(id, false);
+        shell.ResetDocks();
+        Test(!shell.OwnedWindows.Any(), "Reset keeps a hidden floating panel hidden");
+        shell.SetDockVisible(id, true);
+        CheckBounds();
+        shell.CheckStackedDocks();
+        shell.ResetDocks();
+        shell.SetDockVisible(id, false);
+        Program.Log("Plugin floating defaults, saved placement and reset passed.");
     }
 
     static void CheckToolLifecycle(SmokeEditor shell, ToolProbe probe)

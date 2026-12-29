@@ -222,7 +222,7 @@ plugin.Inspector("review.members", "Relation",
     e => Ui.Note($"Selected relation {e.Selected?.Id}"));
 ```
 
-The first visible inspector section supplies the heading. Call `RefreshInspector()` when your rules change. This rebuilds controls, so apply pending edits first. Actions alone can show the selection inspector. Use `Panel` for a complete replacement with its own title and controls. The first visible panel by order wins. To open a specific visible panel over another one, pass its control to `editor.RefreshPanels(panel)`. Clear your open flag on `DetachedFromVisualTree` if switching away should close your panel. The editor builds each panel once.
+The first visible inspector section supplies the heading. Call `RefreshInspector()` when your rules change. This rebuilds controls, so apply pending edits first. Actions alone can show the selection inspector. Use `Panel` for a complete replacement with its own title and controls. The first visible panel by order wins. To open a specific visible panel over another one, pass its control to `editor.RefreshPanels(panel)`. Track your open flag independently because moving the inspector can detach its contents. The editor builds each panel once.
 
 ```csharp
 bool open = false;
@@ -380,7 +380,26 @@ plugin.Dock("example.results", "Results", DockSide.Bottom,
 
 The editor opens `map` on an unhandled right click with no drag or feature menu. Use `feature` to extend the selection menu or call `editor.OpenContextMenu("example.menu")` from your own input handler. Commands see the original pointer position in `editor.Mouse`. Availability runs when the menu opens. Recheck the target before editing. `RemoveContextMenu(menu, command)` removes one entry.
 
-Tabs share resizable groups on the left, right and bottom. Right-click the title to move a tab or call `editor.MoveDock(id, DockSide.Right)`. Use `hideSingleTab: true` to hide the title when the panel is alone on its edge. Pass `initiallyVisible: false` to `Dock` for an optional tab. Call `editor.SetDockVisible(id, true)` to show and select it or pass false to hide it while retaining its controls. Use `RemoveDock(id)` to suppress an earlier registration. After selection and layout, `editor.MapViewport` gives the visible map rectangle in surface coordinates, excluding the inspector.
+Use `Dock` for an independent panel. Give it a stable, plugin-prefixed ID and return a fresh, unattached control. The host builds it once per editor. Dragging a tab away from its tab bar moves its control into an owned window with a draggable header and resize edges. Dropping on a highlighted editor edge docks the same control. Hold Ctrl to keep it floating or press Esc to cancel. Tabs can share a floating window. Dropping on the left or right half of a tab inserts before or after it in a docked or floating group. Dropping on the body of a floating window appends the tab. On a left or right edge, the two halves of the panel body insert a new group above or below it. Panels registered on the same edge still share tabs by default. AtlasForge restores open and hidden panels, the active tab in each group, tab order, group membership, vertical proportions, edge sizes and floating window bounds. Panels start docked on the registered side unless configured to float.
+
+To start in a separate window, set `initiallyFloating`. The edge remains the fallback when the window closes.
+
+```csharp
+plugin.Dock("example.preview", "Preview", DockSide.Right,
+    editor => Ui.Note("Preview"),
+    initiallyFloating: true,
+    floatingSize: new(420, 360),
+    floatingPosition: new(80, 64),
+    close: editor => editor.SetDockVisible("example.preview", false));
+```
+
+Supply `close` to show an × in the top-right corner of the active group or floating window. The plugin decides how to close, including whether to validate pending edits or hide the panel. Omit it to leave the header without a close action.
+
+The size and position are optional, in logical pixels. The position is relative to the top-left corner of the editor’s client area. A floating panel defaults to 410 × 560 at (48, 80). AtlasForge fits it to the monitor’s working area with a minimum size of 330 × 280. A docked panel can also set these options for **Pop out** in its right-click menu. Dragging uses the pointer position. Saved user placement overrides plugin defaults until **View → Reset panel layout**. Combine `initiallyVisible: false` with `initiallyFloating: true` to float on first use.
+
+Pass `initiallyVisible: false` to hide an optional panel on first use. A restored panel can appear without a toggle command, so initialize its content when building it or when it joins the visual tree. Call `editor.SetDockVisible(id, true)` to show and select it or pass false to hide it while retaining its controls. Use `editor.IsDockActive(id)` to check whether a tab is selected in its docked or floating group before toggling it. Switching tabs and moving between windows can temporarily detach controls. Resolve dialog owners from `TopLevel.GetTopLevel(control)` when showing a dialog. Call `editor.MoveDock(id, DockSide.Right)` to dock, select and remember a tab. Use `RemoveDock(id)` to suppress an earlier registration. After layout, `editor.MapViewport` gives the visible map rectangle in surface coordinates.
+
+The selection inspector (`atlas.inspector`) hosts `Inspector`, `InspectorActions` and full `Panel` replacements together. Changes (`changes.panel`) and Validation (`validation.panel`) are independent docks.
 
 ### Add validation rules
 
@@ -990,7 +1009,7 @@ The editor supplies the window, map surface, document, selection, settings shell
 | Plugin | Responsibilities |
 | --- | --- |
 | [Files](src/Desktop/Plugins/Bundled/Files/FilesPlugin.cs) | File pickers, startup file, OSM read, save and export |
-| [Changes](src/Desktop/Plugins/Bundled/Changes/ChangesPlugin.cs) | `changes.review` status button, right panel and `changes.overlay` map diff |
+| [Changes](src/Desktop/Plugins/Bundled/Changes/ChangesPlugin.cs) | `changes.review` status button, `changes.panel` dock and `changes.overlay` map diff |
 | [Validation](src/Desktop/Plugins/Bundled/Validation/ValidationPlugin.cs) | `validation.osm` checks for tags, geometry, relations and road connectivity, with optional Presets geometry and name checks |
 | [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs) | Download switch, tile requests and editable data requests |
 | [Navigation](src/Desktop/Plugins/Bundled/Navigation/NavigationPlugin.cs) | Pan, zoom, world view and overview gestures |

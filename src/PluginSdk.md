@@ -40,6 +40,7 @@ Use `PluginBuilder` to register tools, map layers, generated geometry, menus and
 
 - Use `PluginBuilder.Tool` to register a tool and `editor.ActivateTool(id)` to enter it. Keep unfinished work on the tool with `IPendingOperation`.
 - Use `Inspector` to show a section for specific selections, or `Panel` for a complete sidebar.
+- Use `plugin.Dock("example.preview", "Preview", DockSide.Right, e => Ui.Note("Preview"), initiallyFloating: true, floatingSize: new(420, 360), floatingPosition: new(80, 64))` for a floating panel. Size and offset from the editor client area use logical pixels. User placement takes priority.
 - Draw with `Overlay` above the map or change colors through `MapStyle`. Style rules run on worker threads.
 - Use `PluginBuilder.Command` to register an action. Register a button or shortcut to trigger it.
 - Before editing, call `editor.ApplyPendingEdits()` and stop if it returns false. Use `editor.Commit` to update the map and make the change undoable.

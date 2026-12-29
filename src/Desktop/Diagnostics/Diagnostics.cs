@@ -9,7 +9,8 @@ using Avalonia.VisualTree;
 
 namespace AtlasForge;
 
-partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
+partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? preferences = null)
+    : Editor(supplied, preferences)
 {
     Downloader Downloads => Required<LivePlugin>().Downloads;
     Overview Tiles => Required<LivePlugin>().Tiles;
@@ -501,6 +502,15 @@ partial class SmokeEditor(PluginStore? supplied = null) : Editor(supplied)
                 session.Command("probe.review", e => e.Select(null))
             );
             p.Dock("probe.tab", "Test", DockSide.Left, _ => Ui.Note("Tab"));
+            p.Dock(
+                "probe.results",
+                "Results",
+                DockSide.Right,
+                _ => Ui.Note("Results"),
+                initiallyFloating: true,
+                floatingSize: new(420, 360),
+                floatingPosition: new(80, 64)
+            );
             p.ValidationRule("probe.names", (_, f) =>
                 f.Get("name") == "" ? [new(f.Key, "Probe names", "Add a name.", false)] : []
             );

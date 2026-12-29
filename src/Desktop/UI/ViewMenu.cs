@@ -69,6 +69,13 @@ partial class Editor
                 groups.Children.Add(Rule());
             groups.Children.Add(control);
         }
+        if (groups.Children.Count != 0)
+            groups.Children.Add(Rule());
+        groups.Children.Add(Btn("Reset panel layout", () =>
+            {
+                viewMenu.Hide();
+                ResetDocks();
+            }));
         viewMenu.Content = new ScrollViewer
         {
             Content = groups,

@@ -21,7 +21,8 @@ partial class Editor
         var right = Row(6);
         plugins.Populate(UiSlot.HeaderRight, right, this);
         if (
-            plugins.Has(UiSlot.ViewMenu)
+            plugins.Resolve(p => p.Docks).Any()
+            || plugins.Has(UiSlot.ViewMenu)
             || Layers.Count > 0
             || GetServices<IDataSource>().Count > 1
             || GetServices<ITileSource>().Count > 1
@@ -105,23 +106,8 @@ partial class Editor
 
     ScrollViewer BuildInspector()
     {
-        var title = Columns(
-            "*,Auto",
-            inspectorTitle,
-            Btn(
-                "",
-                () =>
-                {
-                    if (ApplyPendingEdits())
-                        Select(null);
-                },
-                "close",
-                "Deselect",
-                flat: true
-            )
-        );
-        title.Margin = new(16, 9, 9, 7);
-        pane.Children.Add(title);
+        inspectorTitle.Margin = new(16, 9, 16, 7);
+        pane.Children.Add(inspectorTitle);
         inspector.Margin = new(17, 6, 17, 18);
         var inspectorScroll = new ScrollViewer
         {
@@ -161,38 +147,18 @@ partial class Editor
         };
     }
 
-    GridSplitter BuildSplitter()
-    {
-        var splitter = new GridSplitter
-        {
-            ResizeDirection = GridResizeDirection.Columns,
-            Background = Edge,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch,
-        };
-        ToolTip.SetTip(splitter, "Drag to resize inspector");
-        return splitter;
-    }
-
     Grid BuildLayout(Border header)
     {
         var mapArea = new Grid { ClipToBounds = true, Background = Base };
         mapArea.Children.Add(Map);
         mapArea.Children.Add(overlay);
-        mapArea.Children.Add(body);
-        // Allow a dock and the inspector to share a narrow window without clipping the inspector.
-        body.SizeChanged += (_, _) =>
-        {
-            var minimum = Math.Clamp(body.Bounds.Width - UiMetrics.InspectorWidth - 4, 300, 620);
-            body.ColumnDefinitions[0].MinWidth = minimum;
-            body.ColumnDefinitions[2].MaxWidth = Math.Max(318, body.Bounds.Width - minimum - 4);
-        };
         foreach (var (item, control) in plugins.Build(UiSlot.Sidebar, this))
             panels.Add((plugins.Visibility(item), control));
-        RefreshPanels();
+        sidebar.IsVisible = false;
         var bottom = BuildStatusBar();
         var root = new Grid { RowDefinitions = new("Auto,*,36") };
         var center = DockWorkspace(mapArea);
+        RefreshPanels();
         Grid.SetRow(center, 1);
         Grid.SetRow(bottom, 2);
         root.Children.Add(header);

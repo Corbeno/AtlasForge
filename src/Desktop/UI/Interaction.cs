@@ -142,6 +142,12 @@ partial class Editor
     /// <summary>Offers key presses to plugins first, then checks shortcuts while preserving normal text input.</summary>
     internal void Keys(object? sender, KeyEventArgs e)
     {
+        if (cancelDockDrag != null && e.Key == Avalonia.Input.Key.Escape)
+        {
+            cancelDockDrag();
+            e.Handled = true;
+            return;
+        }
         if (busy || viewMenu.IsOpen || featureMenu?.IsOpen == true)
             return;
         RouteInput(e);

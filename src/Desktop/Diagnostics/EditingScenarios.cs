@@ -41,17 +41,17 @@ partial class SmokeEditor
         Replace(new Document(), "UI checks", false);
         var changesButton = WithTip("Review unsaved map changes");
         changesButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        var changesPanel = SidePanel;
+        Test(IsDockActive("changes.panel"), "Open Changes");
         Run("validation.toggle");
         UpdateLayout();
         Test(
-            changesPanel != null && SidePanel == changesPanel && Map.Bounds.Width < Bounds.Width,
+            IsDockActive("changes.panel") && Map.Bounds.Width < Bounds.Width,
             "Validation leaves Changes open"
         );
         Run("validation.toggle");
         UpdateLayout();
         changesButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        Test(SidePanel == null, "Closing Changes restores the inspector");
+        Test(!IsDockActive("changes.panel"), "Close Changes");
     }
 
     async Task CheckAutoOpen(string geometry)
@@ -119,6 +119,84 @@ partial class SmokeEditor
             preview.Render(this);
             preview.Save("validation.png");
         }
+        var validationTab = validationGroup.FindAncestorOfType<TabControl>()!;
+        var inspectorTab = sidebar.FindAncestorOfType<TabControl>()!;
+        DragControl(
+            this,
+            (TabItem)validationTab.SelectedItem!,
+            inspectorTab.PointToScreen(new(90, inspectorTab.Bounds.Height - 50))
+        );
+        Test(
+            IsDockActive("validation.panel")
+                && IsDockActive("atlas.inspector")
+                && validationGroup.TranslatePoint(default, this)?.Y
+                    > sidebar.TranslatePoint(default, this)?.Y,
+            "Stack Validation below Inspector on the right"
+        );
+        using (var stacked = new RenderTargetBitmap(new((int)ClientSize.Width, (int)ClientSize.Height)))
+        {
+            stacked.Render(this);
+            stacked.Save("stacked.png");
+        }
+        WithTip("Review unsaved map changes")
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+        var changes = (TabItem)inspectorTab.SelectedItem!;
+        var lower = validationGroup.FindAncestorOfType<TabControl>()!;
+        DragControl(this, changes, lower.PointToScreen(new(100, lower.Bounds.Height * .4)));
+        var middle = changes.FindAncestorOfType<TabControl>()!;
+        Test(
+            IsDockActive("atlas.inspector")
+                && IsDockActive("changes.panel")
+                && IsDockActive("validation.panel")
+                && inspectorTab.Bounds.Bottom <= middle.Bounds.Top
+                && middle.Bounds.Bottom <= lower.Bounds.Top,
+            "Third right panel inserts above the lower section"
+        );
+        MoveDock("changes.panel", DockSide.Left);
+        UpdateLayout();
+        var divider = ((Grid)inspectorTab.Parent!).Children.OfType<GridSplitter>().Single();
+        DragControl(this, changes, divider.PointToScreen(new(100, divider.Bounds.Height / 2)));
+        middle = changes.FindAncestorOfType<TabControl>()!;
+        Test(
+            IsDockActive("changes.panel")
+                && inspectorTab.Bounds.Bottom <= middle.Bounds.Top
+                && middle.Bounds.Bottom <= lower.Bounds.Top,
+            "Drop directly on the divider between two panels"
+        );
+        DragControl(this, changes, inspectorTab.PointToScreen(new(100, 18)));
+        Test(
+            inspectorTab.ItemCount == 2
+                && inspectorTab.SelectedItem == changes
+                && IsDockActive("changes.panel")
+                && IsDockActive("validation.panel")
+                && !IsDockActive("atlas.inspector")
+                && ((Grid)inspectorTab.Parent!).Children.OfType<GridSplitter>().Count() == 1,
+            "Return the middle panel to the upper tab group without disturbing the lower panel"
+        );
+        DragControl(this, changes, lower.PointToScreen(new(100, 18)));
+        var saved = Editor.DockLayout.Read(Preferences);
+        Test(
+            lower.ItemCount == 2
+                && lower.SelectedItem == changes
+                && IsDockActive("atlas.inspector")
+                && !IsDockActive("validation.panel")
+                && IsDockActive("changes.panel")
+                && saved.RowFor("changes.panel", DockSide.Right)
+                    == saved.RowFor("validation.panel", DockSide.Right)
+                && saved.RowFor("changes.panel", DockSide.Right)
+                    != saved.RowFor("atlas.inspector", DockSide.Right),
+            "Save the selected tab with the lower group"
+        );
+        WithTip("Close Changes").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+        Test(
+            IsDockActive("atlas.inspector")
+                && IsDockActive("validation.panel")
+                && !IsDockActive("changes.panel"),
+            "Close the grouped tab and restore Validation"
+        );
+        Program.Log("Third panel inserted between right-side groups, regrouped by header and closed.");
         var name = Required<TagsPlugin>().tagForm!.Inputs["name"];
         int history = Doc.UndoCount;
         name.Focus();
@@ -139,13 +217,17 @@ partial class SmokeEditor
             validationButton.Content is TextBlock { Text: "Validation (1)" },
             "Validation follows tag changes"
         );
-        Run("validation.toggle");
+        WithTip("Close Validation").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         UpdateLayout();
         Test(
-            Map.Bounds == canvas && Required<TagsPlugin>().tagForm!.Inputs["name"] == name,
+            !IsDockActive("validation.panel")
+                && Map.Bounds == canvas
+                && Required<TagsPlugin>().tagForm!.Inputs["name"] == name,
             "Closing validation preserves the inspector"
         );
-        Program.Log("Left validation dock, map centering and simultaneous tag editing passed.");
+        ResetDocks();
+        UpdateLayout();
+        Program.Log("Left validation dock, right stack, map centering and simultaneous tag editing passed.");
         await ExerciseTagEditing(name);
     }
 
@@ -200,7 +282,10 @@ partial class SmokeEditor
         Click(new(300, 440));
         UpdateLayout();
         Test(Map.Bounds == canvas && Surface.Bounds == canvas, "Stable map on deselection");
-        Test(Selected == null && !sidebar.IsVisible && !splitter.IsVisible, "Deselect inside area");
+        Test(
+            Selected == null && !sidebar.IsVisible && !IsDockActive("atlas.inspector"),
+            "Deselect inside area"
+        );
     }
 
     async Task ExerciseMapLabels()

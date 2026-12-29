@@ -35,12 +35,10 @@ public partial class Editor : Window
     /// <summary>Holds plugin tools above the map while editing.</summary>
     internal readonly Border toolbar;
 
-    /// <summary>Positions map controls and the inspector without shifting the map itself.</summary>
-    readonly Grid body;
     readonly Grid mapControls = new() { ClipToBounds = true };
 
     /// <summary>Unobstructed map rectangle in surface coordinates after layout, excluding the inspector.</summary>
-    public Rect MapViewport => mapControls.Bounds;
+    public Rect MapViewport => new(mapControls.Bounds.Size);
 
     /// <summary>Resizable host for the active panel or inspector.</summary>
     internal readonly Border sidebar;
@@ -64,14 +62,10 @@ public partial class Editor : Window
         chosen ??= panels.FirstOrDefault(p => p.Visible(this)).Content;
         if (SidePanel != chosen)
             sidebar.Child = chosen ?? pane;
+        if (tabs.GetValueOrDefault(InspectorId)?.CloseButton is { } close)
+            close.IsVisible = chosen == null;
         UpdateInspectorVisibility();
     }
-
-    /// <summary>Drag handle between the map controls and the inspector.</summary>
-    internal readonly GridSplitter splitter;
-
-    /// <summary>Last inspector width. Restored when the inspector opens again.</summary>
-    GridLength inspectorWidth = new(UiMetrics.InspectorWidth);
 
     /// <summary>Settings pages built once per window and reused each time Settings opens.</summary>
     readonly Control settings;
@@ -357,7 +351,8 @@ public partial class Editor : Window
 
     /// <summary>Builds the map, activates plugins and assembles the window before raising Ready.</summary>
     /// <param name="configuration">Plugin choices for this window. Pass null to load the usual settings.</param>
-    internal Editor(PluginStore? configuration)
+    /// <param name="preferences">Optional isolated preference store for diagnostics.</param>
+    internal Editor(PluginStore? configuration, PluginPreferences? preferences = null)
     {
         ConfigureWindow();
         overlay = new Overlay { Focusable = true, ClipToBounds = true };
@@ -366,9 +361,8 @@ public partial class Editor : Window
         Map.Error = PluginHost.Log;
         Map.Updated = overlay.InvalidateVisual;
         var dataRoot = PluginHost.DataRoot;
-        Preferences = new(
-            PluginHost.Args.Contains("--smoke") ? null : Path.Combine(dataRoot, "preferences.json")
-        );
+        Preferences = preferences
+            ?? new(PluginHost.Args.Contains("--smoke") ? null : Path.Combine(dataRoot, "preferences.json"));
         store = configuration ?? new PluginStore(dataRoot, PluginHost.Args.Contains("--smoke"));
         InitializePlugins(dataRoot);
         var header = BuildHeader();
@@ -378,9 +372,6 @@ public partial class Editor : Window
         AddInspectorActions();
         settings = BuildSettings();
         sidebar = BuildSidebar();
-        splitter = BuildSplitter();
-        // Only the controls make room for the inspector. Keep camera and pointer coordinates fixed.
-        body = Columns($"*,4,{UiMetrics.InspectorWidth}", mapControls, splitter, sidebar);
         Content = BuildLayout(header);
         RegisterInputHandlers();
         RegisterLifecycleHandlers();
@@ -469,6 +460,7 @@ public partial class Editor : Window
 
     void HandleClosed(object? sender, EventArgs e)
     {
+        SaveDockSession();
         runtimeReady = false;
         DeactivateTool();
         modeSession?.Dispose();
@@ -485,6 +477,8 @@ public partial class Editor : Window
     void HandleOpened(object? sender, EventArgs e)
     {
         started = true;
+        foreach (var id in pendingWindows.OrderBy(id => layout.FloatingGroup(id)?.Active == id).ToArray())
+            ShowFloating(id);
         timer.Start();
         ResetTool();
         plugins.Notify(EditorEvent.Opening, this);
@@ -596,7 +590,7 @@ public partial class Editor : Window
         overlay.InvalidateVisual();
     }
 
-    /// <summary>Shows the active panel or inspector and restores its previous width.</summary>
+    /// <summary>Show the inspector tab without interrupting another active tab.</summary>
     void UpdateInspectorVisibility()
     {
         bool visible =
@@ -607,12 +601,7 @@ public partial class Editor : Window
                 );
         if (visible == sidebar.IsVisible)
             return;
-        var column = body.ColumnDefinitions[2];
-        if (!visible)
-            inspectorWidth = column.Width;
-        sidebar.IsVisible = splitter.IsVisible = visible;
-        column.MinWidth = visible ? 318 : 0;
-        column.Width = visible ? inspectorWidth : new GridLength(0);
-        body.ColumnDefinitions[1].Width = new GridLength(visible ? 4 : 0);
+        sidebar.IsVisible = visible;
+        ShowDock(InspectorId, visible, select: false);
     }
 }

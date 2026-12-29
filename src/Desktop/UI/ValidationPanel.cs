@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
 
@@ -24,7 +25,6 @@ internal sealed class ValidationPanel : IAtlasPlugin
     (PluginEntry Owner, string Id, PluginBuilder.RuleRegistration Item)[] rules = [];
 
     CancellationTokenSource? scanning;
-    bool open;
     string? scope;
 
     /// <inheritdoc/>
@@ -36,7 +36,14 @@ internal sealed class ValidationPanel : IAtlasPlugin
             rules = e.plugins.Resolve(p => p.Rules).ToArray();
             Build();
         });
-        p.Dock(DockId, "Validation", DockSide.Left, _ => panel, initiallyVisible: false, hideSingleTab: true);
+        p.Dock(
+            DockId,
+            "Validation",
+            DockSide.Left,
+            _ => panel,
+            initiallyVisible: false,
+            close: _ => TogglePanel()
+        );
         p.Command("validation.toggle", _ => TogglePanel());
         p.CommandAsync("validation.scan", Scan);
         p.Add("validation.review", UiSlot.StatusLeft, _ =>
@@ -70,15 +77,10 @@ internal sealed class ValidationPanel : IAtlasPlugin
 
     void Build()
     {
+        panel.AttachedToVisualTree += (_, _) => Refresh();
         note.TextWrapping = TextWrapping.Wrap;
         scan = Btn("Validate all loaded data", () => editor.Run("validation.scan"));
-        var header = Col(
-            9,
-            Columns("*,Auto", scan, Btn("", TogglePanel, "close", "Close validation", flat: true)),
-            note,
-            summary,
-            Rule()
-        );
+        var header = Col(9, scan, note, summary, Rule());
         panel.Children.Add(header);
         var scroll = new ScrollViewer { Content = categories };
         Grid.SetRow(scroll, 1);
@@ -87,9 +89,9 @@ internal sealed class ValidationPanel : IAtlasPlugin
 
     void TogglePanel()
     {
-        if (!editor.SetDockVisible(DockId, !open))
+        var show = !editor.IsDockActive(DockId);
+        if (!editor.SetDockVisible(DockId, show))
             return;
-        open = !open;
         Refresh();
     }
 
@@ -97,7 +99,7 @@ internal sealed class ValidationPanel : IAtlasPlugin
     {
         status.Text = scanning != null ? "Validating…" : $"Validation ({results.Count:N0})";
         status.Foreground = results.Count > 0 ? Warn : Mint;
-        if (!open)
+        if (!panel.IsAttachedToVisualTree())
             return;
         scan.IsEnabled = rules.Length != 0;
         note.Text =
@@ -215,9 +217,9 @@ internal sealed class ValidationPanel : IAtlasPlugin
             scanning.Cancel();
             return;
         }
-        if (!open)
+        if (!e.IsDockActive(DockId))
             TogglePanel();
-        if (!open || !e.ApplyPendingEdits())
+        if (!e.IsDockActive(DockId) || !e.ApplyPendingEdits())
             return;
         if (rules.Length == 0)
             return;
