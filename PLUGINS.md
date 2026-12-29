@@ -435,6 +435,26 @@ Use `doc.Title(feature)`, `doc.IsArea(feature)` and `doc.Geometry(feature)` to i
 
 The integer returned by `AreaPriority` controls drawing and picking. Higher values draw later and win overlapping area hits. Unmatched areas use 0. VectorMap registers `vector.buildings` at order 0 and returns 100 for building footprints and parts. The example places parks above buildings. Use a few shared levels to keep draw calls low. Keep rules fast and free of side effects. The index captures `Shape.IsArea` and `Shape.AreaPriority` for both picking and mesh workers. For a standalone document, install callbacks with `doc.SetFeatureRules(area, title, areaPriority)`.
 
+### Index relation geometry
+
+Register a `RelationGeometry` rule to map a relation to a `Shape` or `MultipartShape`. The following rule uses the first way with role `outline` as a site footprint.
+
+```csharp
+plugin.RelationGeometry("example.site", 10, (doc, relation) =>
+{
+    if (relation.Get("type") != "site") return null;
+    foreach (var member in relation.Members)
+        if (member.Role == "outline" &&
+            doc.Index.Shapes.TryGetValue(member.Ref, out var way) && way.Data.Closed)
+            return new Shape(relation, way.Points, way.Box) { IsArea = true };
+    return null;
+});
+```
+
+Higher orders run first. Return null to defer. Geometry rules run on the UI thread when rules bind or when a relation, member way or member node changes. Read the document here and return immutable geometry. Use `AreaPriority` and `MapStyle` for ordering and paint. For headless use, pass a relation callback as the fourth argument to `doc.SetFeatureRules`.
+
+`Index.RelationShapes` exposes derived geometry. It shares cell snapshots, invalidation and picking with `Index.Shapes`. Use `waysOnly: true` to target a member way. `Shapes`, `Intersecting` and `Enclosed` still expose the original nodes and ways for editing. Custom mesh layers receive relation shapes too. Check `Data.Key.Type` when a layer needs only ways.
+
 ### Shared OSM helpers
 
 `Feature.Revision` carries the published OSM user, timestamp, changeset and visibility when available. Local edits keep this metadata. Full XML saves preserve it and change exports omit it. `Osm.ReadJson` preserves repeated keys in history responses. Compare versions before merging them into a document. The Live plugin contributes the history button in `InspectorActions`.
@@ -443,12 +463,13 @@ These helpers ship in `AtlasForge.Core` and work in headless commands and worker
 
 | Task | API |
 | --- | --- |
-| Interpret tags | `Osm.Highway(feature)` returns the highway class and a link flag. `Osm.IsWater`, `Osm.IsVegetated` and `Osm.IsSharedPath` check common tag combinations. |
+| Interpret tags | `Osm.Highway(feature)` returns the highway class and a link flag. `Osm.IsWater`, `Osm.IsWoodland` (natural wood or forest), `Osm.IsVegetated` and `Osm.IsSharedPath` check common tag combinations. |
 | Classify geometry | `Osm.Geometry(feature, vertex, area)` accepts parent and area information. Use `doc.Geometry(feature)` when you have a document. |
 | Reverse direction | `Osm.Reversed(feature, preserveTravel: true)` returns a copy with reversed node order and directional tags. Use false to leave the explicit one-way tag unchanged. |
 | Work with tags | `Osm.MergeTags(features)` reports all conflicting keys and their distinct values in one exception. `Osm.MaxTagLength` limits each key and value. `TagText.Parse` and `TagText.Format` handle escaped drafts. |
 | Expand a selection | `Osm.Parts(doc, selection)` walks nested relations and yields loaded nodes and ways once per key. Use `Feature.Members` directly for ordered occurrences and roles. |
 | Assemble boundaries | `Osm.RelationRings(doc, relation)` joins way fragments by endpoint ID and returns closed projected rings for even-odd filling. An empty result means no complete, consistent polygon was found. |
+| Preview partial boundaries | `Osm.LoadedRelationGeometry(doc, relation)` returns closed rings, an `Inverted` flag and open paths split at missing nodes. Open paths run with the estimated area to their right in screen coordinates. Winding and member roles determine this preview. Straight fragments use member direction for outer ways and its reverse for inner ways. For an incomplete multipolygon with only holes at the outermost loaded level, use the exterior of the even-odd fill. Keep using `RelationRings` for validation and edits. |
 | Assign relation roles | `Osm.MultipolygonRoles(rings)` returns inner and outer roles in input order for closed rings without overlaps or shared edges. Isolated point contacts are allowed. |
 | Read map data | `Osm.ReadJson(stream)` reads an OSM elements response. `Osm.Read(stream)` reads XML. `Osm.FormatBounds(rect)` converts a projected rectangle to an API bounding box. |
 
@@ -508,7 +529,7 @@ Use the [Editor](src/Desktop/UI/Editor.cs) passed to your callback. It is an Ava
 
 ### Find an object on the map
 
-A **node** is one location. A **way** is an ordered list of node IDs, such as the outline of a building. A **relation** groups objects by role. The index stores node and way shapes. VectorMap draws multipolygon outlines, boundaries and route ways as lines in `vector.relations` at order 150. Clicking a complete boundary selects its relation. Alt-click targets the member way. A relation can be selected without a shape. Editing contributes `editing.members` and `editing.parents` to the inspector, `editing.relations` to View and `editing.membership` to the feature menu. Tags edits relation tags.
+A **node** is one location. A **way** is an ordered list of node IDs, such as the outline of a building. A **relation** groups objects by role. VectorMap registers `vector.areas` through `RelationGeometry` to index multipolygons and boundaries. Cell workers resolve their styles, tessellate closed rings with even-odd parity and prepare upload data alongside ways. The `fill` pass draws area ribbons below roads and nodes. The `vector.relations` overlay at order 150 draws routes. Use `doc.Index.Pick` with `areaInset: RenderMetrics.AreaInset(camera.Zoom) / camera.Scale` for both ways and relations. Editing highlights the same band on hover and selection. VectorMap selects [repeating area patterns](#add-a-ribbon-pattern) through `vector.default`. Boundaries and `area=no` relations stay outline-only. In `vector.default`, bare multipolygon ways inherit the parent outline style, even when only some members are loaded. Clicking a complete boundary selects its relation. Alt-click targets the member way. A relation can be selected without a shape. Editing contributes `editing.members` and `editing.parents` to the inspector, `editing.relations` to View and `editing.membership` to the feature menu. Tags edits relation tags.
 
 A **key** combines kind and ID. A **feature** contains the data for that key. A **shape** adds the points and bounds used for drawing. A way can exist in `Doc` without a shape if some nodes are missing.
 
@@ -781,7 +802,7 @@ plugin.On(EditorEvent.Starting, editor =>
 
 Capture the previous function before assigning your own. Calling `editor.Map.BuildMesh` inside its replacement would call the replacement again. The editor builds many cells at once on worker threads. Only use the supplied data and thread-safe state. For style changes after startup, call `editor.Doc.Index.InvalidateAll()` and then `editor.Map.Rebuild(editor.Doc.Index)` on the UI thread.
 
-For a custom [Mesh](src/Rendering/Geometry/Mesh.cs), keep bounds and label positions in world coordinates. Subtract `cell.Origin` from fill vertices and stroke endpoints before converting to floats. Use `Mesh.Rgb(0xFF8800)` to pack a color. For the default inner band, populate `FillRings` with each source shape and its exclusive end index in `Fills`, in triangle order. Group rings and `AreaOutlines` by ascending `Shape.AreaPriority`. Each `AreaLayers` entry records the priority and exclusive end offsets in `Fills` and `AreaOutlines`. Omit it for a single priority of zero. Leave `FillRings` empty for solid fills. Group strokes by `StrokeLayer`. `Starts` holds the first offset for each layer, plus a final offset equal to `Lines.Length`.
+For a custom [Mesh](src/Rendering/Geometry/Mesh.cs), keep bounds and label positions in world coordinates. Subtract `cell.Origin` from fill vertices and stroke endpoints before converting to floats. Use `Mesh.Rgb(0xFF8800)` to pack a color. For the default inner band, populate `FillRings` with each source shape, its exclusive end index in `Fills` and an `Open` flag in triangle order. Use false for closed rings. A `MultipartShape` with open paths uses a separate entry with true for their one-sided band. Group rings and `AreaOutlines` by ascending `Shape.AreaPriority`. Each `AreaLayers` entry records the priority, exclusive end offsets in `Fills` and `AreaOutlines`, and optional `FillPattern`. Start a new entry when the priority or pattern changes. Omit the array for an unpatterned mesh at priority zero. Leave `FillRings` empty for solid fills. Group strokes by `StrokeLayer`. `Starts` holds the first offset for each layer, plus a final offset equal to `Lines.Length`.
 
 ## Draw on the GPU
 
@@ -869,6 +890,24 @@ plugin.MapStyle("review.roads", 100, (shape, style) =>
 ```
 
 Rules run concurrently on mesh workers. Keep them free of UI access. Colors are RGB integers. Use `Fill` for areas, `Point` and `Size` for nodes, and `Label` and `Priority` for text. Set `Label` to null to hide it. Use `RemoveMapStyle(id)` to remove a rule. If you supply your own mesh builder, capture `var style = editor.StyleResolver();` once and call `Mesh.Build(cell, shapes, style)`. Without VectorMap, a renderer can install its own `BuildMesh` callback.
+
+### Add a ribbon pattern
+
+Create a shared `AtlasForge.Rendering.FillPattern` in `Configure` and select it in a `MapStyle` rule. This example draws diagonal stripes on park ribbons, including multipolygons.
+
+```csharp
+var stripes = new FillPattern(12, 12, (x, y) =>
+    (x + y) % 12 < 2 ? Avalonia.Media.Color.FromArgb(140, 29, 81, 62) : default);
+
+plugin.MapStyle("example.park-stripes", 100, (shape, style) =>
+    shape.IsArea && shape.Data.Get("leisure") == "park"
+        ? style with { Pattern = stripes }
+        : style);
+```
+
+Width, height and sample coordinates use logical pixels measured from the tile's top left. The constructor samples the callback once per texel at double resolution. Return transparent pixels to reveal the underlying `Fill`. The optional `imageryFill` color replaces that base tint over imagery. Set `Pattern = null` to clear an earlier rule's pattern. VectorMap clips the repeated tile to the same band as the fill, including around holes. See [MapPatterns.cs](src/Desktop/Plugins/Bundled/VectorMap/MapPatterns.cs) for the default styles. VectorMap embeds 28 iD tiles, including variants for `leaf_type`, `wetland`, `water` and cemetery `religion`. It uses the first matching rule in this order — `amenity`, `landuse`, `leisure`, `natural`, `golf`, `surface`. Buildings and building parts skip the default patterns.
+
+For stitched multipolygons the rule receives a shape with the relation's tags, the first closed ring (or first open path if none have closed) in `Points` and the full bounds in `Box`. VectorMap uses the resolved fill, pattern and outline for the assembled geometry. Keep these callbacks thread-safe. They run on the same mesh workers as ordinary way styles.
 
 ### Provide map data or tiles
 

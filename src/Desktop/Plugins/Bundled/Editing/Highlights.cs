@@ -44,9 +44,87 @@ public sealed partial class EditingPlugin
         DrawHoverHandles(dc);
     }
 
+    void DrawRelationBand(DrawingContext dc, Key key, Pen pen)
+    {
+        if (
+            key.Type != Kind.Relation
+            || editor.Doc.Index.RelationShapes.GetValueOrDefault(key)
+                is not MultipartShape { IsArea: true } geometry
+        )
+            return;
+        if (!geometry.Paths.IsEmpty)
+        {
+            // Fill all strips together so overlapping joins receive the wash once.
+            var band = new StreamGeometry();
+            using (var g = band.Open())
+            {
+                g.SetFillRule(FillRule.NonZero);
+                foreach (var points in geometry.Paths)
+                    AddOpenBand(g, points.AsSpan(), pen.Thickness / 2);
+            }
+            dc.DrawGeometry(pen.Brush, null, band);
+        }
+        if (geometry.Rings.IsEmpty)
+            return;
+        var path = new StreamGeometry();
+        using (var g = path.Open())
+        {
+            g.SetFillRule(FillRule.EvenOdd);
+            if (geometry.Inverted)
+            {
+                var box = new Rect(editor.Camera.Size).Inflate(pen.Thickness + 1);
+                g.BeginFigure(box.TopLeft, true);
+                g.LineTo(box.TopRight);
+                g.LineTo(box.BottomRight);
+                g.LineTo(box.BottomLeft);
+                g.EndFigure(true);
+            }
+            foreach (var ring in geometry.Rings)
+            {
+                g.BeginFigure(editor.Camera.Screen(ring[0]), true);
+                for (int i = 1; i < ring.Length - 1; i++)
+                    g.LineTo(editor.Camera.Screen(ring[i]));
+                g.EndFigure(true);
+            }
+        }
+        DrawInnerBand(dc, path, pen);
+    }
+
+    // Each directed edge contributes its right-hand strip and the outside arc at a bend.
+    void AddOpenBand(StreamGeometryContext g, ReadOnlySpan<Point> points, double width)
+    {
+        var a = editor.Camera.Screen(points[0]);
+        Vector previous = default;
+        for (int i = 1; i < points.Length; i++)
+        {
+            var b = editor.Camera.Screen(points[i]);
+            var d = (b - a).ToVector();
+            var length = d.Length;
+            if (length == 0)
+                continue;
+            var normal = new Vector(-d.Y, d.X) * (width / length);
+            g.BeginFigure(a, true);
+            g.LineTo(b);
+            g.LineTo(b + normal);
+            g.LineTo(a + normal);
+            if (previous.X * normal.Y < previous.Y * normal.X)
+                g.ArcTo(a + previous, new Size(width, width), 0, false, SweepDirection.Clockwise);
+            g.EndFigure(true);
+            previous = normal;
+            a = b;
+        }
+    }
+
+    static void DrawInnerBand(DrawingContext dc, StreamGeometry path, Pen pen)
+    {
+        using var clip = dc.PushGeometryClip(path);
+        dc.DrawGeometry(null, pen, path);
+    }
+
     void DrawFeatureParts(DrawingContext dc, Key key)
     {
         var doc = editor.Doc;
+        DrawRelationBand(dc, key, hoverFill);
         foreach (var item in Osm.Parts(doc, [key]))
             if (doc.Index.Shapes.TryGetValue(item.Key, out var shape))
                 DrawOutline(dc, shape, false, key.Type != Kind.Relation);
@@ -71,6 +149,8 @@ public sealed partial class EditingPlugin
 
     void DrawDetailedSelection(DrawingContext dc, IReadOnlyList<Shape> parts)
     {
+        foreach (var key in editor.Selection)
+            DrawRelationBand(dc, key, selectedFill);
         foreach (var shape in parts)
             DrawOutline(dc, shape, true, editor.Selection.Contains(shape.Data.Key));
         foreach (var shape in parts)
@@ -85,7 +165,10 @@ public sealed partial class EditingPlugin
         );
         if (editor.Hover is { } hit && editor.Selection.Contains(hit.Data.Key))
         {
-            DrawOutline(dc, hit, true);
+            if (hit.Data.Key.Type == Kind.Relation)
+                DrawRelationBand(dc, hit.Data.Key, selectedFill);
+            else
+                DrawOutline(dc, hit, true);
             if (hit.Data.Key.Type == Kind.Way)
                 DrawHandles(dc, hit);
         }
@@ -187,10 +270,7 @@ public sealed partial class EditingPlugin
             g.EndFigure(s.Data.Closed);
         }
         if (showBand && s.IsArea)
-        {
-            using var clip = dc.PushGeometryClip(path);
-            dc.DrawGeometry(null, focused ? selectedFill : hoverFill, path);
-        }
+            DrawInnerBand(dc, path, focused ? selectedFill : hoverFill);
         dc.DrawGeometry(null, focused ? selected : hover, path);
     }
 

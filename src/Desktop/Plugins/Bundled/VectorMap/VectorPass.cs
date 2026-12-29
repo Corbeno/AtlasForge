@@ -27,7 +27,7 @@ internal abstract class VectorPass : IRenderPass
         DrawVisible(frame);
     }
 
-    public void Release(GL gl)
+    public virtual void Release(GL gl)
     {
         foreach (var chunk in resident.Values)
             DeleteChunk(chunk);

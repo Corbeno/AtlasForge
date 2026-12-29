@@ -12,16 +12,17 @@ public sealed class VectorMapPlugin : IAtlasPlugin
         p.On(EditorEvent.Ready, e => relations.Attach(e.Doc));
         p.On(EditorEvent.DocumentReplaced, e => relations.Attach(e.Doc));
         p.On(EditorEvent.Closed, _ => relations.Attach(null));
-        p.Overlay("vector.relations", 150, relations.Draw, relations.Pick);
-        p.AreaPriority("vector.buildings", 0, f => Osm.IsBuilding(f) ? 100 : null);
-        p.MapStyle("vector.default", 0, Cartography.Default);
+        p.RelationGeometry("vector.areas", 0, RelationLayer.Geometry);
+        p.Overlay("vector.relations", 150, relations.Draw);
+        p.AreaPriority("vector.buildings", 0, Cartography.Priority);
+        p.MapStyle("vector.default", 0, relations.Style);
         Func<Shape, FeatureStyle> style = null!;
         MeshLayer[] extra = [];
         p.On(EditorEvent.Starting, e =>
         {
             style = e.StyleResolver();
             extra = e.MeshLayers.ToArray();
-            e.Map.BuildMesh = (cell, items) => Mesh.Build(cell, items, style, extra);
+            e.Map.BuildMesh = (cell, items) => new PreparedMesh(cell, Mesh.Build(cell, items, style, extra));
         });
         var stats = Ui.T("", UiMetrics.SmallFont, Theme.Muted);
         p.Add("vector.count", UiSlot.Status, _ => stats, 10);

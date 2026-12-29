@@ -2,6 +2,38 @@ namespace AtlasForge.Tests;
 
 public class RelationTests
 {
+    [Fact]
+    public void PartialWayJoinsItsNeighborWithoutBridgingTheMissingNode()
+    {
+        var doc = new Document();
+        var relation = new Feature(
+            Group,
+            1,
+            default,
+            [],
+            new() { ["type"] = "multipolygon" },
+            [new(A, "outer"), new(B, "outer")]
+        );
+        doc.Merge([
+            .. Areas().Items.Values.Where(f => f.Key.Type == Kind.Node),
+            new(A, 1, default, [1, 2, 7, 4, 5]),
+            new(B, 1, default, [3, 2]),
+            relation,
+        ]);
+
+        Assert.Empty(Osm.RelationRings(doc, relation));
+        var preview = Osm.LoadedRelationGeometry(doc, relation);
+        Assert.Empty(preview.Rings);
+        Assert.Equal(2, preview.Paths.Length);
+        Point Node(int id) => doc.Items[Key.N(id)].Position;
+        Assert.Equal([Node(1), Node(2), Node(3)], Assert.Single(preview.Paths, p => p.Length == 3));
+        Assert.Equal([Node(4), Node(5)], Assert.Single(preview.Paths, p => p.Length == 2));
+
+        // The earlier run must not escape if a later member invalidates the relation.
+        var invalid = relation with { Members = relation.Members.Add(new(A, "inner")) };
+        Assert.Empty(Osm.LoadedRelationGeometry(doc, invalid).Paths);
+    }
+
     static readonly Key A = new(Kind.Way, 1);
     static readonly Key B = new(Kind.Way, 2);
     static readonly Key Group = new(Kind.Relation, 1);
@@ -20,6 +52,103 @@ public class RelationTests
             new(B, 1, default, [4, 5, 6, 4], new() { ["name"] = "Library" }),
         ]);
         return doc;
+    }
+
+    [Fact]
+    public void RibbonsAreOneSidedFromTheFirstSegmentThroughClosure()
+    {
+        var doc = new Document();
+        doc.SetFeatureRules(null, null, Cartography.Priority, f => RelationLayer.Geometry(doc, f));
+        bool Pick(Point p) => doc.Index.Pick(p, 1, areaInset: 24)?.Data.Key == Group;
+        var forest = new Feature(
+            Group,
+            1,
+            default,
+            [],
+            new() { ["type"] = "multipolygon", ["natural"] = "wood" },
+            [new(A, "outer"), new(B, "outer")]
+        );
+        doc.Merge([forest, new(A, 1, default, [1, 2, 3, 4, 5]), new(Key.N(1), 1, new(0, 0), [])]);
+        Assert.Empty(doc.Index.RelationShapes);
+        doc.Index.TakeDirty();
+        doc.Merge([new(Key.N(2), 1, new(100, 0), [])]);
+        Assert.Contains(default(Cell), doc.Index.Dirty);
+        var segment = Assert.IsType<MultipartShape>(doc.Index.RelationShapes[Group]);
+        Assert.False(Pick(new(50, -9)));
+        Assert.True(Pick(new(50, 9)));
+        Assert.True(Pick(new(50, 20)));
+        Assert.False(Pick(new(50, 25)));
+        var mesh = Mesh.Build(default, [segment], s => Cartography.Default(s, default));
+        Assert.Same(MapPatterns.Trees, Assert.Single(mesh.AreaLayers).Pattern);
+        var (vertices, edges) = FillBuffers.Build(default, mesh);
+        Assert.Single(edges);
+        Assert.NotEmpty(vertices);
+        Assert.All(vertices, v => Assert.Equal(1f, v.OpenPath));
+        doc.Merge([new(Key.N(4), 1, new(100, 100), []), new(Key.N(5), 1, new(0, 100), [])]);
+        Assert.Equal(2, Assert.IsType<MultipartShape>(doc.Index.RelationShapes[Group]).Paths.Length);
+        Assert.False(Pick(new(100, 45)));
+        doc.Merge([new(Key.N(3), 1, new(100, 50), [])]);
+        Assert.True(Pick(new(100, 45)));
+        Assert.False(Pick(new(0, 50)));
+        doc.Merge([new(B, 1, default, [1, 5])]);
+        var closed = Assert.IsType<MultipartShape>(doc.Index.RelationShapes[Group]);
+        Assert.Empty(closed.Paths);
+        Assert.Single(closed.Rings);
+        Assert.False(Pick(new(50, -9)));
+        Assert.True(Pick(new(50, 20)));
+    }
+
+    [Theory]
+    [InlineData("inner", true)]
+    [InlineData("outer", false)]
+    public void SharpRibbonJoinUsesBothEdges(string role, bool outside)
+    {
+        var doc = new Document();
+        doc.SetFeatureRules(null, null, Cartography.Priority, f => RelationLayer.Geometry(doc, f));
+        doc.Merge([
+            new(Key.N(1), 1, new(0, -180), []),
+            new(Key.N(2), 1, new(0, 0), []),
+            new(Key.N(3), 1, new(30, -45), []),
+            new(A, 1, default, [1, 2, 3]),
+            new(Group, 1, default, [], new() { ["type"] = "multipolygon" }, [new(A, role), new(B, role)]),
+        ]);
+        bool Pick(Point p) => doc.Index.Pick(p, 1, areaInset: 24)?.Data.Key == Group;
+        Assert.Equal(outside, Pick(new(10, 15)));
+        Assert.Equal(outside, Pick(new(-10, 15)));
+        Assert.Equal(!outside, Pick(new(10, -30)));
+        Assert.False(Pick(new(10, 25)));
+    }
+
+    [Theory]
+    [InlineData("outer", true)]
+    [InlineData("inner", false)]
+    public void PartialBandsJoinReversedWaysAndRespectTheirRole(string role, bool inside)
+    {
+        var doc = new Document();
+        doc.SetFeatureRules(null, null, Cartography.Priority, f => RelationLayer.Geometry(doc, f));
+        var missing = new Key(Kind.Way, 3);
+        doc.Merge([
+            new(Key.N(1), 1, new(0, 0), []),
+            new(Key.N(2), 1, new(100, 0), []),
+            new(Key.N(3), 1, new(100, 100), []),
+            new(A, 1, default, [2, 1]),
+            new(B, 1, default, [2, 3]),
+            new(
+                Group,
+                1,
+                default,
+                [],
+                new() { ["type"] = "multipolygon", ["natural"] = "wood" },
+                [new(A, role), new(B, role), new(missing, "outer")]
+            ),
+        ]);
+        Assert.Single(Assert.IsType<MultipartShape>(doc.Index.RelationShapes[Group]).Paths);
+        bool Pick(Point p) => doc.Index.Pick(p, 1, areaInset: 24)?.Data.Key == Group;
+        Assert.Equal(inside, Pick(new(50, 20)));
+        Assert.Equal(!inside, Pick(new(50, -20)));
+        Assert.Equal(inside, Pick(new(80, 50)));
+        Assert.Equal(!inside, Pick(new(120, 50)));
+        Assert.False(Pick(new(50, 50)));
     }
 
     [Fact]
@@ -77,7 +206,19 @@ public class RelationTests
             new(Key.N(9), 1, new(20, 30), []),
         ]);
         Assert.Empty(Osm.RelationRings(doc, relation));
+        var partial = Osm.LoadedRelationGeometry(doc, relation);
+        Assert.True(partial.Inverted);
+        Assert.Single(partial.Rings);
+        Assert.Single(partial.Paths);
+        doc.SetFeatureRules(null, null, Cartography.Priority, f => RelationLayer.Geometry(doc, f));
+        bool Pick(Point p) => doc.Index.Pick(p, 0.1, areaInset: 4)?.Data.Key == Group;
+        Assert.False(Pick(new(22, 22)));
+        Assert.True(Pick(new(18, 22)));
+        Assert.False(Pick(new(10, 22)));
         doc.Merge([new(end, 1, default, [1, 3])]);
+        Assert.False(Assert.IsType<MultipartShape>(doc.Index.RelationShapes[Group]).Inverted);
+        Assert.Empty(Assert.IsType<MultipartShape>(doc.Index.RelationShapes[Group]).Paths);
+        Assert.Equal(2, Assert.IsType<MultipartShape>(doc.Index.RelationShapes[Group]).Rings.Length);
         var rings = Osm.RelationRings(doc, relation);
         Assert.Equal(2, rings.Length);
         Assert.Equal(2, rings.Count(r => Shape.Inside(new Point(22, 22), r)));

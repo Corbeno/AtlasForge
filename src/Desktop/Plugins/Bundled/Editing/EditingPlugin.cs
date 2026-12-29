@@ -272,7 +272,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
 
     Shape? PickAt(Point position, KeyModifiers modifiers) => PickAt(position, modifiers, out _);
 
-    Shape? PickAt(Point position, KeyModifiers modifiers, out bool overlay)
+    Shape? PickAt(Point position, KeyModifiers modifiers, out bool selectOnly)
     {
         var waysOnly = modifiers.HasFlag(PickWay);
         if (
@@ -280,19 +280,20 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             && editor.Doc.Find(key) is { } target
         )
         {
-            overlay = true;
+            selectOnly = true;
             if (editor.Doc.Index.Shapes.TryGetValue(key, out var shape))
                 return shape;
             var point = editor.Camera.World(position);
             return new(target, [point], new Rect(point, default(Size)));
         }
-        overlay = false;
-        return editor.Doc.Index.Pick(
+        var hit = editor.Doc.Index.Pick(
             editor.Camera.World(position),
             UiMetrics.PickRadius / editor.Camera.Scale,
             waysOnly: waysOnly,
             areaInset: RenderMetrics.AreaInset(editor.Camera.Zoom) / editor.Camera.Scale
         );
+        selectOnly = hit?.Data.Key.Type == Kind.Relation;
+        return hit;
     }
 
     /// <summary>Routes a map gesture to selection, node dragging or drawing in editing mode.</summary>
@@ -361,9 +362,9 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             AcceptTransform();
             return;
         }
-        var shape = PickAt(editor.Mouse, e.KeyModifiers, out var overlay);
+        var shape = PickAt(editor.Mouse, e.KeyModifiers, out var selectOnly);
         extendSelection = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-        if (!overlay && !extendSelection && shape?.Data.Key.Type == Kind.Node)
+        if (!selectOnly && !extendSelection && shape?.Data.Key.Type == Kind.Node)
         {
             Drag = shape.Data;
             DragAt = Drag.Position;
@@ -373,13 +374,13 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         {
             if (!extendSelection && shape != null && e.ClickCount == 2)
             {
-                if (overlay)
+                if (selectOnly)
                     editor.Select(shape.Data.Key);
                 else
                     Insert(shape, editor.Camera.World(editor.Mouse));
                 return;
             }
-            if (!overlay && !extendSelection && OnSelection(shape))
+            if (!selectOnly && !extendSelection && OnSelection(shape))
             {
                 draggingSelection = true;
                 anchor = World;

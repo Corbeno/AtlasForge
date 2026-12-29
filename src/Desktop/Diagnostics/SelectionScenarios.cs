@@ -1,14 +1,47 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 
 namespace AtlasForge;
 
 partial class SmokeEditor
 {
+    unsafe void CheckCourtyardRibbon()
+    {
+        var draw = plugins
+            .Resolve(p => p.Overlays)
+            .Single(layer => layer.Id == "editing.selection")
+            .Item.Draw;
+        var layer = new Overlay { Draw = dc => draw(this, dc) };
+        layer.Measure(Camera.Size);
+        layer.Arrange(new Rect(Camera.Size));
+        using var image = new RenderTargetBitmap(new(600, 550));
+        image.Render(layer);
+        bool Painted(int x)
+        {
+            uint pixel = 0;
+            image.CopyPixels(new PixelRect(x, 450, 1, 1), (IntPtr)(&pixel), 4, 4);
+            return pixel != 0;
+        }
+        Test(!Painted(440) && Painted(458), "Outer ribbon faces into the building");
+        Test(
+            Painted(472) && !Painted(488) && !Painted(512) && Painted(528),
+            "Inner ribbon leaves the courtyard clear"
+        );
+    }
+
     void CheckRelationSelection(Key outer)
     {
+        Key? Pick(Point screen) =>
+            Doc
+                .Index.Pick(
+                    Camera.World(screen),
+                    UiMetrics.PickRadius / Camera.Scale,
+                    areaInset: RenderMetrics.AreaInset(Camera.Zoom) / Camera.Scale
+                )
+                ?.Data.Key;
         var corners = new Point[] { new(480, 430), new(520, 430), new(520, 470), new(480, 470) };
         var vertices = corners.Select(p => Doc.Node(Camera.World(p))).ToArray();
         var hole = Doc.Way([.. vertices.Select(n => n.Key.Id), vertices[0].Key.Id], true);
@@ -17,15 +50,29 @@ partial class SmokeEditor
         Run("Combine");
         Test(Selected is { Type: Kind.Relation }, "Combining a courtyard selects its relation");
         var relation = Selected!.Value;
-        Test(
-            !Doc.Index.Shapes[hole.Key].IsArea && PickOverlay(new(500, 450)) != relation,
-            "Courtyard stays open"
-        );
-        var boundary = new Point(480, 450);
-        Test(PickOverlay(new(465, 450)) != relation, "Relation interior stays clear");
-        Test(PickOverlay(new(480, 430)) != relation, "Member vertices remain editable");
-        Test(PickOverlay(boundary) == relation, "Multipolygon outline is selectable");
         Select(null);
+        HoverAt(new(465, 450));
+        Test(Hover?.Data.Key == relation, "Hover inside the multipolygon ribbon");
+        CheckCourtyardRibbon();
+        Test(!Doc.Index.Shapes[hole.Key].IsArea && Pick(new(500, 450)) != relation, "Courtyard stays open");
+        var boundary = new Point(480, 450);
+        Click(new(465, 450));
+        Test(Selected == relation, "Select the relation from its ribbon");
+        CheckCourtyardRibbon();
+        Test(Pick(new(480, 430)) != relation, "Member vertices remain editable");
+        Test(Pick(boundary) == relation, "Multipolygon outline is selectable");
+        Select(null);
+        var start = Doc.Node(Camera.World(new(465, 390)));
+        var end = Doc.Node(Camera.World(new(465, 510)));
+        var road = Doc.Way([start.Key.Id, end.Key.Id], false) with
+        {
+            Tags = new Dictionary<string, string> { ["highway"] = "service" },
+        };
+        Commit([start, end, road], road.Key);
+        Select(null);
+        HoverAt(new(465, 451));
+        Test(Hover?.Data.Key == road.Key, "Road above the ribbon retains hover priority");
+        Run("Undo");
         Click(boundary, mods: KeyModifiers.Alt);
         Test(Selected == hole.Key, "Alt-click selects the member way");
         Click(boundary);
@@ -60,7 +107,7 @@ partial class SmokeEditor
         Test(
             outerRole.IsFocused
                 && Doc.Items[relation].Members.All(m => m.Role == "outer")
-                && PickOverlay(boundary) != relation,
+                && Pick(boundary) != relation,
             "Leaving a role saves it without losing the next field's focus"
         );
         outerRole.Text = "inner";
@@ -70,12 +117,9 @@ partial class SmokeEditor
         Test(Doc.UndoCount == beforeRole + 2, "Focus loss after Enter does not save twice");
         Run("Undo");
         Run("Undo");
-        Test(PickOverlay(boundary) == relation, "Undo restores the courtyard");
+        Test(Pick(boundary) == relation, "Undo restores the courtyard");
         Run("Undo");
-        Test(
-            Doc.Find(relation) == null && PickOverlay(boundary) != relation,
-            "Undo removes relation hit target"
-        );
+        Test(Doc.Find(relation) == null && Pick(boundary) != relation, "Undo removes relation hit target");
         Run("Undo");
         Program.Log("Relation selection, courtyard, inspector and undo passed.");
     }

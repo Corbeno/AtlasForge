@@ -7,6 +7,10 @@ internal sealed class ShaderTestPlugin : IAtlasPlugin
 {
     public void Configure(PluginBuilder p)
     {
+        var stripes = new FillPattern(8, 8, (x, _) => x < 4 ? Avalonia.Media.Colors.Magenta : default);
+        p.MapStyle("test.stripes", 100, (shape, style) =>
+            shape.Data.Get("landuse") == "grass" ? style with { Pattern = stripes } : style
+        );
         // Deliberately fail an override so the embedded imagery program must survive.
         p.Shader("imagery", "#error expected invalid override", "void main(){}");
         p.Shader(
@@ -66,6 +70,31 @@ partial class SmokeEditor
                     Tags = new Dictionary<string, string> { ["landuse"] = "grass" },
                 };
                 doc.Commit([.. strip, grass]);
+                // An independently closed clearing is visible before the wood's outer way arrives.
+                var clearing = new[]
+                {
+                    new Avalonia.Point(-385, -90),
+                    new(-285, -90),
+                    new(-285, 90),
+                    new(-385, 90),
+                }
+                    .Select(p => doc.Node(Camera.Center + p / Camera.Scale))
+                    .ToArray();
+                var inner = doc.Way([.. clearing.Select(n => n.Key.Id), clearing[0].Key.Id], false);
+                var forest = new Feature(
+                    new(Kind.Relation, 91),
+                    1,
+                    default,
+                    [],
+                    new() { ["type"] = "multipolygon", ["natural"] = "wood" },
+                    [new(inner.Key, "inner"), new(new(Kind.Way, 99991), "outer")]
+                );
+                var start = doc.Node(Camera.Center + new Avalonia.Point(300, -90) / Camera.Scale);
+                var tip = doc.Node(Camera.Center + new Avalonia.Point(300, 90) / Camera.Scale);
+                var end = doc.Node(Camera.Center + new Avalonia.Point(330, 45) / Camera.Scale);
+                var fragment = doc.Way([start.Key.Id, tip.Key.Id, end.Key.Id], false);
+                forest = forest with { Members = forest.Members.Add(new(fragment.Key, "inner")) };
+                doc.Merge([.. clearing, inner, forest, start, tip, end, fragment]);
                 Replace(doc, "Shader test", false);
                 var timeout = TimeSpan.FromSeconds(10);
                 var center = Camera.Center;
@@ -100,11 +129,17 @@ partial class SmokeEditor
                     throw new Exception("Plugin shader did not draw the cyan corner");
                 Program.Log("Custom plugin shader readback passed.");
                 // At zoom 23 the building spans 326 by 207 pixels. Its inner edge is at x = ±99.
-                uint Sample(byte[] frame, double dx) =>
-                    BitConverter.ToUInt32(
-                        frame,
-                        4 * ((height / 2) * width + (int)(width * (0.5 + dx / Camera.Size.Width)))
-                    );
+                // ReadPixels starts at the bottom of the viewport.
+                uint Sample(byte[] frame, double dx, double dy = 0)
+                {
+                    var x = (int)(width * (0.5 + dx / Camera.Size.Width));
+                    var y = (int)(height * (0.5 - dy / Camera.Size.Height));
+                    return BitConverter.ToUInt32(frame, 4 * (y * width + x));
+                }
+                var stripe = Enumerable.Range(168, 18).Select(x => Sample(before, x)).ToHashSet();
+                if (!stripe.Contains(0xffff00ffu) || stripe.Count < 2)
+                    throw new Exception("The custom grass pattern did not repeat over the fill");
+                Program.Log("Plugin fill pattern readback passed.");
                 var band = Sample(before, 120);
                 if (
                     band != Sample(before, -120)
@@ -119,8 +154,37 @@ partial class SmokeEditor
                     || Sample(before, -102) != band
                 )
                     throw new Exception("Expected a filled inner band and a clear building center");
-                // The left inner edge must include at least one partially covered pixel.
                 var clear = Sample(before, 0);
+                if (
+                    Sample(before, 280) == clear
+                    || Sample(before, 320) != clear
+                    || Sample(before, 260) == clear
+                    || Sample(before, 225) != clear
+                )
+                    throw new Exception("Expected a one-sided ribbon on the open member");
+                Program.Log("Open member ribbon readback passed.");
+                // Both edges project onto the tip. The outside arc spans both sides of x = 300.
+                if (
+                    Sample(before, 320, 120) == clear
+                    || Sample(before, 280, 120) == clear
+                    || Sample(before, 320, 160) != clear
+                    || Sample(before, 310, 60) != clear
+                )
+                    throw new Exception("Expected a rounded ribbon around the sharp tip");
+                Program.Log("Sharp ribbon join readback passed.");
+                var wood = new HashSet<uint>();
+                for (int dy = -24; dy <= 24; dy++)
+                for (int dx = -280; dx <= -226; dx++)
+                    wood.Add(Sample(before, dx, dy));
+                if (
+                    wood.Count < 3
+                    || wood.Contains(clear)
+                    || Sample(before, -335) != clear
+                    || Sample(before, -210) != clear
+                )
+                    throw new Exception("Expected patterned woodland only outside the loaded inner ring");
+                Program.Log("Partial woodland tree pattern and clearing readback passed.");
+                // The left inner edge must include at least one partially covered pixel.
                 bool blended = false;
                 for (double dx = -102; dx < -96; dx += 0.125)
                 {

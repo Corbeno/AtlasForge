@@ -2,6 +2,196 @@ namespace AtlasForge.Tests;
 
 public class RenderingTests
 {
+    [Fact]
+    public void EdgeBlocksSpanContoursWithoutAddingConnectingSegments()
+    {
+        var area = new Feature(new(Kind.Relation, 1), 1, default, []);
+        Point[] Row(int y) => Enumerable.Range(0, 11).Select(x => new Point(x, y)).ToArray();
+        var shape = new MultipartShape(area, [], [Row(0), Row(50)]) { IsArea = true };
+        var mesh = Mesh.Build(default, [shape], s => Cartography.Default(s, default));
+        var (vertices, edges) = FillBuffers.Build(default, mesh);
+
+        // The first header covers 16 edges across both rows. The second covers the last four.
+        Assert.NotEmpty(vertices);
+        Assert.Equal(22, edges.Length);
+        Assert.Equal(new System.Numerics.Vector4(0, 0, 10, 50), edges[0]);
+        Assert.Equal(new System.Numerics.Vector4(6, 50, 10, 50), edges[17]);
+        Assert.All(edges.Skip(1).Take(16).Concat(edges.Skip(18)), edge => Assert.Equal(edge.Y, edge.W));
+    }
+
+    [Fact]
+    public void RelationMeshAndPickingRespectHolesAndIslands()
+    {
+        var building = new Feature(
+            new(Kind.Relation, 1),
+            1,
+            default,
+            [],
+            new() { ["type"] = "multipolygon", ["building"] = "yes" }
+        );
+        Point[] Square(int a, int b) => [new(a, a), new(b, a), new(b, b), new(a, b), new(a, a)];
+        var outline = new MultipartShape(building, [Square(0, 300), Square(60, 240), Square(120, 180)], [])
+        {
+            IsArea = true,
+        };
+        var doc = new Document();
+        doc.SetFeatureRules(null, null, Cartography.Priority, _ => outline);
+        doc.Merge([building]);
+        bool Hit(int x) => doc.Index.Pick(new(x, 150), 2, areaInset: 24)?.Data.Key == building.Key;
+        Assert.True(Hit(20));
+        Assert.False(Hit(30));
+        Assert.True(Hit(45));
+        Assert.False(Hit(75));
+        Assert.False(Hit(105));
+        Assert.True(Hit(135));
+        var cell = outline.Bucket;
+        var mesh = Mesh.Build(cell, doc.Index.CellShapes(cell), s => Cartography.Default(s, default));
+        Assert.Equal(100, Assert.Single(mesh.AreaLayers).Priority);
+        var (vertices, edges) = FillBuffers.Build(default, mesh);
+        Assert.Equal(12, edges.Length);
+        Assert.All(edges, edge => Assert.True(edge.X == edge.Z || edge.Y == edge.W));
+        Assert.All(vertices, v => Assert.Equal(12f, v.End));
+        var area = mesh
+            .Fills.Chunk(3)
+            .Sum(t =>
+                Math.Abs((t[1].X - t[0].X) * (t[2].Y - t[0].Y) - (t[1].Y - t[0].Y) * (t[2].X - t[0].X)) / 2
+            );
+        Assert.Equal(300 * 300 - 180 * 180 + 60 * 60, area);
+    }
+
+    [Fact]
+    public void CustomPatternBatchesAndStylesWaysAndRelations()
+    {
+        var stripes = new FillPattern(8, 8, (x, y) =>
+            x < 2 ? Avalonia.Media.Color.FromArgb(128, 255, 0, 0) : default
+        );
+        Assert.Equal(new byte[] { 128, 0, 0, 128 }, stripes.Pixels[..4].ToArray());
+        Assert.Equal(new byte[4], stripes.Pixels.Slice(16, 4).ToArray());
+        var park = new Feature(new(Kind.Way, 1), 1, default, [1, 2, 3, 1], new() { ["leisure"] = "park" });
+        Point[] points = [new(0, 0), new(10, 0), new(10, 10), new(0, 0)];
+        var shape = new Shape(park, [.. points], new Rect(0, 0, 10, 10));
+        var plain = shape with { Data = park with { Tags = new Dictionary<string, string>() } };
+        FeatureStyle Style(Shape s) =>
+            Cartography.Default(s, default) with
+            {
+                Pattern = s.IsArea && s.Data.Get("leisure") == "park" ? stripes : null,
+            };
+        var mesh = Mesh.Build(default, [plain, shape, shape, plain], Style);
+        Assert.Equal([3, 9, 12], mesh.AreaLayers.Select(l => l.FillEnd));
+        Assert.Null(mesh.AreaLayers[0].Pattern);
+        Assert.Same(stripes, mesh.AreaLayers[1].Pattern);
+        Assert.Null(mesh.AreaLayers[2].Pattern);
+        var relation = new Feature(
+            new(Kind.Relation, 1),
+            1,
+            default,
+            [],
+            new() { ["type"] = "multipolygon", ["leisure"] = "park" }
+        );
+        var outline = new MultipartShape(relation, [points], []) { IsArea = true };
+        var multi = Mesh.Build(default, [outline], Style);
+        Assert.Same(stripes, Assert.Single(multi.AreaLayers).Pattern);
+    }
+
+    [Fact]
+    public void AreaPatternsUseDistinctArtworkAndRespectTagPrecedence()
+    {
+        FillPattern Pattern(string key, string value, string? detail = null, string? variant = null)
+        {
+            var tags = new Dictionary<string, string> { [key] = value };
+            if (detail != null)
+                tags[detail] = variant!;
+            var area = new Feature(new(Kind.Way, 1), 1, default, [1, 2, 3, 1], tags);
+            return Assert.IsType<FillPattern>(MapPatterns.For(area));
+        }
+
+        var tiles = new List<FillPattern>();
+        foreach (
+            var use in new[]
+            {
+                "cemetery",
+                "construction",
+                "farmland",
+                "farmyard",
+                "flowerbed",
+                "forest",
+                "grass",
+                "landfill",
+                "orchard",
+                "quarry",
+                "vineyard",
+            }
+        )
+            tiles.Add(Pattern("landuse", use));
+        foreach (var natural in new[] { "beach", "scrub", "water", "wetland" })
+            tiles.Add(Pattern("natural", natural));
+        foreach (var religion in new[] { "christian", "buddhist", "muslim", "jewish" })
+            tiles.Add(Pattern("landuse", "cemetery", "religion", religion));
+        foreach (var leaf in new[] { "leafless", "broadleaved", "needleleaved" })
+        {
+            var wood = Pattern("natural", "wood", "leaf_type", leaf);
+            Assert.Same(wood, Pattern("landuse", "forest", "leaf_type", leaf));
+            tiles.Add(wood);
+        }
+        foreach (var type in new[] { "marsh", "swamp", "bog", "reedbed" })
+            tiles.Add(Pattern("natural", "wetland", "wetland", type));
+        tiles.Add(Pattern("natural", "water", "water", "pond"));
+        tiles.Add(Pattern("natural", "water", "water", "reservoir"));
+        Assert.Equal(28, tiles.Select(t => Convert.ToBase64String(t.Pixels)).Distinct().Count());
+        Assert.All(tiles, t => Assert.True(t.Pixels.ContainsAnyExcept((byte)0)));
+
+        Assert.Same(Pattern("natural", "water", "water", "reservoir"), Pattern("amenity", "fountain"));
+        Assert.Same(Pattern("landuse", "cemetery"), Pattern("amenity", "grave_yard"));
+        Assert.Same(Pattern("landuse", "farmyard"), Pattern("leisure", "horse_riding"));
+        Assert.Same(Pattern("landuse", "construction"), Pattern("landuse", "military"));
+        Assert.Same(Pattern("natural", "scrub"), Pattern("golf", "rough", "surface", "grass"));
+        Assert.Same(Pattern("natural", "beach"), Pattern("surface", "sand"));
+        Assert.Same(Pattern("landuse", "grass"), Pattern("golf", "fairway"));
+        Assert.Same(Pattern("landuse", "meadow"), Pattern("golf", "green"));
+        Assert.NotEqual(Pattern("landuse", "grass").ImageryFill, Pattern("landuse", "meadow").ImageryFill);
+        Assert.Same(Pattern("landuse", "orchard"), Pattern("landuse", "orchard", "surface", "grass"));
+    }
+
+    [Theory]
+    [InlineData("building")]
+    [InlineData("building:part")]
+    public void AreaPatternsSkipStructuresAndLinearFeatures(string key)
+    {
+        var area = new Feature(
+            new(Kind.Way, 1),
+            1,
+            default,
+            [1, 2, 3, 1],
+            new() { [key] = "yes", ["surface"] = "grass" }
+        );
+        Assert.Null(MapPatterns.For(area));
+        var line = new Feature(new(Kind.Way, 2), 1, default, [1, 2], new() { ["surface"] = "grass" });
+        Assert.Null(Cartography.Default(new Shape(line, [new(0, 0), new(10, 0)], default), default).Pattern);
+    }
+
+    [Theory]
+    [InlineData("natural", "wood")]
+    [InlineData("landuse", "forest")]
+    public void WoodlandMultipolygonsUseGreenEdges(string key, string value)
+    {
+        var forest = new Feature(
+            new(Kind.Relation, 1),
+            1,
+            default,
+            [],
+            new() { ["type"] = "multipolygon", [key] = value }
+        );
+        Assert.Equal(StrokeStyles.GreenArea, Cartography.For(forest, true));
+        Assert.True(Osm.IsWoodland(forest));
+        Assert.False(
+            Osm.IsWoodland(forest with { Tags = new Dictionary<string, string> { ["natural"] = "scrub" } })
+        );
+        var way = forest with { Key = new(Kind.Way, 1), Nodes = [1, 2, 3, 1] };
+        var shape = new Shape(way, [new(0, 0), new(10, 0), new(10, 10), new(0, 0)], new Rect(0, 0, 10, 10));
+        var mesh = Mesh.Build(default, [shape], s => Cartography.Default(s, default));
+        Assert.Same(MapPatterns.Trees, Assert.Single(mesh.AreaLayers).Pattern);
+    }
+
     [Theory]
     [InlineData(0, true, StrokeLayer.Outline)]
     [InlineData(6, false, StrokeLayer.Road)]
@@ -154,6 +344,28 @@ public class RenderingTests
         Assert.Equal(building.Key, Pick(21));
         Assert.Equal(grass.Key, Pick(30));
         Assert.Equal(grass.Key, doc.Index.Pick(new(15, 50), 2)?.Data.Key);
+
+        // Turn the same grass into a relation. Its bare member must not win as a line.
+        var relation = new Feature(
+            new(Kind.Relation, 17),
+            1,
+            default,
+            [],
+            new() { ["type"] = "multipolygon", ["landuse"] = "grass" },
+            [new(grass.Key, "outer")]
+        );
+        doc.Commit([grass with { Tags = new Dictionary<string, string>() }, relation]);
+        Assert.Equal(building.Key, Pick(15));
+        Assert.Equal(building.Key, Pick(21));
+        Assert.Equal(relation.Key, Pick(30));
+        Assert.Equal(grass.Key, doc.Index.Pick(new(15, 50), 2, waysOnly: true, areaInset: 24)?.Data.Key);
+        var cell = doc.Index.RelationShapes[relation.Key].Bucket;
+        var combined = Mesh.Build(cell, doc.Index.CellShapes(cell), registry.StyleResolver());
+        Assert.Equal([relation.Key, building.Key], combined.FillRings.Select(r => r.Area.Data.Key));
+        Assert.Equal([0, 100], combined.AreaLayers.Select(l => l.Priority));
+        var prepared = new PreparedMesh(cell, combined);
+        Assert.Equal(combined.Fills.Length, prepared.Buffers!.Value.Vertices.Length);
+        Assert.Null((prepared with { Fills = [] }).Buffers);
     }
 
     [Fact]

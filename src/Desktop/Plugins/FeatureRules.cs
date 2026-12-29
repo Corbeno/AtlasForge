@@ -13,6 +13,13 @@ public sealed partial class PluginBuilder
     public void AreaPriority(string id, int order, Func<Feature, int?> rule) =>
         AreaPriorities[id] = (order, rule);
 
+    internal readonly Dictionary<string, (int Order, Func<Document, Feature, Shape?> Run)?> Relations = new();
+
+    /// <summary>Index derived geometry for relation picking and mesh workers. Read the document on the UI thread.
+    /// Higher orders run first. Return null to defer. Rules run again when a member changes.</summary>
+    public void RelationGeometry(string id, int order, Func<Document, Feature, Shape?> rule) =>
+        Relations[id] = (order, rule);
+
     internal readonly Dictionary<string, MeshLayer?> MeshLayers = new();
 
     /// <summary>Supply a display title. Higher orders run first. Return null to try the next rule.</summary>
@@ -32,10 +39,25 @@ internal sealed partial class PluginRegistry
 {
     internal void BindRules(Document doc)
     {
+        var relations = Resolve(p => p.Relations).OrderByDescending(x => x.Item.Order).ToArray();
+        Shape? Relation(Feature feature)
+        {
+            foreach (var rule in relations)
+            {
+                Shape? result = null;
+                if (
+                    rule.Owner.Attempt("relation/" + rule.Id, () => result = rule.Item.Run(doc, feature))
+                    && result != null
+                )
+                    return result;
+            }
+            return null;
+        }
         doc.SetFeatureRules(
             Rule<bool?>(p => p.Areas, "geometry"),
             Rule<string?>(p => p.Titles, "title"),
-            Rule<int?>(p => p.AreaPriorities, "areaPriority")
+            Rule<int?>(p => p.AreaPriorities, "areaPriority"),
+            relations.Length == 0 ? null : Relation
         );
     }
 

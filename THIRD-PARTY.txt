@@ -12,6 +12,10 @@ mismatched_geometry, missing_role, missing_tag, mutually_exclusive_tags,
 outdated_tags, private_data, suspicious_name and unsquare_way)
 https://github.com/openstreetmap/iD/tree/60b1af096c6635c1d23d37a69a6e8d2f43d45e06/modules
 
+Area pattern PNGs from iD. Tag rules and imagery tints adapted from modules/svg/tag_pattern.ts,
+modules/svg/defs.ts and css/25_areas.css at the same revision.
+https://github.com/openstreetmap/iD/tree/f70423b3aae8e70af9f7a18e215ac8aa2fc7eb57/dist/img/pattern
+
 Road, path, railway, waterway and vertex styling adapted from iD
 https://github.com/openstreetmap/iD/tree/develop/css
 ## ISC License

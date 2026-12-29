@@ -1,3 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <Import Project="../Plugin.props" />
+    <ItemGroup>
+        <EmbeddedResource Include="Patterns/*.png" LogicalName="Patterns.%(Filename)%(Extension)" />
+    </ItemGroup>
 </Project>

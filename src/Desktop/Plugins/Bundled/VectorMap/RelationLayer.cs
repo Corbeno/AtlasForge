@@ -1,106 +1,109 @@
+using System.Collections.Immutable;
 using Avalonia;
 using Avalonia.Media;
 
 namespace AtlasForge;
 
-// Keep assembled paths outside the way mesh. A ring can span multiple mesh cells.
 internal sealed class RelationLayer
 {
-    sealed record Outline(Point[][] Rings, Rect Bounds, Pen Edge);
+    internal static Shape? Geometry(Document doc, Feature relation)
+    {
+        var (rings, inverted, paths) = Osm.LoadedRelationGeometry(doc, relation);
+        if (rings.Length == 0 && paths.Length == 0)
+            return null;
+        return new MultipartShape(relation, rings, paths, inverted)
+        {
+            IsArea = relation.Get("type") == "multipolygon" && relation.Get("area") != "no",
+        };
+    }
 
-    readonly Dictionary<Key, Outline> outlines = [];
     readonly HashSet<Key> routeWays = [];
     readonly Pen route = new(new SolidColorBrush(Color.FromArgb(110, 164, 130, 255)), 6);
+
+    // Mesh workers cannot consult the live document. Keep member styles even when a
+    // partial download prevents stitching, so the loaded edges still have a color.
+    volatile ImmutableDictionary<Key, PenStyle> memberStyles = ImmutableDictionary<Key, PenStyle>.Empty;
     Document? document;
+
+    public FeatureStyle Style(Shape shape, FeatureStyle previous)
+    {
+        var style = Cartography.Default(shape, previous);
+        if (shape.Data.Key.Type == Kind.Relation && shape.Data.Get("type") is "multipolygon" or "boundary")
+            return style with { Label = null, Stroke = Cartography.For(shape.Data, true) };
+        var way = shape.Data;
+        if (
+            way.Key.Type == Kind.Way
+            && (way.Tags.Count == 0 || (way.Tags.Count == 1 && way.Get("area") == "yes"))
+            && memberStyles.TryGetValue(way.Key, out var stroke)
+        )
+            return style with { Stroke = stroke };
+        return style;
+    }
 
     public void Attach(Document? doc)
     {
         if (document != null)
             document.Changed -= Changed;
         document = doc;
-        outlines.Clear();
         routeWays.Clear();
+        memberStyles = memberStyles.Clear();
         if (doc == null)
             return;
         doc.Changed += Changed;
-        foreach (var key in doc.Items.Keys)
-            if (key.Type == Kind.Relation)
-            {
-                Update(key);
-                if (doc.Items[key].Get("type") == "route")
-                    routeWays.UnionWith(
-                        doc.Items[key].Members.Where(m => m.Ref.Type == Kind.Way).Select(m => m.Ref)
-                    );
-            }
+        UpdateMembers(doc, doc.Items.Values);
     }
 
     void Changed(DocumentChange change)
     {
+        var relations = new List<Feature>();
         foreach (var edit in change.Edits)
         {
-            if ((edit.Before ?? edit.After)!.Key.Type != Kind.Relation)
-                continue;
-            foreach (var member in (edit.Before?.Members ?? []).Concat(edit.After?.Members ?? []))
-            {
-                if (member.Ref.Type != Kind.Way)
-                    continue;
-                if (
-                    document!
-                        .Users(member.Ref)
-                        .Any(k => k.Type == Kind.Relation && document.Find(k)?.Get("type") == "route")
-                )
-                    routeWays.Add(member.Ref);
-                else
-                    routeWays.Remove(member.Ref);
-            }
+            if (edit.Before is { Key.Type: Kind.Relation } before)
+                relations.Add(before);
+            if (edit.After is { Key.Type: Kind.Relation } after)
+                relations.Add(after);
         }
-        var affected = new HashSet<Key>();
-        foreach (var key in change.AffectedKeys)
-            if (key.Type == Kind.Relation)
-                affected.Add(key);
-            else if (key.Type == Kind.Way)
-                affected.UnionWith(document!.Users(key));
-        foreach (var key in affected)
-            Update(key);
+        if (relations.Count > 0 && document != null)
+            UpdateMembers(document, relations);
     }
 
-    void Update(Key key)
+    // Resolve each affected way once, then publish one immutable snapshot for workers.
+    void UpdateMembers(Document doc, IEnumerable<Feature> features)
     {
-        outlines.Remove(key);
-        if (document!.Find(key) is not { } relation)
-            return;
-        var rings = Osm.RelationRings(document, relation);
-        if (rings.Length == 0)
-            return;
-        var bounds = Shape.Extent(rings.SelectMany(r => r));
-        var stroke = Cartography.For(relation, true);
-        var edge = new Pen(new SolidColorBrush(Color.FromUInt32(0xff000000u | stroke.Color)), stroke.Width);
-        outlines[key] = new(rings, bounds, edge);
+        var ways = new HashSet<Key>();
+        foreach (var feature in features)
+            if (feature.Key.Type == Kind.Relation && feature.Get("type") is "multipolygon" or "route")
+                foreach (var member in feature.Members)
+                    if (member.Ref.Type == Kind.Way)
+                        ways.Add(member.Ref);
+
+        var styles = memberStyles.ToBuilder();
+        foreach (var key in ways)
+        {
+            styles.Remove(key);
+            routeWays.Remove(key);
+            foreach (var parent in doc.Users(key))
+            {
+                if (parent.Type != Kind.Relation || doc.Find(parent) is not { } relation)
+                    continue;
+                switch (relation.Get("type"))
+                {
+                    case "route":
+                        routeWays.Add(key);
+                        break;
+                    case "multipolygon" when !styles.ContainsKey(key):
+                        styles[key] = Cartography.For(relation, true);
+                        break;
+                }
+            }
+        }
+        memberStyles = styles.ToImmutable();
     }
 
     public void Draw(Editor e, DrawingContext dc)
     {
         var cam = e.Camera;
-        if (cam.Overview)
-            return;
-        foreach (var outline in outlines.Values)
-        {
-            if (!cam.View.Intersects(outline.Bounds))
-                continue;
-            var path = new StreamGeometry();
-            using (var g = path.Open())
-            {
-                foreach (var ring in outline.Rings)
-                {
-                    g.BeginFigure(cam.Screen(ring[0]), false);
-                    for (var i = 1; i < ring.Length - 1; i++)
-                        g.LineTo(cam.Screen(ring[i]));
-                    g.EndFigure(true);
-                }
-            }
-            dc.DrawGeometry(null, outline.Edge, path);
-        }
-        if (routeWays.Count == 0)
+        if (cam.Overview || routeWays.Count == 0)
             return;
         foreach (var shape in e.Doc.Index.Intersecting(cam.View))
         {
@@ -109,29 +112,5 @@ internal sealed class RelationLayer
             for (var i = 1; i < shape.Points.Length; i++)
                 dc.DrawLine(route, cam.Screen(shape.Points[i - 1]), cam.Screen(shape.Points[i]));
         }
-    }
-
-    public Key? Pick(Editor e, Point position)
-    {
-        if (e.Camera.Overview || outlines.Count == 0)
-            return null;
-        var hit = e.Doc.Index.Pick(e.Camera.World(position), UiMetrics.PickRadius / e.Camera.Scale);
-        if (hit?.Data.Key.Type != Kind.Way)
-            return null;
-        // Use the same edge tolerance as ways. Nodes keep priority and Alt bypasses relation hits.
-        Key? best = null;
-        var size = double.PositiveInfinity;
-        foreach (var key in e.Doc.Users(hit.Data.Key))
-        {
-            if (!outlines.TryGetValue(key, out var outline))
-                continue;
-            var bounds = outline.Bounds;
-            if (bounds.Width * bounds.Height < size)
-            {
-                size = bounds.Width * bounds.Height;
-                best = key;
-            }
-        }
-        return best;
     }
 }

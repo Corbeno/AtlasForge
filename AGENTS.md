@@ -68,6 +68,17 @@ Use order 250 to draw between polygons and roads. Shader and pass IDs are indepe
 - Look up program handles and uniform locations each frame. Debug reload swaps programs together and preserves the last working set on errors. At startup a broken override can fall back to an earlier definition. Missing programs skip dependent passes.
 - `RenderFrame` dimensions are physical pixels. Camera coordinates use logical pixels. CPU mesh callbacks can run concurrently on worker threads. Keep UI access out of them.
 
+## Code health review for large changes
+
+Before finishing a large change, review the entire feature diff, including new files and work from earlier iterations. Do this automatically for changes that span subsystems, introduce public APIs or substantially alter a complex code path.
+
+- Trace the behavior end to end. Consolidate duplicated rules and calculations, remove obsolete paths and state, and check plugin ownership.
+- Simplify branching and data flow. Use clear names and focused functions. Keep abstractions only when they make the code easier to follow or maintain.
+- Check hot paths for repeated work and unnecessary allocations. Review cache invalidation, thread ownership and resource cleanup where relevant.
+- Check edge cases and add focused regression tests for gaps. Fix issues found in the changed code during the same pass. Keep unrelated cleanup out of the diff.
+
+Re-read the resulting diff and run the relevant verification below after cleanup. Briefly report what changed, what was verified and any remaining risks.
+
 ## Verification
 
 Run from the repository root with the .NET 10 SDK. Restore local tools with `dotnet tool restore` if needed.

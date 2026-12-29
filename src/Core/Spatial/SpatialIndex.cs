@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Avalonia;
 
 namespace AtlasForge.Core;
@@ -32,12 +33,7 @@ public readonly record struct Cell(int X, int Y)
 /// <param name="Points">Projected positions in drawing order.</param>
 /// <param name="Box">Bounding rectangle in world coordinates.</param>
 /// <param name="WayUses">Number of visits to this node by loaded ways, excluding ring closure.</param>
-public record Shape(
-    Feature Data,
-    System.Collections.Immutable.ImmutableArray<Point> Points,
-    Rect Box,
-    int WayUses = 0
-)
+public record Shape(Feature Data, ImmutableArray<Point> Points, Rect Box, int WayUses = 0)
 {
     /// <summary>True at a junction between ways or repeated visits within one way.</summary>
     public bool Shared => WayUses > 1;
@@ -65,6 +61,35 @@ public record Shape(
     /// <summary>Higher values draw above and pick before other areas. The default is zero.</summary>
     public int AreaPriority { get; init; }
 
+    internal static double DistanceSquared(Point p, ImmutableArray<Point> points)
+    {
+        double nearest = double.PositiveInfinity;
+        for (int i = 1; i < points.Length; i++)
+        {
+            var d = Closest(p, points[i - 1], points[i]) - p;
+            nearest = Math.Min(nearest, d.X * d.X + d.Y * d.Y);
+        }
+        return nearest;
+    }
+
+    // Keep squared distances so picking needs no square root. Defer the parity
+    // test until after the cheaper priority and edge comparisons.
+    internal readonly record struct BoundaryHit(
+        double Closed,
+        double Open = double.PositiveInfinity,
+        bool OnAreaSide = false
+    )
+    {
+        public double Nearest => Math.Min(Closed, Open);
+
+        public bool InBand(Shape shape, Point p, double insetSquared) =>
+            (OnAreaSide && Open <= insetSquared) || (Closed <= insetSquared && shape.Contains(p));
+    }
+
+    internal virtual BoundaryHit Measure(Point p) => new(DistanceSquared(p, Points));
+
+    internal virtual bool Contains(Point p) => Box.Contains(p) && Inside(p, Points.AsSpan());
+
     /// <summary>Cell containing the center of the bounding rectangle.</summary>
     public Cell Bucket => Cell.At(Box.Center);
 
@@ -90,7 +115,103 @@ public record Shape(
     {
         var d = b - a;
         double t = ((p.X - a.X) * d.X + (p.Y - a.Y) * d.Y) / Math.Max(1e-15, d.X * d.X + d.Y * d.Y);
-        return a + d * Math.Clamp(t, 0, 1);
+        // Preserve exact endpoints so adjacent segments agree at a shared vertex.
+        return t <= 0 ? a
+            : t >= 1 ? b
+            : a + d * t;
+    }
+}
+
+/// <summary>Immutable geometry with closed contours and independent open paths.
+/// Points holds the first contour or path for styles that only need one.</summary>
+public sealed record MultipartShape : Shape
+{
+    /// <summary>Closed contours using even-odd parity. Repeat the first point at the end.</summary>
+    public ImmutableArray<ImmutableArray<Point>> Rings { get; }
+
+    /// <summary>Paths with no closing segment. Area bands follow the right side in screen coordinates.</summary>
+    public ImmutableArray<ImmutableArray<Point>> Paths { get; }
+
+    /// <summary>Draw the exterior side of the rings, for example when only holes have loaded.</summary>
+    public bool Inverted { get; }
+
+    /// <summary>Copy the projected geometry. Supply at least one ring or path and set IsArea for fills.</summary>
+    public MultipartShape(Feature data, Point[][] rings, Point[][] paths, bool inverted = false)
+        : this(
+            data,
+            rings.Select(r => r.ToImmutableArray()).ToImmutableArray(),
+            paths.Select(r => r.ToImmutableArray()).ToImmutableArray(),
+            inverted
+        ) { }
+
+    MultipartShape(
+        Feature data,
+        ImmutableArray<ImmutableArray<Point>> rings,
+        ImmutableArray<ImmutableArray<Point>> paths,
+        bool inverted
+    )
+        : base(
+            data,
+            rings.Length > 0 ? rings[0]
+                : paths.Length > 0 ? paths[0]
+                : throw new ArgumentException("Supply a ring or path."),
+            Extent(rings.Concat(paths).SelectMany(p => p))
+        )
+    {
+        if (rings.Any(r => r.Length < 4 || r[0] != r[^1]) || paths.Any(p => p.Length < 2))
+            throw new ArgumentException("Close each ring and supply at least two points per path.");
+        Rings = rings;
+        Paths = paths;
+        Inverted = inverted;
+    }
+
+    internal override BoundaryHit Measure(Point p)
+    {
+        double closed = double.PositiveInfinity;
+        double open = double.PositiveInfinity;
+        foreach (var ring in Rings)
+            closed = Math.Min(closed, DistanceSquared(p, ring));
+        // Match fill.frag. At a shared closest vertex the turn determines
+        // the side of the entire join, independently of the first edge's normal.
+        bool onAreaSide = false;
+        foreach (var path in Paths)
+        {
+            Point? incoming = null;
+            for (int i = 1; i < path.Length; i++)
+            {
+                var a = path[i - 1];
+                var b = path[i];
+                if (a == b)
+                    continue;
+                var segment = b - a;
+                var closest = Closest(p, a, b);
+                var previous = incoming;
+                incoming = null;
+                if (previous is { } arriving && closest == a)
+                {
+                    onAreaSide = arriving.X * segment.Y < arriving.Y * segment.X;
+                    continue;
+                }
+                var offset = p - closest;
+                var distance = offset.X * offset.X + offset.Y * offset.Y;
+                if (distance >= open)
+                    continue;
+                open = distance;
+                if (closest == b)
+                    incoming = segment;
+                var delta = p - a;
+                onAreaSide = segment.X * delta.Y >= segment.Y * delta.X;
+            }
+        }
+        return new(closed, open, onAreaSide);
+    }
+
+    internal override bool Contains(Point p)
+    {
+        var inside = Inverted;
+        foreach (var ring in Rings)
+            inside ^= Inside(p, ring.AsSpan());
+        return inside;
     }
 }
 
@@ -99,13 +220,19 @@ public class SpatialIndex
 {
     readonly Dictionary<Key, Shape> shapes = new();
 
-    /// <summary>Drawable features by key. A way with missing nodes may have no shape.</summary>
+    readonly Dictionary<Key, Shape> relations = new();
+
+    /// <summary>Derived shapes for rendering and picking. Editing and snapping still use the original members.</summary>
+    public IReadOnlyDictionary<Key, Shape> RelationShapes { get; }
+
+    /// <summary>Nodes and ways by key. A way with missing nodes may have no shape.</summary>
     public IReadOnlyDictionary<Key, Shape> Shapes { get; }
 
     /// <summary>Create an empty index. Each document maintains its own index.</summary>
     public SpatialIndex()
     {
         Shapes = shapes.AsReadOnly();
+        RelationShapes = relations.AsReadOnly();
         Dirty = dirty.AsReadOnly();
     }
 
@@ -139,10 +266,7 @@ public class SpatialIndex
 
     void Bin(Shape s, bool add)
     {
-        var rect = new Rect(
-            s.Box.TopLeft * MapDefaults.PickGridScale,
-            s.Box.Size * MapDefaults.PickGridScale
-        );
+        var rect = Grid(s.Box);
         if ((rect.Width / Cell.Span + 1) * (rect.Height / Cell.Span + 1) > MapDefaults.MaxPickCells)
         {
             if (add)
@@ -166,7 +290,8 @@ public class SpatialIndex
 
     internal void Update(Key k, Document doc)
     {
-        if (shapes.Remove(k, out var old))
+        var target = k.Type == Kind.Relation ? relations : shapes;
+        if (target.Remove(k, out var old))
         {
             Bin(old, false);
             dirty.Add(old.Bucket);
@@ -177,6 +302,12 @@ public class SpatialIndex
         }
         if (doc.Find(k) is not { } f)
             return;
+        if (k.Type == Kind.Relation)
+        {
+            if (doc.RelationShape(f) is { } geometry)
+                Add(geometry with { Data = f, AreaPriority = doc.AreaPriority(f) }, target);
+            return;
+        }
         Point[] pts;
         if (k.Type == Kind.Node)
             pts = [f.Position];
@@ -205,7 +336,13 @@ public class SpatialIndex
             AreaPriority = isArea ? doc.AreaPriority(f) : 0,
             HoverOnly = doc.HoverOnly(k, uses),
         };
-        shapes[k] = s;
+        Add(s, target);
+    }
+
+    void Add(Shape s, Dictionary<Key, Shape> target)
+    {
+        var k = s.Data.Key;
+        target[k] = s;
         Bin(s, true);
         if (!Buckets.TryGetValue(s.Bucket, out var bucket))
             Buckets[s.Bucket] = bucket = new();
@@ -213,37 +350,60 @@ public class SpatialIndex
         dirty.Add(s.Bucket);
     }
 
-    /// <summary>Return each shape whose bounding box touches or overlaps the world rectangle once.</summary>
-    public IEnumerable<Shape> Intersecting(Rect bounds)
+    static Rect Grid(Rect bounds) =>
+        new(bounds.TopLeft * MapDefaults.PickGridScale, bounds.Size * MapDefaults.PickGridScale);
+
+    // Visit a shape once, in the first bin shared by its bounds and the query.
+    // Very wide queries are cheaper to scan directly and cannot overflow Cell.Over.
+    IEnumerable<Shape> Candidates(Rect bounds, bool includeRelations)
     {
-        var grid = new Rect(
-            bounds.TopLeft * MapDefaults.PickGridScale,
-            bounds.Size * MapDefaults.PickGridScale
-        );
-        bool Matches(Shape s) =>
-            s.Box.Left <= bounds.Right
-            && s.Box.Right >= bounds.Left
-            && s.Box.Top <= bounds.Bottom
-            && s.Box.Bottom >= bounds.Top;
+        var grid = Grid(bounds);
         if ((grid.Width / Cell.Span + 1) * (grid.Height / Cell.Span + 1) > bins.Count)
         {
             foreach (var shape in shapes.Values)
-                if (Matches(shape))
+                yield return shape;
+            if (includeRelations)
+                foreach (var shape in relations.Values)
                     yield return shape;
             yield break;
         }
-        var seen = new HashSet<Key>();
+        var first = Cell.At(grid.TopLeft);
         foreach (var cell in Cell.Over(grid))
-            if (bins.TryGetValue(cell, out var bin))
-                foreach (var shape in bin)
-                    if (Matches(shape) && seen.Add(shape.Data.Key))
-                        yield return shape;
+        {
+            if (!bins.TryGetValue(cell, out var bin))
+                continue;
+            foreach (var shape in bin)
+            {
+                if (!includeRelations && shape.Data.Key.Type == Kind.Relation)
+                    continue;
+                if (shape.Data.Key.Type != Kind.Node)
+                {
+                    var start = Cell.At(shape.Box.TopLeft * MapDefaults.PickGridScale);
+                    if (cell.X != Math.Max(first.X, start.X) || cell.Y != Math.Max(first.Y, start.Y))
+                        continue;
+                }
+                yield return shape;
+            }
+        }
         foreach (var shape in large)
-            if (Matches(shape))
+            if (includeRelations || shape.Data.Key.Type != Kind.Relation)
                 yield return shape;
     }
 
-    /// <summary>Find features entirely inside a selection rectangle in world coordinates.</summary>
+    /// <summary>Return each node or way whose bounding box touches or overlaps the world rectangle once.</summary>
+    public IEnumerable<Shape> Intersecting(Rect bounds)
+    {
+        foreach (var shape in Candidates(bounds, includeRelations: false))
+            if (
+                shape.Box.Left <= bounds.Right
+                && shape.Box.Right >= bounds.Left
+                && shape.Box.Top <= bounds.Bottom
+                && shape.Box.Bottom >= bounds.Top
+            )
+                yield return shape;
+    }
+
+    /// <summary>Find nodes and ways entirely inside a selection rectangle in world coordinates.</summary>
     public IEnumerable<Feature> Enclosed(Rect bounds)
     {
         // A contained shape always has its center in the rectangle. Query center
@@ -258,15 +418,15 @@ public class SpatialIndex
         foreach (var cell in Cell.Over(bounds))
             if (Buckets.TryGetValue(cell, out var group))
                 foreach (var shape in group.Values)
-                    if (bounds.Contains(shape.Box))
+                    if (shape.Data.Key.Type != Kind.Relation && bounds.Contains(shape.Box))
                         yield return shape.Data;
     }
 
-    /// <summary>Find a nearby node or way segment, preferring nodes. Returns null if nothing is close enough.</summary>
+    /// <summary>Find a nearby node, way or indexed relation, preferring nodes. Returns null if nothing is close enough.</summary>
     /// <param name="p">World position, such as Camera.World(editor.Mouse).</param>
     /// <param name="radius">Search distance in world units, capped at 10. Divide a screen distance by Camera.Scale.</param>
     /// <param name="nodesOnly">Ignore way segments.</param>
-    /// <param name="waysOnly">Ignore nodes. Leave nodesOnly false when using this option.</param>
+    /// <param name="waysOnly">Only target ways, including individual relation members.</param>
     /// <param name="areaInset">Also pick inside areas within this world distance of an edge. Zero disables it.</param>
     public Shape? Pick(
         Point p,
@@ -277,21 +437,24 @@ public class SpatialIndex
     )
     {
         radius = Math.Min(radius, 10);
+        var search = nodesOnly || waysOnly || relations.Count == 0 ? radius : Math.Max(radius, areaInset);
         Shape? node = null;
+        Shape? memberBoundary = null;
+        double boundaryDistance = radius * radius;
         Shape? way = null;
         Shape? area = null;
-        double areaScore = double.PositiveInfinity;
-        bool areaEdge = false;
+        (int Priority, bool Edge, double Score) areaRank = default;
         double bestNode = radius * radius;
         double bestWay = bestNode;
-        void Test(Shape s)
+        var bounds = new Rect(p, default(Size)).Inflate(search);
+        foreach (var s in Candidates(bounds, includeRelations: !nodesOnly && !waysOnly))
         {
-            if (!s.Box.Inflate(radius).Contains(p))
-                return;
+            if (waysOnly && s.Data.Key.Type != Kind.Way)
+                continue;
+            if (!s.Box.Inflate(s is MultipartShape ? search : radius).Contains(p))
+                continue;
             if (s.Data.Key.Type == Kind.Node)
             {
-                if (waysOnly)
-                    return;
                 var d = s.Points[0] - p;
                 var ds = d.X * d.X + d.Y * d.Y;
                 if (ds < bestNode)
@@ -299,60 +462,53 @@ public class SpatialIndex
                     node = s;
                     bestNode = ds;
                 }
-                return;
+                continue;
             }
-            if (nodesOnly)
-                return;
-            double nearest = double.PositiveInfinity;
-            for (int i = 1; i < s.Points.Length; i++)
-            {
-                var d = Shape.Closest(p, s.Points[i - 1], s.Points[i]) - p;
-                var ds = d.X * d.X + d.Y * d.Y;
-                nearest = Math.Min(nearest, ds);
-            }
+            if (nodesOnly || node != null)
+                continue;
+            var hit = s.Measure(p);
+            var nearest = hit.Nearest;
             if (!s.IsArea || areaInset <= 0)
             {
-                if (nearest < bestWay)
+                if (nearest < bestWay || (way != null && nearest == bestWay && Prefer(s, way)))
                 {
                     way = s;
                     bestWay = nearest;
                 }
-                return;
+                continue;
             }
-            if (node != null || way != null || area != null && s.AreaPriority < area.AreaPriority)
-                return;
-            // Within one priority prefer the nearest edge, then the smallest enclosing band.
             bool edge = nearest < radius * radius;
-            double score = edge ? nearest : s.Box.Width * s.Box.Height;
-            if (area?.AreaPriority == s.AreaPriority && (edge == areaEdge ? score >= areaScore : areaEdge))
-                return;
-            if (
-                !edge
-                && (
-                    nearest > areaInset * areaInset
-                    || !s.Box.Contains(p)
-                    || !Shape.Inside(p, s.Points.AsSpan())
-                )
-            )
-                return;
+            // A member outline should not bypass the area priority of its parent.
+            if (edge && s.Data.Key.Type == Kind.Relation && nearest < boundaryDistance)
+            {
+                memberBoundary = s;
+                boundaryDistance = nearest;
+            }
+            // Higher priority wins, then edges over bands, then the closest edge
+            // or the smallest enclosing area.
+            var rank = (s.AreaPriority, edge, edge ? -nearest : -s.Box.Width * s.Box.Height);
+            int order = rank.CompareTo(areaRank);
+            if (area != null && (order < 0 || order == 0 && !Prefer(s, area)))
+                continue;
+            if (!edge && !hit.InBand(s, p, areaInset * areaInset))
+                continue;
             area = s;
-            areaEdge = edge;
-            areaScore = score;
+            areaRank = rank;
         }
-        foreach (
-            var cell in Cell.Over(
-                new Rect(
-                    (p - new Point(radius, radius)) * MapDefaults.PickGridScale,
-                    new Size(radius * 2 * MapDefaults.PickGridScale, radius * 2 * MapDefaults.PickGridScale)
-                )
-            )
+
+        static bool Prefer(Shape candidate, Shape other) =>
+            candidate.Data.Key.Type == Kind.Relation
+            && (
+                other.Data.Key.Type != Kind.Relation
+                || candidate.Box.Width * candidate.Box.Height < other.Box.Width * other.Box.Height
+            );
+        // A bare member is also indexed as a line. Promote only its own boundary.
+        if (
+            way != null
+            && memberBoundary != null
+            && memberBoundary.Data.Members.Any(m => m.Ref == way.Data.Key)
         )
-            if (bins.TryGetValue(cell, out var bin))
-                foreach (var s in bin)
-                    Test(s);
-        if (!nodesOnly)
-            foreach (var s in large)
-                Test(s);
+            way = null;
         return node ?? way ?? area;
     }
 }

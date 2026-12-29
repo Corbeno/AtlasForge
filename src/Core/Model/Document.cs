@@ -24,6 +24,9 @@ public class Document
     Func<Feature, bool?>? areaRule;
     Func<Feature, string?>? titleRule;
     Func<Feature, int?>? priorityRule;
+    Func<Feature, Shape?>? relationRule;
+
+    internal Shape? RelationShape(Feature feature) => relationRule?.Invoke(feature);
 
     internal int AreaPriority(Feature feature) => priorityRule?.Invoke(feature) ?? 0;
 
@@ -52,17 +55,24 @@ public class Document
     public void SetFeatureRules(
         Func<Feature, bool?>? area,
         Func<Feature, string?>? title,
-        Func<Feature, int?>? areaPriority = null
+        Func<Feature, int?>? areaPriority = null,
+        Func<Feature, Shape?>? relation = null
     )
     {
         CheckWritable();
         var rebuild = areaRule != null || area != null || priorityRule != null || areaPriority != null;
+        var rebuildRelations = relationRule != null || relation != null;
+        relationRule = relation;
         priorityRule = areaPriority;
         areaRule = area;
         titleRule = title;
         if (rebuild)
             foreach (var key in Items.Keys)
                 if (key.Type == Kind.Way || (key.Type == Kind.Node && WayUses(key.Id) > 1))
+                    Index.Update(key, this);
+        if (rebuildRelations)
+            foreach (var key in Items.Keys)
+                if (key.Type == Kind.Relation)
                     Index.Update(key, this);
     }
 
@@ -355,6 +365,20 @@ public class Document
             Include(k);
             Index.Update(k, this);
             Include(k);
+        }
+        if (relationRule != null)
+        {
+            // Resolve each parent once after its member shapes are up to date.
+            var relations = new HashSet<Key>();
+            foreach (var key in affected)
+                if (key.Type == Kind.Relation)
+                    relations.Add(key);
+                else if (parents.TryGetValue(key, out var users))
+                    foreach (var user in users)
+                        if (user.Type == Kind.Relation)
+                            relations.Add(user);
+            foreach (var key in relations)
+                Index.Update(key, this);
         }
         return new Impact(affected, bounds);
     }

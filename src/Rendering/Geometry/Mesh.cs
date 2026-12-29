@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Avalonia;
 using LibTessDotNet;
 
@@ -128,11 +129,11 @@ public readonly record struct MeshLayer(
 /// <param name="Labels">Label candidates with absolute world positions.</param>
 public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Label[] Labels)
 {
-    /// <summary>Source rings in draw order with exclusive end offsets in Fills. Omit for solid triangles.</summary>
-    public (Shape Area, int End)[] FillRings { get; init; } = [];
+    /// <summary>Exclusive fill ends in draw order. Open selects open paths instead of closed rings. Omit for solid triangles.</summary>
+    public (Shape Area, int End, bool Open)[] FillRings { get; init; } = [];
 
-    /// <summary>Ascending priorities with exclusive end offsets in Fills and AreaOutlines. Omit for a single layer at zero.</summary>
-    public (int Priority, int FillEnd, int OutlineEnd)[] AreaLayers { get; init; } = [];
+    /// <summary>Consecutive runs of the same priority and pattern, with exclusive fill and outline ends. Omit for unpatterned priority zero.</summary>
+    public (int Priority, int FillEnd, int OutlineEnd, FillPattern? Pattern)[] AreaLayers { get; init; } = [];
 
     /// <summary>Area boundaries drawn after each priority's fills.</summary>
     public Stroke[] AreaOutlines { get; init; } = [];
@@ -176,10 +177,10 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
         readonly List<Stroke>[] layers;
         Rect bounds;
 
-        readonly List<(int Priority, int FillEnd, int OutlineEnd)> areaLayers = new();
+        readonly List<(int Priority, int FillEnd, int OutlineEnd, FillPattern? Pattern)> areaLayers = new();
         readonly List<Stroke> areaOutlines = new();
         readonly List<Fill> fills = new();
-        readonly List<(Shape, int)> rings = new();
+        readonly List<(Shape, int, bool)> rings = new();
         readonly List<Label> labels = new();
 
         public MeshBuilder(Cell cell, int extraCount)
@@ -206,14 +207,20 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
                 AddPoint(shape, paint);
                 return;
             }
-            if (shape.IsArea)
+            if (shape is MultipartShape parts)
             {
-                Triangulate(shape.Points, origin, Rgb(paint.Fill), fills);
-                rings.Add((shape, fills.Count));
+                foreach (var ring in parts.Rings)
+                    AddStrokes(ring, paint.Stroke, shape.IsArea);
+                foreach (var path in parts.Paths)
+                    AddStrokes(path, paint.Stroke, shape.IsArea);
             }
-            AddStrokes(shape, paint.Stroke);
-            if (shape.IsArea)
-                RecordAreaLayer(shape.AreaPriority);
+            else
+                AddStrokes(shape.Points, paint.Stroke, shape.IsArea);
+
+            if (!shape.IsArea)
+                return;
+            AddArea(shape, Rgb(paint.Fill));
+            RecordAreaLayer(shape.AreaPriority, paint.Pattern);
         }
 
         void AddPoint(Shape shape, FeatureStyle paint)
@@ -227,9 +234,63 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
                 Line(StrokeLayer.TaggedPoint, point, point, paint.Size, paint.Point, TaggedPointPattern);
         }
 
-        void AddStrokes(Shape shape, PenStyle style)
+        // Bound exterior and open bands at the widest world-space inset.
+        static readonly double BandPadding =
+            (RenderMetrics.AreaInset(Camera.EditingZoom) + 2)
+            / Math.Pow(2, Camera.EditingZoom - MapDefaults.ReferenceZoom);
+
+        void AddArea(Shape shape, uint color)
         {
-            var points = shape.Points;
+            // A single shell has the same fast path whether it came from a way or relation.
+            if (
+                shape is not MultipartShape parts
+                || parts is { Rings.Length: 1, Paths.IsEmpty: true, Inverted: false }
+            )
+            {
+                Triangulate(shape.Points, origin, color, fills);
+                rings.Add((shape, fills.Count, false));
+                return;
+            }
+            if (parts.Inverted || !parts.Paths.IsEmpty)
+                bounds = bounds.Union(shape.Box.Inflate(BandPadding));
+            if (!parts.Rings.IsEmpty)
+            {
+                var tess = new Tess();
+                foreach (var ring in parts.Rings)
+                    AddContour(tess, ring, origin);
+                if (parts.Inverted)
+                    AddBandBox(tess, shape.Box);
+                Emit(tess, WindingRule.EvenOdd, color, fills);
+                rings.Add((shape, fills.Count, false));
+            }
+            if (parts.Paths.IsEmpty)
+                return;
+
+            // Union padded blocks to avoid double tinting at bends and joins.
+            const int segments = 16;
+            var coverage = new Tess();
+            foreach (var path in parts.Paths)
+                for (int i = 0; i < path.Length - 1; i += segments)
+                    AddBandBox(
+                        coverage,
+                        Shape.Extent(path.Slice(i, Math.Min(segments + 1, path.Length - i)))
+                    );
+            Emit(coverage, WindingRule.NonZero, color, fills);
+            rings.Add((shape, fills.Count, true));
+        }
+
+        void AddBandBox(Tess tess, Rect extent)
+        {
+            var box = extent.Inflate(BandPadding);
+            AddContour(
+                tess,
+                [box.TopLeft, box.TopRight, box.BottomRight, box.BottomLeft, box.TopLeft],
+                origin
+            );
+        }
+
+        void AddStrokes(ImmutableArray<Point> points, PenStyle style, bool isArea)
+        {
             var layer = ResolveLayer(style);
             float distance = 0;
             for (int i = 1; i < points.Length; i++)
@@ -241,18 +302,9 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
                         points[i],
                         style.Outer,
                         style.Casing,
-                        areaStroke: shape.IsArea
+                        areaStroke: isArea
                     );
-                Line(
-                    layer,
-                    points[i - 1],
-                    points[i],
-                    style.Width,
-                    style.Color,
-                    style.Dash,
-                    distance,
-                    shape.IsArea
-                );
+                Line(layer, points[i - 1], points[i], style.Width, style.Color, style.Dash, distance, isArea);
                 if (style.Dash > 0)
                     distance += (float)(points[i] - points[i - 1]).ToVector().Length;
             }
@@ -265,10 +317,14 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
             return style.Arterial ? StrokeLayer.Arterial : StrokeLayer.Road;
         }
 
-        void RecordAreaLayer(int priority)
+        void RecordAreaLayer(int priority, FillPattern? pattern)
         {
-            var layer = (priority, fills.Count, areaOutlines.Count);
-            if (areaLayers.Count > 0 && areaLayers[^1].Priority == priority)
+            var layer = (priority, fills.Count, areaOutlines.Count, pattern);
+            if (
+                areaLayers.Count > 0
+                && areaLayers[^1].Priority == priority
+                && areaLayers[^1].Pattern == pattern
+            )
                 areaLayers[^1] = layer;
             else
                 areaLayers.Add(layer);
@@ -350,12 +406,23 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
             }
             return;
         }
+        var tess = new Tess();
+        AddContour(tess, pts, origin);
+        Emit(tess, WindingRule.EvenOdd, color, output);
+    }
+
+    static void AddContour(Tess tess, ImmutableArray<Point> pts, Point origin)
+    {
+        int n = pts.Length - 1;
         var ring = new ContourVertex[n];
         for (int i = 0; i < n; i++)
             ring[i].Position = new Vec3((float)(pts[i].X - origin.X), (float)(pts[i].Y - origin.Y), 0);
-        var tess = new Tess();
         tess.AddContour(ring);
-        tess.Tessellate(WindingRule.EvenOdd, ElementType.Polygons, 3);
+    }
+
+    static void Emit(Tess tess, WindingRule rule, uint color, List<Fill> output)
+    {
+        tess.Tessellate(rule, ElementType.Polygons, 3);
         for (int i = 0; i < tess.ElementCount * 3; i++)
         {
             var v = tess.Vertices[tess.Elements[i]].Position;

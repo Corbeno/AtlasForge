@@ -16,6 +16,55 @@ public class ExtensionTests : IDisposable
         };
 
     [Fact]
+    public void CustomRelationGeometrySharesCellInvalidationAndAreaPriority()
+    {
+        var doc = new Document();
+        var a = doc.Node(new(10, 10));
+        var b = doc.Node(new(110, 10));
+        var c = doc.Node(new(10, 110));
+        var way = doc.Way([a.Key.Id, b.Key.Id, c.Key.Id, a.Key.Id], true);
+        var group = new Feature(
+            new(Kind.Relation, 21),
+            1,
+            default,
+            [],
+            new() { ["type"] = "site" },
+            [new(way.Key, "outline")]
+        );
+        doc.Merge([a, b, c, way, group]);
+        var registry = new PluginRegistry();
+        registry.Activate(Entry("sites", p =>
+            {
+                p.RelationGeometry("sites.footprints", 10, (d, feature) =>
+                    d.Index.Shapes.TryGetValue(feature.Members[0].Ref, out var member)
+                        ? new Shape(feature, member.Points, member.Box) { IsArea = true }
+                        : null
+                );
+                p.AreaPriority("sites.first", 10, f => f.Key == group.Key ? 250 : null);
+            }), temp.FullName);
+        registry.BindRules(doc);
+        var old = doc.Index.RelationShapes[group.Key];
+        Assert.Equal(250, old.AreaPriority);
+        Assert.Equal(group.Key, doc.Index.Pick(new(45, 20), 2, areaInset: 15)?.Data.Key);
+        Assert.Equal(way.Key, doc.Index.Pick(new(45, 20), 2, waysOnly: true, areaInset: 15)?.Data.Key);
+        Assert.Equal(a.Key, doc.Index.Pick(a.Position, 2, areaInset: 15)?.Data.Key);
+        Assert.DoesNotContain(doc.Index.Enclosed(old.Box), f => f.Key == group.Key);
+        var snapshot = doc.Index.CellShapes(old.Bucket);
+        doc.Index.TakeDirty();
+        doc.Commit([b with { Position = new(610, 10) }]);
+        var moved = doc.Index.RelationShapes[group.Key];
+        Assert.NotEqual(old.Bucket, moved.Bucket);
+        Assert.Contains(old.Bucket, doc.Index.Dirty);
+        Assert.Contains(moved.Bucket, doc.Index.Dirty);
+        Assert.Contains(old, snapshot);
+        Assert.DoesNotContain(old, doc.Index.CellShapes(old.Bucket));
+        Assert.Contains(moved, doc.Index.CellShapes(moved.Bucket));
+        new PluginRegistry().BindRules(doc);
+        Assert.Empty(doc.Index.RelationShapes);
+        Assert.Equal(way.Key, doc.Index.Pick(new(45, 20), 2, areaInset: 15)?.Data.Key);
+    }
+
+    [Fact]
     public async Task OnlyFailingContributionIsSuspended()
     {
         var calls = 0;

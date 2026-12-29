@@ -3,6 +3,8 @@ namespace AtlasForge.Rendering;
 // See THIRD-PARTY.txt for the iD contributors’ ISC notice.
 public static class Cartography
 {
+    internal static int? Priority(Feature feature) => Osm.IsBuilding(feature) ? 100 : null;
+
     static uint Land(Feature f)
     {
         if (Osm.IsBuilding(f))
@@ -43,6 +45,7 @@ public static class Cartography
                 : 2
         )
         {
+            Pattern = s.IsArea ? MapPatterns.For(f) : null,
             Marker =
                 s.IsArea ? LabelMarker.Overlay
                 : f.Key.Type == Kind.Node ? LabelMarker.Existing
@@ -60,7 +63,7 @@ public static class Cartography
                 return StrokeStyles.Building;
             if (Osm.IsWater(f))
                 return StrokeStyles.WaterArea;
-            if (f.Tags.ContainsKey("leisure") || f.Tags.ContainsKey("landuse"))
+            if (Osm.IsVegetated(f) || f.Tags.ContainsKey("leisure") || f.Tags.ContainsKey("landuse"))
                 return StrokeStyles.GreenArea;
             return StrokeStyles.OtherArea;
         }

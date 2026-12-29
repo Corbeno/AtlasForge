@@ -35,10 +35,15 @@ public static partial class Osm
     public static bool IsWater(Feature feature) =>
         feature.Get("natural") == "water" || feature.Tags.ContainsKey("water");
 
+    /// <summary>Recognize tree cover mapped as natural wood or managed forest.</summary>
+    public static bool IsWoodland(Feature feature) =>
+        feature.Get("natural") == "wood" || feature.Get("landuse") == "forest";
+
     /// <summary>Recognize common woodland, scrub and grass cover tags.</summary>
     public static bool IsVegetated(Feature feature) =>
-        feature.Get("natural") is "wood" or "grassland" or "scrub"
-        || feature.Get("landuse") is "grass" or "forest" or "meadow";
+        IsWoodland(feature)
+        || feature.Get("natural") is "grassland" or "scrub"
+        || feature.Get("landuse") is "grass" or "meadow";
 
     /// <summary>Return the highway class without the _link suffix and whether that suffix was present.</summary>
     public static (string Class, bool Link) Highway(Feature feature)

@@ -41,6 +41,9 @@ public readonly record struct FeatureStyle(
     int Priority
 )
 {
+    /// <summary>Optional repeating tile clipped to the same band as Fill.</summary>
+    public FillPattern? Pattern { get; init; }
+
     /// <summary>Choose a symbol at the label anchor. Size gives its diameter in logical pixels.</summary>
     public LabelMarker Marker { get; init; }
 
