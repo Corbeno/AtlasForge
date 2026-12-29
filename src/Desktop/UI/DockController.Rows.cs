@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
@@ -5,7 +6,7 @@ using Palette = AtlasForge.Theme;
 
 namespace AtlasForge;
 
-partial class Editor
+internal sealed partial class DockController
 {
     sealed class DockTab(string id, string title, DockDefaults defaults) : TabItem
     {
@@ -48,12 +49,14 @@ partial class Editor
 
     readonly Dictionary<DockRow, DockStrip> strips = [];
 
+    static WrapPanel CreateHeaderLayout(Thickness margin = default) => new() { Margin = margin };
+
     DockStrip CreateStrip(double left = 0)
     {
         var strip = new DockStrip
         {
             Background = Palette.Panel,
-            ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel { Margin = new(left, 0, 36, 0) }),
+            ItemsPanel = new FuncTemplate<Panel?>(() => CreateHeaderLayout(new(left, 0, 36, 0))),
             Padding = new(0),
             ClipToBounds = true,
         };
@@ -139,7 +142,7 @@ partial class Editor
                 ToolTip.SetTip(divider, "Drag to resize panels");
                 divider.DragCompleted += (_, _) => SaveRows();
                 divider.AddHandler(
-                    KeyDownEvent,
+                    Avalonia.Input.InputElement.KeyDownEvent,
                     (_, e) =>
                     {
                         if (e.Key is Avalonia.Input.Key.Up or Avalonia.Input.Key.Down)
@@ -168,7 +171,7 @@ partial class Editor
                 return;
             foreach (var row in rows)
                 row.Weight = total * grid.RowDefinitions[Grid.GetRow(strips[row])].Height.Value / sum;
-            SetPreference(LayoutKey, layout);
+            SaveLayout();
         }
     }
 

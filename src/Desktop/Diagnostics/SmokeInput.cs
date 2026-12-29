@@ -99,7 +99,7 @@ partial class SmokeEditor
         Test(
             !strip.IsVisible
                 && IsDockActive("validation.panel")
-                && Editor.DockLayout.Read(Preferences).Position("validation.panel", DockSide.Left)
+                && DockLayout.Read(Preferences).Position("validation.panel", DockSide.Left)
                     == DockSide.Bottom,
             "Drag and remember Validation"
         );
@@ -112,7 +112,7 @@ partial class SmokeEditor
         MoveTo(outside);
         ReleaseAt(outside);
         Test(
-            Editor.DockLayout.Read(Preferences).Floating.TryGetValue("validation.panel", out var saved)
+            DockLayout.Read(Preferences).Floating.TryGetValue("validation.panel", out var saved)
                 && new PixelPoint(saved.X, saved.Y) == OwnedWindows.Single().Position,
             "Remember dragged-out panel"
         );
@@ -232,7 +232,7 @@ partial class SmokeEditor
         Drag();
         Release();
         UpdateLayout();
-        var saved = Editor.DockLayout.Read(Preferences);
+        var saved = DockLayout.Read(Preferences);
         Test(
             !OwnedWindows.Any()
                 && tab.Content == content
@@ -313,7 +313,7 @@ partial class SmokeEditor
         DragControl(this, divider, divider.PointToScreen(new(10, 45)));
         var after = top.Bounds.Height;
         Test(after > before + 20, "Drag stack divider to resize both panels");
-        var saved = Editor.DockLayout.Read(Preferences).Stack(DockSide.Left);
+        var saved = DockLayout.Read(Preferences).Stack(DockSide.Left);
         Test(
             saved.Count == 2 && saved[0].Weight > saved[1].Weight && saved[1].Panels.Contains(id),
             "Remember stack and divider"
@@ -396,8 +396,8 @@ partial class SmokeEditor
         DragControl(this, tab, afterTestTab, CheckInline);
         Test(
             top.Items[1] == tab
-                && Editor
-                    .DockLayout.Read(Preferences)
+                && DockLayout
+                    .Read(Preferences)
                     .RowFor(id, DockSide.Left)
                     .Panels.SequenceEqual(["probe.tab", id]),
             "Reorder within a group and save the tab order"
@@ -407,10 +407,24 @@ partial class SmokeEditor
         var headers = top.ItemsPanelRoot!;
         headers.Width = 125;
         headers.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+        inspector.Height = 46;
         UpdateLayout();
         Test(tab.TranslatePoint(default, top)!.Value.Y >= 36, "Wrap the second tab");
-        DragControl(this, inspector, tab.PointToScreen(new(12, 18)));
+        var previewY = double.NaN;
+        DragControl(this, inspector, tab.PointToScreen(new(12, 18)), _ =>
+        {
+            if (
+                tab.RenderTransform is TranslateTransform slide
+                && slide.GetBaseValue((AvaloniaProperty)TranslateTransform.YProperty) is double offset
+            )
+                previewY = tab.Bounds.Y + offset;
+        });
         Test(top.Items[1] == inspector && top.Items[2] == tab, "Insert before a wrapped tab");
+        Test(
+            Math.Abs(previewY - tab.Bounds.Y) < 1,
+            "Wrapped preview matches the final position with mixed header heights"
+        );
+        inspector.ClearValue(HeightProperty);
         headers.ClearValue(WidthProperty);
         headers.ClearValue(HorizontalAlignmentProperty);
         SetDockVisible("atlas.inspector", false);

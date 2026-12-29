@@ -8,7 +8,7 @@ using Palette = AtlasForge.Theme;
 
 namespace AtlasForge;
 
-partial class Editor
+internal sealed partial class DockController
 {
     sealed class FloatingHost(
         Window window,
@@ -51,7 +51,7 @@ partial class Editor
         var origin = position
             ?? (
                 entry.Defaults.Position is { } offset
-                    ? this.PointToScreen(offset)
+                    ? editor.PointToScreen(offset)
                     : strip.PointToScreen(new Point(24, 24))
             );
         var size = entry.Defaults.Size
@@ -61,7 +61,7 @@ partial class Editor
         LayoutDock(side);
         ShowFloating(id);
         if (position == null)
-            SetPreference(LayoutKey, layout);
+            SaveLayout();
     }
 
     void CloseFloating(string id)
@@ -186,7 +186,7 @@ partial class Editor
 
     void ShowFloating(string id, bool select = true)
     {
-        if (!started)
+        if (!opened)
         {
             pendingWindows.Add(id);
             return;
@@ -210,12 +210,14 @@ partial class Editor
         var entry = tabs[id];
         if (!layout.Floating.TryGetValue(id, out var saved))
         {
-            var position = this.PointToScreen(entry.Defaults.Position ?? new Point(48, 80));
+            var position = editor.PointToScreen(entry.Defaults.Position ?? new Point(48, 80));
             var size = entry.Defaults.Size ?? new Size(UiMetrics.InspectorWidth, 560);
             saved = new(position.X, position.Y, size.Width, size.Height);
         }
         var origin = new PixelPoint(saved.X, saved.Y);
-        var screen = Screens.ScreenFromPoint(origin) ?? Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        var screen = editor.Screens.ScreenFromPoint(origin)
+            ?? editor.Screens.ScreenFromWindow(editor)
+            ?? editor.Screens.Primary;
         if (screen != null && !PluginHost.Args.Contains("--smoke"))
             saved = saved.Fit(screen.WorkingArea, screen.Scaling);
 
@@ -269,7 +271,7 @@ partial class Editor
             Title = entry.Title + " · AtlasForge",
             Background = Palette.Panel,
             Foreground = Palette.Text,
-            FontSize = FontSize,
+            FontSize = editor.FontSize,
             SystemDecorations = SystemDecorations.None,
             ShowInTaskbar = false,
             ShowActivated = false,
@@ -309,7 +311,7 @@ partial class Editor
         save.Tick += (_, _) =>
         {
             save.Stop();
-            SetPreference(LayoutKey, layout);
+            SaveLayout();
         };
         void Remember()
         {
@@ -318,7 +320,7 @@ partial class Editor
             foreach (var member in group.Panels)
                 layout.Floating[member] = host.Bounds;
             save.Stop();
-            if (cancelDockDrag == null)
+            if (drag == null)
                 save.Start();
         }
         var returnToDock = false;
@@ -336,9 +338,9 @@ partial class Editor
                 foreach (var member in members)
                     MoveDock(member, layout.Position(member, tabs[member].Defaults.Side));
             if (members.Length > 0)
-                SetPreference(LayoutKey, layout);
+                SaveLayout();
         };
-        window.Show(this);
+        window.Show(editor);
         window.PositionChanged += (_, _) => Remember();
         window.SizeChanged += (_, _) => Remember();
     }

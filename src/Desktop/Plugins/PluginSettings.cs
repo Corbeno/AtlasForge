@@ -50,7 +50,7 @@ partial class Editor
         try
         {
             plugins.Notify(EditorEvent.Restarting, this);
-            SaveDockSession();
+            docking.SaveDockSession();
             var executable = Environment.ProcessPath
                 ?? throw new InvalidOperationException("Could not locate AtlasForge.");
             var start = new ProcessStartInfo(executable) { UseShellExecute = false };

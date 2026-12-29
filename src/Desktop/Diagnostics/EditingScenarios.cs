@@ -175,7 +175,7 @@ partial class SmokeEditor
             "Return the middle panel to the upper tab group without disturbing the lower panel"
         );
         DragControl(this, changes, lower.PointToScreen(new(100, 18)));
-        var saved = Editor.DockLayout.Read(Preferences);
+        var saved = DockLayout.Read(Preferences);
         Test(
             lower.ItemCount == 2
                 && lower.SelectedItem == changes

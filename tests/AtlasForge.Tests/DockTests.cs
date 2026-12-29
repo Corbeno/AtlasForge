@@ -6,7 +6,7 @@ public class DockTests
     public void RestoringGroupsKeepsOneFloatingOwnerAndAnIndependentDockPosition()
     {
         var preferences = new PluginPreferences(null);
-        var layout = new Editor.DockLayout([], []);
+        var layout = new DockLayout([], []);
         foreach (var id in new[] { "a", "b", "c" })
             layout.Floating[id] = new(40, 60, 400, 500);
         layout.FloatingGroups.Add(new() { Panels = ["a", "b", "a", "missing"], Active = "b" });
@@ -15,7 +15,7 @@ public class DockTests
         rows.Add(new() { Panels = ["b", "b"] });
         Assert.Null(preferences.Set("atlas.workspace", layout));
 
-        var saved = Editor.DockLayout.Read(preferences);
+        var saved = DockLayout.Read(preferences);
         var group = Assert.Single(saved.FloatingGroups);
         Assert.Equal(["a", "b"], group.Panels);
         Assert.Equal("b", group.Active);
@@ -28,7 +28,7 @@ public class DockTests
     [Fact]
     public void InsertAroundVisibleTabsWithoutDiscardingHiddenPanels()
     {
-        var row = new Editor.DockRow { Home = true };
+        var row = new DockRow { Home = true };
         row.InsertTab("c", ["a", "b"], "b", true);
         Assert.Equal(["a", "c", "b"], row.Panels);
         row.InsertTab("a", ["b"], "b", false);
@@ -46,14 +46,16 @@ public class DockTests
     public void OnlyHighlightedEdgesAcceptDrops(double x, double y, DockSide? side)
     {
         var matches = Enum.GetValues<DockSide>()
-            .Where(edge => Editor.DockArea(new(1000, 500), edge, 0, 0).Contains(new Avalonia.Point(x, y)));
+            .Where(edge =>
+                DockController.DockArea(new(1000, 500), edge, 0, 0).Contains(new Avalonia.Point(x, y))
+            );
         Assert.Equal(side, matches.Cast<DockSide?>().SingleOrDefault());
     }
 
     [Fact]
     public void FloatingPanelFitsRemainingScaledMonitor()
     {
-        var saved = new Editor.FloatingBounds(3300, -900, 1600, 1200);
+        var saved = new FloatingBounds(3300, -900, 1600, 1200);
         var fitted = saved.Fit(new(-1920, 20, 1920, 1080), 1.5);
         Assert.InRange(fitted.X, -1920, -500);
         Assert.Equal(20, fitted.Y);
@@ -65,12 +67,12 @@ public class DockTests
     public void StackOrderAndProportionsSurviveRestart()
     {
         var preferences = new PluginPreferences(null);
-        var layout = new Editor.DockLayout([], []);
+        var layout = new DockLayout([], []);
         var rows = layout.Stack(DockSide.Right);
         rows[0].Weight = .65;
         rows.Insert(0, new() { Weight = .35, Panels = ["a", "b"] });
         Assert.Null(preferences.Set("atlas.workspace", layout));
-        var restored = Editor.DockLayout.Read(preferences);
+        var restored = DockLayout.Read(preferences);
         var stack = restored.Stack(DockSide.Right);
         Assert.Same(stack[0], restored.RowFor("a", DockSide.Right));
         Assert.Same(stack[0], restored.RowFor("b", DockSide.Right));
@@ -84,7 +86,7 @@ public class DockTests
     public void ExplicitDockOverridesFloatingDefaultEvenOnFallbackEdge()
     {
         var defaults = new DockDefaults(DockSide.Right, Floating: true);
-        var layout = new Editor.DockLayout([], []);
+        var layout = new DockLayout([], []);
         Assert.True(layout.IsFloating("test", defaults));
         layout.Positions["test"] = DockSide.Right;
         Assert.False(layout.IsFloating("test", defaults));
@@ -99,13 +101,13 @@ public class DockTests
         try
         {
             var preferences = new PluginPreferences(path);
-            var layout = new Editor.DockLayout(
+            var layout = new DockLayout(
                 new() { ["test"] = DockSide.Bottom, ["bad"] = (DockSide)99 },
                 new() { [DockSide.Bottom] = 270, [DockSide.Left] = -1 }
             );
             layout.Floating["test"] = new(-1200, 40, 380, 610);
             Assert.Null(preferences.Set("atlas.workspace", layout));
-            var restored = Editor.DockLayout.Read(new(path));
+            var restored = DockLayout.Read(new(path));
             Assert.Equal(DockSide.Bottom, restored.Position("test", DockSide.Right));
             Assert.Equal(DockSide.Left, restored.Position("bad", DockSide.Left));
             Assert.Equal(DockSide.Right, restored.Position("new", DockSide.Right));

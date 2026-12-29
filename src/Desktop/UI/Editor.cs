@@ -62,8 +62,7 @@ public partial class Editor : Window
         chosen ??= panels.FirstOrDefault(p => p.Visible(this)).Content;
         if (SidePanel != chosen)
             sidebar.Child = chosen ?? pane;
-        if (tabs.GetValueOrDefault(InspectorId)?.CloseButton is { } close)
-            close.IsVisible = chosen == null;
+        docking.SetCloseVisible(InspectorId, chosen == null);
         UpdateInspectorVisibility();
     }
 
@@ -363,6 +362,7 @@ public partial class Editor : Window
         var dataRoot = PluginHost.DataRoot;
         Preferences = preferences
             ?? new(PluginHost.Args.Contains("--smoke") ? null : Path.Combine(dataRoot, "preferences.json"));
+        docking = new DockController(this);
         store = configuration ?? new PluginStore(dataRoot, PluginHost.Args.Contains("--smoke"));
         InitializePlugins(dataRoot);
         var header = BuildHeader();
@@ -460,7 +460,7 @@ public partial class Editor : Window
 
     void HandleClosed(object? sender, EventArgs e)
     {
-        SaveDockSession();
+        docking.SaveDockSession();
         runtimeReady = false;
         DeactivateTool();
         modeSession?.Dispose();
@@ -477,8 +477,7 @@ public partial class Editor : Window
     void HandleOpened(object? sender, EventArgs e)
     {
         started = true;
-        foreach (var id in pendingWindows.OrderBy(id => layout.FloatingGroup(id)?.Active == id).ToArray())
-            ShowFloating(id);
+        docking.Open();
         timer.Start();
         ResetTool();
         plugins.Notify(EditorEvent.Opening, this);
@@ -602,6 +601,6 @@ public partial class Editor : Window
         if (visible == sidebar.IsVisible)
             return;
         sidebar.IsVisible = visible;
-        ShowDock(InspectorId, visible, select: false);
+        docking.ShowDock(InspectorId, visible, select: false);
     }
 }
