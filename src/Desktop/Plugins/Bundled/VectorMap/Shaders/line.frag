@@ -21,7 +21,10 @@ vec4 pointColor(float distanceToEdge, float radius) {
     vec4 ink = vec4(0.07, 0.09, 0.12, 1.0);
     vec4 paint = mix(color, ink, smoothstep(-1.85, -0.75, distanceToEdge));
     if (pattern.x < -1.5) paint = mix(ink, paint, smoothstep(0.6, 1.5, radius));
-    return paint;
+    // Adaptive batches encode fading as a negative point phase.
+    float fade = clamp(-pattern.y, 0.0, 1.0);
+    paint = mix(paint, color, min(1.0, fade * 1.5));
+    return paint * (1.0 - fade);
 }
 
 void main() {

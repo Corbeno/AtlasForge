@@ -50,6 +50,6 @@ public sealed class VectorMapPlugin : IAtlasPlugin
         p.EmbeddedShader(GetType().Assembly, "fill");
         p.EmbeddedShader(GetType().Assembly, "line");
         p.RenderPass("fill", 200, () => new FillPass(BackgroundActive), "fill", "line");
-        p.RenderPass("line", 300, () => new StrokePass(() => vertices?.Nodes == true, () => extra), "line");
+        p.RenderPass("line", 300, () => new StrokePass(() => vertices, () => extra), "line");
     }
 }

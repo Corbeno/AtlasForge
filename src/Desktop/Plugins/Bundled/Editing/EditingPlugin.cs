@@ -122,6 +122,8 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         p.On(EditorEvent.SelectionChanged, _ => selectionView.Clear());
         p.On(EditorEvent.Closed, e =>
         {
+            if (vertexDisplay != null)
+                vertexDisplay.Changed -= selectionView.Clear;
             selectionView.Clear();
             motion?.Dispose();
             motion = null;
@@ -162,6 +164,9 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         p.On(EditorEvent.Ready, e =>
         {
             mapStyle = e.StyleResolver();
+            vertexDisplay = e.GetService<IVertexDisplay>();
+            if (vertexDisplay != null)
+                vertexDisplay.Changed += selectionView.Clear;
             bindings.RemoveLast.PropertyChanged += ShortcutChanged;
         });
         p.On(EditorEvent.Closed, _ => bindings.RemoveLast.PropertyChanged -= ShortcutChanged);

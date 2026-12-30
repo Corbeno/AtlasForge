@@ -48,8 +48,12 @@ public interface ITileSource
 /// <summary>Display preferences shared by vector and overlay plugins.</summary>
 public interface IVertexDisplay
 {
-    /// <summary>Whether to show untagged vertices when zoomed in.</summary>
-    bool Nodes { get; }
+    /// <summary>Return null to hide map nodes, zero for minimum detail or one for full detail.</summary>
+    /// <param name="zoom">Current camera zoom. Intermediate results gradually increase detail.</param>
+    double? NodeDetail(double zoom);
+
+    /// <summary>Whether to reveal vertex handles on hover, independently of map symbols.</summary>
+    bool ShowHoverHandles { get; }
 
     /// <summary>Invalidate any overlays that depend on vertex visibility.</summary>
     event Action? Changed;

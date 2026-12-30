@@ -15,10 +15,10 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
     Downloader Downloads => Required<LivePlugin>().Downloads;
     Overview Tiles => Required<LivePlugin>().Tiles;
 
-    (bool, bool, bool) ReadPreferences()
+    (bool, NodeMode, bool) ReadPreferences()
     {
         var saved = new PluginPreferences(Preferences.Path);
-        return (saved.Get("Labels", true), saved.Get("Nodes", true), saved.Get("Snap", true));
+        return (saved.Get("Labels", true), DisplayPlugin.ReadNodes(saved), saved.Get("Snap", true));
     }
 
     T Required<T>()
@@ -383,17 +383,6 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
         if (!viewMenu.IsOpen || !Required<ImageryPlugin>().backgrounds.IsEffectivelyVisible)
             throw new Exception("View menu did not open");
         var content = (Control)viewMenu.Content!;
-        var toggles = content.GetVisualDescendants().OfType<CheckBox>().ToArray();
-        var labels = toggles.Single(c => c.Content as string == "Labels");
-        var nodes = toggles.Single(c => c.Content as string == "Nodes");
-        labels.IsChecked = false;
-        if (Required<DisplayPlugin>().labelsLayer.Names || !Required<DisplayPlugin>().Nodes)
-            throw new Exception("Labels should only hide map text");
-        nodes.IsChecked = false;
-        if (Required<DisplayPlugin>().Nodes || !Preferences.Get("Snap", true))
-            throw new Exception("Hiding nodes should preserve snapping");
-        if (ReadPreferences() != (false, false, true))
-            throw new Exception("Display toggles were not saved");
         var options = Required<ImageryPlugin>().backgrounds.Children.OfType<Button>().ToArray();
         ImageryPlugin.BackgroundMap ReloadBackground() =>
             ImageryPlugin.SavedBackground(new PluginPreferences(Preferences.Path));
@@ -417,16 +406,6 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
         await Task.Delay(100);
         if (!Required<ImageryPlugin>().showImagery || !viewMenu.IsOpen)
             throw new Exception("Reopening View lost the satellite selection");
-        if (
-            labels.IsChecked != false
-            || nodes.IsChecked != false
-            || Required<DisplayPlugin>().labelsLayer.Names
-            || Required<DisplayPlugin>().Nodes
-        )
-            throw new Exception("Reopening View lost map display settings");
-        labels.IsChecked = nodes.IsChecked = true;
-        if (!Required<DisplayPlugin>().labelsLayer.Names || !Required<DisplayPlugin>().Nodes)
-            throw new Exception("Restoring labels and nodes failed");
         var zoom = Camera.Zoom;
         var center = Camera.Center;
         Camera.Zoom = 6;
@@ -613,6 +592,72 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
         Program.Log("Search shortcut and dismissal passed.");
     }
 
+    void CheckDisplayPreferences(Window dialog, bool reopening)
+    {
+        sections.SelectedIndex = pageIndices["display"];
+        dialog.UpdateLayout();
+        var labels = dialog
+            .GetVisualDescendants()
+            .OfType<CheckBox>()
+            .Single(c => c.Content as string == "Labels");
+        var choices = dialog.GetVisualDescendants().OfType<NodeChoice>().ToDictionary(c => c.Mode);
+        NodeMode CheckedMode() => choices.Values.Single(c => c.IsChecked == true).Mode;
+        if (
+            choices.Count != 4
+            || dialog.GetVisualDescendants().OfType<NodePreview>().Count(c => c.Bounds.Width > 0) != 4
+        )
+            throw new Exception("Missing node mode cards or previews");
+        if (!reopening)
+        {
+            if (CheckedMode() != NodeMode.Adaptive)
+                throw new Exception("Adaptive should be selected by default");
+            using var preview = new RenderTargetBitmap(
+                new((int)dialog.ClientSize.Width, (int)dialog.ClientSize.Height)
+            );
+            preview.Render(dialog);
+            preview.Save("display.png");
+            labels.IsChecked = false;
+            if (
+                Required<DisplayPlugin>().labelsLayer.Names
+                || Required<DisplayPlugin>().Nodes != NodeMode.Adaptive
+            )
+                throw new Exception("Labels should only hide map text");
+            var display = GetService<IVertexDisplay>()
+                ?? throw new Exception("Missing vertex display service");
+            foreach (var mode in new[] { NodeMode.Always, NodeMode.OnHover, NodeMode.Hidden })
+            {
+                choices[mode].IsChecked = true;
+                if (
+                    CheckedMode() != mode
+                    || display.NodeDetail(16) != (mode == NodeMode.Always ? 1d : (double?)null)
+                    || display.ShowHoverHandles != (mode != NodeMode.Hidden)
+                    || Required<DisplayPlugin>().Nodes != mode
+                    || ReadPreferences().Item2 != mode
+                )
+                    throw new Exception("Node display mode was not saved");
+            }
+            if (Required<DisplayPlugin>().Nodes != NodeMode.Hidden || !Preferences.Get("Snap", true))
+                throw new Exception("Hiding nodes should preserve snapping");
+            if (ReadPreferences() != (false, NodeMode.Hidden, true))
+                throw new Exception("Display toggles were not saved");
+            return;
+        }
+        if (
+            labels.IsChecked != false
+            || CheckedMode() != NodeMode.Hidden
+            || Required<DisplayPlugin>().labelsLayer.Names
+            || Required<DisplayPlugin>().Nodes != NodeMode.Hidden
+        )
+            throw new Exception("Reopening Settings lost map display settings");
+        labels.IsChecked = true;
+        choices[NodeMode.Adaptive].IsChecked = true;
+        if (
+            !Required<DisplayPlugin>().labelsLayer.Names
+            || Required<DisplayPlugin>().Nodes != NodeMode.Adaptive
+        )
+            throw new Exception("Restoring labels and nodes failed");
+    }
+
     async Task ExercisePreferences()
     {
         foreach (var keys in new[] { false, true })
@@ -638,10 +683,11 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
                     .OfType<CheckBox>()
                     .Single(c => c.Content as string == "Snap to nodes and ways");
                 toggle.IsChecked = false;
-                if (Preferences.Get("Snap", true) || ReadPreferences() != (true, true, false))
+                if (Preferences.Get("Snap", true) || ReadPreferences() != (true, NodeMode.Adaptive, false))
                     throw new Exception("Snapping preference was not saved independently");
                 toggle.IsChecked = true;
             }
+            CheckDisplayPreferences(dialog, keys);
             dialog.Close();
             await closed;
         }

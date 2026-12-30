@@ -252,13 +252,14 @@ internal sealed class ChangeOverlay(Editor editor) : Control
                 g.ArcTo(left, size, 0, false, SweepDirection.Clockwise);
                 g.EndFigure(true);
             }
-            if (editor.HasRenderPass("line") && camera.Zoom >= Camera.EditingZoom)
+            var display = editor.GetService<IVertexDisplay>();
+            if (
+                editor.HasRenderPass("line")
+                && camera.Zoom >= Camera.EditingZoom
+                && (display == null || display.NodeDetail(camera.Zoom) != null)
+            )
             {
-                bool vertices = RenderMetrics.IsVisibleAtZoom(
-                    StrokeLayer.Vertex,
-                    camera.Zoom,
-                    editor.GetService<IVertexDisplay>()?.Nodes == true
-                );
+                bool vertices = display != null;
                 foreach (var node in editor.Doc.Index.Enclosed(view))
                     if (
                         node.Key.Type == Kind.Node
@@ -280,7 +281,7 @@ internal sealed class ChangeOverlay(Editor editor) : Control
                 }
                 if (hover.Data.Key.Type == Kind.Node)
                     Protect(hover.Data.Position, 5);
-                if (editor.GetService<IVertexDisplay>()?.Nodes != false && editor.PendingOperation == null)
+                if (display?.ShowHoverHandles != false && editor.PendingOperation == null)
                 {
                     if (hover.Data.Key.Type == Kind.Way)
                         ProtectWay(hover);

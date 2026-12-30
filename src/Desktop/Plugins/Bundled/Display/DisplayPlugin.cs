@@ -1,12 +1,50 @@
+using System.Text.Json;
 using Avalonia.Controls;
 using static AtlasForge.Ui;
 
 namespace AtlasForge;
 
-/// <summary>Adds label and node visibility controls to View.</summary>
+internal enum NodeMode
+{
+    Adaptive,
+    Always,
+    OnHover,
+    Hidden,
+}
+
+/// <summary>Adds label and node visibility controls to Settings.</summary>
 public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
 {
-    public bool Nodes { get; private set; }
+    internal static NodeMode ReadNodes(PluginPreferences preferences)
+    {
+        var saved = preferences.Get("Nodes", default(JsonElement));
+        if (saved.ValueKind == JsonValueKind.False)
+            return NodeMode.Hidden;
+        return
+            saved.ValueKind == JsonValueKind.String
+            && Enum.TryParse<NodeMode>(saved.GetString(), out var mode)
+            && Enum.IsDefined(mode)
+            ? mode
+            : NodeMode.Adaptive;
+    }
+
+    internal NodeMode Nodes { get; private set; }
+    const double FullDetailZoom = 19;
+
+    public bool ShowHoverHandles => Nodes != NodeMode.Hidden;
+
+    public double? NodeDetail(double zoom) =>
+        Nodes switch
+        {
+            NodeMode.Always => 1,
+            NodeMode.Adaptive => Math.Clamp(
+                (zoom - Camera.EditingZoom) / (FullDetailZoom - Camera.EditingZoom),
+                0,
+                1
+            ),
+            _ => null,
+        };
+
     public event Action? Changed;
     internal Labels labelsLayer = null!;
 
@@ -17,7 +55,7 @@ public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
         p.On(EditorEvent.Starting, e =>
         {
             labelsLayer = new(e) { Names = e.Preferences.Get("Labels", true) };
-            Nodes = e.Preferences.Get("Nodes", true);
+            Nodes = ReadNodes(e.Preferences);
         });
         p.Overlay(
             "display.labels",
@@ -25,10 +63,10 @@ public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
             (e, dc) => labelsLayer.Draw(e, dc),
             (_, point) => labelsLayer.Pick(point)
         );
-        p.Add("display", UiSlot.ViewMenu, DisplayControls, 10);
+        p.Settings("display", "Display", DisplayControls, 15, "globe");
     }
 
-    /// <summary>Creates the Labels and Nodes checkboxes and applies changes to the map.</summary>
+    /// <summary>Creates the map display controls and applies changes to the map.</summary>
     Control DisplayControls(Editor editor)
     {
         var labels = Toggle("Labels", labelsLayer.Names, v =>
@@ -37,18 +75,39 @@ public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
             editor.SetPreference("Labels", v);
             editor.Surface.InvalidateVisual();
         });
-        var nodes = Toggle("Nodes", Nodes, v =>
+        var choices = new Avalonia.Controls.Primitives.UniformGrid
         {
-            Nodes = v;
-            Changed?.Invoke();
-            editor.SetPreference("Nodes", v);
-            editor.Surface.InvalidateVisual();
-            editor.Map.RequestNextFrameRendering();
-        });
-        ToolTip.SetTip(
-            nodes,
-            "Show junctions and untagged points. Hover over a way or area to see its vertices."
+            Columns = 2,
+            Rows = 2,
+            ColumnSpacing = 10,
+            RowSpacing = 10,
+        };
+        void Add(NodeMode mode, string title, string description)
+        {
+            var choice = new NodeChoice(mode, title, description);
+            choice.AttachedToVisualTree += (_, _) => choice.IsChecked = Nodes == mode;
+            choice.IsCheckedChanged += (_, _) =>
+            {
+                if (choice.IsChecked != true || Nodes == mode)
+                    return;
+                Nodes = mode;
+                Changed?.Invoke();
+                editor.SetPreference("Nodes", Nodes.ToString());
+                editor.Surface.InvalidateVisual();
+                editor.Map.RequestNextFrameRendering();
+            };
+            choices.Children.Add(choice);
+        }
+        Add(NodeMode.Adaptive, "Adaptive", "Fewer dots as you zoom out.");
+        Add(NodeMode.Always, "Always visible", "Show all points and junctions.");
+        Add(NodeMode.OnHover, "On hover", "Reveal nodes under the pointer.");
+        Add(NodeMode.Hidden, "Hidden", "Only show handles while editing.");
+        return Col(
+            10,
+            labels,
+            Section("Nodes"),
+            choices,
+            Note("Selection and snapping work in all four modes.")
         );
-        return Col(5, Section("Map display"), Row(24, labels, nodes));
     }
 }

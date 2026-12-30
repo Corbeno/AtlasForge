@@ -37,7 +37,17 @@ partial class SmokeEditor
         );
     }
 
-    unsafe void CheckPointHighlights()
+    void CheckPointHighlights()
+    {
+        var original = Camera.Zoom;
+        Camera.Zoom = 19;
+        CheckPointHighlights(false);
+        Camera.Zoom = 16;
+        CheckPointHighlights(true);
+        Camera.Zoom = original;
+    }
+
+    unsafe void CheckPointHighlights(bool reduced)
     {
         var point = Doc.Node(Camera.World(new(400, 300))) with
         {
@@ -72,7 +82,7 @@ partial class SmokeEditor
                 uint Alpha(int x) => pixels[20 * 40 + 20 + x] >> 24;
                 Test((Alpha(8) > 0) == hovered, "Point glow follows hover independently of selection");
                 Test(
-                    (Alpha(0) > 0) == (node == vertex && (hovered || selected)),
+                    (Alpha(0) > 0) == ((node == vertex || reduced) && (hovered || selected)),
                     "Keep the map symbol or show a hidden vertex"
                 );
                 Test(
@@ -96,7 +106,10 @@ partial class SmokeEditor
         Test(pixel != 0, "Bulk selection shows a hidden vertex handle");
         fixed (uint* ptr = pixels)
             image.CopyPixels(new PixelRect(380, 280, 40, 40), (IntPtr)ptr, pixels.Length * 4, 40 * 4);
-        Test(pixels[20 * 40 + 20] == 0 && pixels.Any(p => p != 0), "Bulk ring leaves the point clear");
+        Test(
+            (pixels[20 * 40 + 20] != 0) == reduced && pixels.Any(p => p != 0),
+            "Bulk ring supplies a handle only at reduced detail"
+        );
         Run("Undo");
         Program.Log("Point and vertex highlight states passed.");
     }

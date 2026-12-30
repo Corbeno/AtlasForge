@@ -920,7 +920,7 @@ See [the source interfaces](src/Desktop/Plugins/MapSources.cs) and [Live](src/De
 - `IDataSource.CaptureCoverage()` returns a snapshot predicate for projected positions with fully loaded data. Capture on the UI thread and make the predicate safe to call from a worker without I/O. Return null if unknown. For example, a statistics plugin can omit unobserved cells when calculating feature density.
 - Independent layers manage their own network settings. Live data pauses editable OSM requests. Overview tiles and Satellite continue to load in their respective zoom ranges. Use `Network.Create(maxConnectionsPerServer)` for a provider-specific connection limit and bound concurrent requests separately for HTTP/2.
 - `ITileSource.UseOverview(camera)` chooses the zoom boundary. Local documents stay editable. Use `ViewChanged` to request tiles, expose `IsReady` for labels, and paint cached results in `Draw`. The host draws this layer only in overview. Invalidate the surface when new images arrive.
-- Register `plugin.Service<IBackgroundLayer>(layer)` to let VectorMap reduce polygon opacity when your background is active. Imagery uses this for its satellite layer. Display publishes `IVertexDisplay` for node visibility.
+- Register `plugin.Service<IBackgroundLayer>(layer)` to let VectorMap reduce polygon opacity when your background is active. Imagery uses this for its satellite layer. Display publishes `IVertexDisplay` for node visibility. Call `NodeDetail(camera.Zoom)` for the current map symbols. A null result hides them. Values range from 0 for minimum detail to 1 for full detail. Check `ShowHoverHandles` separately when drawing hover feedback. A provider can vary detail independently of hover behavior. Subscribe to `Changed` to invalidate overlays and unsubscribe on close. Display owns the mode names, saved choice and zoom thresholds. VectorMap applies the requested detail to both vertex and tagged point layers. Without Display it draws tagged points and omits untagged vertices.
 - Navigation restores the camera in `Opening` and schedules saves on `RememberView`. Use `View(false)` for temporary moves. A replacement can handle these events and flush on `Restarting` and `Closed`.
 
 ### Choose what to change
@@ -1060,7 +1060,7 @@ The editor supplies the window, map surface, document, selection, settings shell
 | [Tags](src/Desktop/Plugins/Bundled/Tags/TagsPlugin.cs) | Single-feature tag form (tags), group editor (tags.multiple), validation, connected ways and pending edits |
 | [Presets](src/Desktop/Plugins/Bundled/Presets/PresetsPlugin.cs) | Catalog, preset picker, updates and notifications to the tag form |
 | [Vector map](src/Desktop/Plugins/Bundled/VectorMap/VectorMapPlugin.cs) | Building priority, polygon and stroke shaders, visible chunks, vertex buffers and draw calls |
-| [Display](src/Desktop/Plugins/Bundled/Display/DisplayPlugin.cs) | Label and node visibility |
+| [Display](src/Desktop/Plugins/Bundled/Display/DisplayPlugin.cs) | Label and node visibility under Settings → Display (page ID `display`) |
 | [Imagery](src/Desktop/Plugins/Bundled/Imagery/ImageryPlugin.cs) | Satellite textures, shaders, alignment, controls, credits and cleanup |
 | [Shortcuts](src/Desktop/Plugins/Bundled/Shortcuts/ShortcutsPlugin.cs) | Shortcut preferences, key editor and gesture list |
 

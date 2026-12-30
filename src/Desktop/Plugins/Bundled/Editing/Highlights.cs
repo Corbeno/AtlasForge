@@ -16,6 +16,7 @@ public sealed partial class EditingPlugin
     readonly Pen guide = new(accent, 2, DashStyle.Dash);
     readonly Pen dot = new(Theme.Deep, 1.5);
 
+    IVertexDisplay? vertexDisplay;
     readonly SelectionView selectionView = new();
 
     const int BulkSelectionThreshold = 200;
@@ -205,7 +206,7 @@ public sealed partial class EditingPlugin
             editor.ActiveTool != Drawing.Select
             || Drag != null
             || editor.Hover is not { } target
-            || editor.GetService<IVertexDisplay>()?.Nodes == false
+            || vertexDisplay?.ShowHoverHandles == false
         )
             return;
         if (target.Data.Key.Type == Kind.Way)

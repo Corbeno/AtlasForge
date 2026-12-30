@@ -225,7 +225,7 @@ public class PluginTests : IDisposable
     [InlineData("presets", UiSlot.Settings, "Preset")]
     [InlineData("shortcuts", UiSlot.Settings, "CloseSettings")]
     [InlineData("imagery", UiSlot.ViewMenu, null)]
-    [InlineData("display", UiSlot.ViewMenu, null)]
+    [InlineData("display", UiSlot.Settings, null)]
     public void BundledPluginsRegisterIndependently(string id, UiSlot slot, string? command)
     {
         var entry = BundledPlugins.Create().Single(item => item.Id == id);

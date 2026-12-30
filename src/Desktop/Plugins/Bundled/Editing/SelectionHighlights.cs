@@ -68,10 +68,16 @@ public sealed partial class EditingPlugin
             }
         }
         // Leave existing map symbols visible. Supply a handle for hidden vertices.
+        if (!focused && vertexDisplay?.ShowHoverHandles == false)
+            return;
         if (
             shape.HoverOnly
             || !editor.HasRenderPass("line")
-            || (shape.Data.Tags.Count == 0 && editor.GetService<IVertexDisplay>()?.Nodes == false)
+            || (
+                vertexDisplay == null
+                    ? shape.Data.Tags.Count == 0
+                    : vertexDisplay.NodeDetail(editor.Camera.Zoom) is null or < 1
+            )
         )
             DrawVertex(dc, center);
     }

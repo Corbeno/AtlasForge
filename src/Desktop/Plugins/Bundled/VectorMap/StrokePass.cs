@@ -1,7 +1,64 @@
+using Silk.NET.OpenGLES;
+
 namespace AtlasForge;
 
-internal sealed class StrokePass(Func<bool> nodes, Func<MeshLayer[]> extra) : VectorPass
+internal sealed class StrokePass(Func<IVertexDisplay?> nodes, Func<MeshLayer[]> extra) : VectorPass
 {
+    readonly AdaptiveNodes adaptive = new();
+    uint pointBuffer;
+    (
+        long Revision,
+        int Cells,
+        Avalonia.Point Center,
+        Avalonia.Size Size,
+        double Zoom,
+        double Detail
+    )? batchKey;
+
+    public override void Release(GL gl)
+    {
+        if (pointBuffer != 0)
+            gl.DeleteBuffer(pointBuffer);
+        base.Release(gl);
+    }
+
+    void PrepareNodes(double detail)
+    {
+        adaptive.Begin(detail);
+        float scale = (float)Camera.Scale;
+        // Give larger junction and amenity symbols first choice within each layer.
+        void Collect(StrokeLayer layer, float threshold, bool large)
+        {
+            int index = (int)layer;
+            foreach (var (cell, chunk) in draw)
+            {
+                var mesh = chunk.Source;
+                if (mesh.Starts.Length <= index + 1 || mesh.Starts[index] == mesh.Starts[index + 1])
+                    continue;
+                var origin = Camera.Screen(cell.Origin);
+                for (int i = mesh.Starts[index]; i < mesh.Starts[index + 1]; i++)
+                {
+                    var point = mesh.Lines[i];
+                    if ((point.Width >= threshold) != large)
+                        continue;
+                    float x = (float)origin.X + point.X * scale;
+                    float y = (float)origin.Y + point.Y * scale;
+                    if (x >= -16 && x <= Camera.Size.Width + 16 && y >= -16 && y <= Camera.Size.Height + 16)
+                        adaptive.Add(point, x, y);
+                }
+            }
+        }
+        Collect(StrokeLayer.Vertex, RenderMetrics.SharedVertexWidth, true);
+        Collect(StrokeLayer.Vertex, RenderMetrics.SharedVertexWidth, false);
+        Collect(StrokeLayer.TaggedPoint, RenderMetrics.AmenityWidth, true);
+        Collect(StrokeLayer.TaggedPoint, RenderMetrics.AmenityWidth, false);
+        if (adaptive.Points.Count == 0)
+            return;
+        if (pointBuffer == 0)
+            pointBuffer = gl.GenBuffer();
+        adaptive.Upload(gl, pointBuffer);
+    }
+
     MeshLayer[]? previous;
     int[] order = [];
 
@@ -21,15 +78,52 @@ internal sealed class StrokePass(Func<bool> nodes, Func<MeshLayer[]> extra) : Ve
                 .OrderBy(i => i < Mesh.Layers ? i * 100 : custom[i - Mesh.Layers].Order)
                 .ToArray();
         }
+        var display = nodes();
+        var detail = display == null ? 1d : display.NodeDetail(Camera.Zoom);
+        bool thin = detail is < 1 && Camera.Zoom >= Camera.EditingZoom;
+        if (thin)
+        {
+            var key = (
+                map.Revision,
+                map.Scene.Count,
+                Camera.Center,
+                Camera.Size,
+                Camera.Zoom,
+                detail.GetValueOrDefault()
+            );
+            if (batchKey != key)
+            {
+                PrepareNodes(detail.GetValueOrDefault());
+                batchKey = key;
+            }
+        }
         foreach (var layer in order)
         {
             if (
                 layer >= Mesh.Layers
                     ? Camera.Zoom < custom[layer - Mesh.Layers].MinZoom
                         || Camera.Zoom > custom[layer - Mesh.Layers].MaxZoom
-                    : !RenderMetrics.IsVisibleAtZoom((StrokeLayer)layer, Camera.Zoom, nodes())
+                    : !RenderMetrics.IsVisibleAtZoom((StrokeLayer)layer, Camera.Zoom, display != null)
             )
                 continue;
+            if ((StrokeLayer)layer is StrokeLayer.Vertex or StrokeLayer.TaggedPoint)
+            {
+                if (detail == null)
+                    continue;
+                if (thin)
+                {
+                    bool vertex = layer == (int)StrokeLayer.Vertex;
+                    int first = vertex ? 0 : adaptive.VertexCount;
+                    int length = (vertex ? adaptive.VertexCount : adaptive.Points.Count) - first;
+                    if (length > 0)
+                    {
+                        gl.Uniform4(loc, 0f, 0f, 1f, weight * adaptive.SizeScale);
+                        DrawStrokes(pointBuffer, first, length);
+                        map.Draws++;
+                    }
+                    continue;
+                }
+            }
             foreach (var (c, g) in draw)
             {
                 var starts = g.Source.Starts;

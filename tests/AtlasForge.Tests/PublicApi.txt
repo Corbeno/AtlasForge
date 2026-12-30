@@ -556,7 +556,8 @@ AtlasForge.PluginApi AtlasForge.ITileSource Public, Virtual, HideBySig, VtableLa
 AtlasForge.PluginApi AtlasForge.ITileSource Public, Virtual, HideBySig, VtableLayoutMask, Abstract Void ViewChanged(AtlasForge.Editor) (editor)
 AtlasForge.PluginApi AtlasForge.ITileSource Public, Virtual, HideBySig, VtableLayoutMask, Abstract, SpecialName Boolean get_IsReady() ()
 AtlasForge.PluginApi AtlasForge.IVertexDisplay :  Public, ClassSemanticsMask, Abstract, BeforeFieldInit
-AtlasForge.PluginApi AtlasForge.IVertexDisplay Public, Virtual, HideBySig, VtableLayoutMask, Abstract, SpecialName Boolean get_Nodes() ()
+AtlasForge.PluginApi AtlasForge.IVertexDisplay Public, Virtual, HideBySig, VtableLayoutMask, Abstract System.Nullable`1[System.Double] NodeDetail(Double) (zoom)
+AtlasForge.PluginApi AtlasForge.IVertexDisplay Public, Virtual, HideBySig, VtableLayoutMask, Abstract, SpecialName Boolean get_ShowHoverHandles() ()
 AtlasForge.PluginApi AtlasForge.IVertexDisplay Public, Virtual, HideBySig, VtableLayoutMask, Abstract, SpecialName Void add_Changed(System.Action) (value)
 AtlasForge.PluginApi AtlasForge.IVertexDisplay Public, Virtual, HideBySig, VtableLayoutMask, Abstract, SpecialName Void remove_Changed(System.Action) (value)
 AtlasForge.PluginApi AtlasForge.LoadAfterAttribute : System.Attribute Public, Sealed, BeforeFieldInit
