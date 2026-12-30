@@ -179,7 +179,7 @@ AtlasForge calls `Configure` once for each editor window. Use the [PluginBuilder
 | `Service<T>(provider)` | Publish a window-scoped service. |
 | `OnDocumentChanged(run)` | Observe detailed document batches. |
 | `RemoveCommand(id)` | Remove an action and its shortcut. Remove its button separately. |
-| `FeatureMenu(command, label, available, order, group)` | Show a registered command on right-click. Only the command ID and label are required. |
+| `FeatureMenu(command, label, available, order, group, icon)` | Show a registered command on right-click. Only the command ID and label are required. |
 | `RemoveFeatureMenu(command)` | Hide the entry for a command ID. Its keyboard binding stays active. |
 | `On(when, run)` | Call a function each time an editor event occurs. |
 | `Gesture(action, gesture)` | Describe a mouse action for the Keybinds page. Use `Input` to implement it. |
@@ -252,7 +252,7 @@ Use `UiSlot.StatusLeft` for bottom-left controls such as `validation.review` and
 
 ### Feature menu
 
-The Editing plugin calls `editor.OpenFeatureMenu(key)` without opening the inspector. Availability callbacks and map overlays see the targeted feature in `Selection` and `Selected`. The temporary selection lasts while the menu is open and does not fire `SelectionChanged`. Choosing a command selects that feature before the command runs. Dismissing the menu leaves the original selection intact. Right-clicking a member of a group or calling `editor.OpenFeatureMenu()` targets the current selection. Menu entries use the current command and its active map shortcuts, including any alternates. Missing commands are skipped. Entries with the same command ID replace earlier ones. Lower orders appear first, with 100 as the default. Supply a shared group name for a submenu.
+The Editing plugin calls `editor.OpenFeatureMenu(key)` without opening the inspector. Availability callbacks and map overlays see the targeted feature in `Selection` and `Selected`. The temporary selection lasts while the menu is open and does not fire `SelectionChanged`. Choosing a command selects that feature before the command runs. Dismissing the menu leaves the original selection intact. Right-clicking a member of a group or calling `editor.OpenFeatureMenu()` targets the current selection. Menu entries use the current command and its active map shortcuts, including any alternates. Missing commands are skipped. Entries with the same command ID replace earlier ones. Lower orders appear first, with 100 as the default. Supply a shared group name for a submenu. Both `FeatureMenu` and `ContextMenu` accept an optional `icon` for the command. Pass a shared name such as `icon: "copy"` or a `UiIcon` returned by `plugin.Icon`.
 
 For example, add this to `Configure` to offer an action only for a single node.
 

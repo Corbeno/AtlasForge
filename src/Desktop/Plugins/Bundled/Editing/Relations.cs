@@ -27,7 +27,13 @@ public sealed partial class EditingPlugin
         });
         p.On(EditorEvent.SourceChanged, _ => memberRequest?.Cancel());
         p.Command("editing.membership", _ => BrowseRelations(true));
-        p.FeatureMenu("editing.membership", "Add to relation…", e => e.Selection.Count > 0, 70);
+        p.FeatureMenu(
+            "editing.membership",
+            "Add to relation…",
+            e => e.Selection.Count > 0,
+            30,
+            icon: "layers"
+        );
         p.Inspector(
             "editing.members",
             "Relation",

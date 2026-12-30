@@ -385,32 +385,35 @@ public sealed partial class PluginBuilder
     /// <param name="available">Return true for supported selections. Do not change the document here.</param>
     /// <param name="order">Lower numbers appear first.</param>
     /// <param name="group">Optional submenu title. Leave empty for the main menu.</param>
+    /// <param name="icon">Shared icon name or plugin icon shown beside the command.</param>
     public void FeatureMenu(
         string command,
         string label,
         Func<Editor, bool>? available = null,
         int order = 100,
-        string group = ""
-    ) => ContextMenu("feature", command, label, available, order, group);
+        string group = "",
+        UiIcon? icon = null
+    ) => ContextMenu("feature", command, label, available, order, group, icon);
 
     /// <summary>Hide a command from the feature menu without removing its shortcut.</summary>
     /// <param name="command">ID passed to FeatureMenu. Buttons and shortcuts can still run the command.</param>
     public void RemoveFeatureMenu(string command) => FeatureActions[("feature", command)] = null;
 
-    /// <summary>Add a command to feature, map, or a plugin-defined context menu. Availability can inspect the editor's pointer, selection and tool.</summary>
+    /// <summary>Add a command to feature, map, or a plugin-defined context menu. Availability can inspect the editor's pointer, selection and tool. Supply an optional shared or plugin icon beside the command.</summary>
     public void ContextMenu(
         string menu,
         string command,
         string label,
         Func<Editor, bool>? available = null,
         int order = 100,
-        string group = ""
+        string group = "",
+        UiIcon? icon = null
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(menu);
         ArgumentException.ThrowIfNullOrWhiteSpace(command);
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
-        FeatureActions[(menu, command)] = new(label, available, order, group);
+        FeatureActions[(menu, command)] = new(label, available, order, group, icon);
     }
 
     /// <summary>Remove a command from one named context menu.</summary>
@@ -525,7 +528,13 @@ public sealed partial class PluginBuilder
     public void Input(Action<Editor, RoutedEventArgs> run, int priority = 0) => Inputs.Add((priority, run));
 }
 
-internal record FeatureAction(string Label, Func<Editor, bool>? Available, int Order, string Group);
+internal record FeatureAction(
+    string Label,
+    Func<Editor, bool>? Available,
+    int Order,
+    string Group,
+    UiIcon? Icon
+);
 
 internal record Contribution(
     UiSlot Slot,

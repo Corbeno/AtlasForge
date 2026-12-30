@@ -389,6 +389,38 @@ partial class SmokeEditor
         CheckCombineConflict();
         PressMapKey(Avalonia.Input.Key.Apps);
         var combine = featureMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "Combine"));
+        var rows = featureMenu.Items.OfType<MenuItem>().ToList();
+        var copy = rows.Single(item => Equals(item.Tag, "Copy"));
+        var transform = rows.Single(item => Equals(item.Header, "Transform"));
+        var firstTransform = transform.Items.OfType<MenuItem>().First();
+        featureMenu.UpdateLayout();
+        var arrow = transform
+            .GetVisualDescendants()
+            .OfType<Control>()
+            .Single(c => c.Name == "PART_ChevronPath");
+        double RightEdge(Control control) =>
+            control.TranslatePoint(new Point(control.Bounds.Width, 0), featureMenu)!.Value.X;
+        foreach (var row in rows.Where(row => row.Header is Grid))
+        {
+            var shortcut = ((Grid)row.Header!).Children.OfType<TextBlock>().Last();
+            if (!string.IsNullOrEmpty(shortcut.Text))
+                Test(
+                    Math.Abs(RightEdge(shortcut) - RightEdge(arrow)) < 1,
+                    $"Align {row.Tag} shortcut with submenu arrow"
+                );
+        }
+        Test(
+            copy.Icon != null
+                && combine.Icon != null
+                && rows.IndexOf(copy) < rows.IndexOf(combine)
+                && rows.IndexOf(combine) < rows.IndexOf(transform)
+                && Equals(firstTransform.Tag, "Move")
+                && firstTransform.Icon != null
+                && transform.Items.OfType<MenuItem>().Any(item => Equals(item.Tag, "Rotate"))
+                && Equals(rows.Last().Tag, "Delete"),
+            "Common feature actions have icons and precede grouped transforms and deletion"
+        );
+
         combine.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         Program.Log("Feature menu, shortcut labels and combined selection passed.");
         Test(Selection.Count == 1 && Doc.Items[Selection[0]].Nodes.Length == 3, "Combine lines");

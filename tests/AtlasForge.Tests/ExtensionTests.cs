@@ -77,7 +77,7 @@ public class ExtensionTests : IDisposable
                 throw new InvalidOperationException("broken");
             });
             p.Command("ok", _ => ok++);
-            p.ContextMenu("test", "ok", "Okay");
+            p.ContextMenu("test", "ok", "Okay", icon: "check");
         });
         var registry = new PluginRegistry();
         registry.Start([entry], temp.FullName);
@@ -88,7 +88,9 @@ public class ExtensionTests : IDisposable
         Assert.True(await registry.RunAsync("ok", null!, default));
         Assert.Equal(1, ok);
         Assert.Empty(registry.FeatureMenu(null!));
-        Assert.Equal("ok", Assert.Single(registry.FeatureMenu(null!, "test")).Id);
+        var entryInMenu = Assert.Single(registry.FeatureMenu(null!, "test"));
+        Assert.Equal("ok", entryInMenu.Id);
+        Assert.Equal("check", entryInMenu.Item.Icon?.Id);
         entry.Retry();
         Assert.False(await registry.RunAsync("fail", null!, default));
         Assert.Equal(4, calls);

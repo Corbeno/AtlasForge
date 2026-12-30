@@ -68,7 +68,13 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
         p.On(EditorEvent.DocumentReplaced, _ => drawn = null);
         p.On(EditorEvent.InspectorClearing, _ => Picker?.Hide());
         p.On(EditorEvent.Closed, _ => Picker?.Hide());
-        p.FeatureMenu(bindings.Preset.Id, "Edit preset", e => e.Selection.Count == 1 && Catalog != null, 10);
+        p.FeatureMenu(
+            bindings.Preset.Id,
+            "Edit preset",
+            e => e.Selection.Count == 1 && Catalog != null,
+            10,
+            icon: "tag"
+        );
         p.Settings("presets", "Presets", _ => PresetSettings(), 20, "tag");
         p.On(EditorEvent.Opened, _ => LoadCatalog());
     }

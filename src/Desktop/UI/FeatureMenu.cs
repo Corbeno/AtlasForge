@@ -68,6 +68,25 @@ partial class Editor
             header.MinWidth = 270;
             header.ColumnSpacing = 20;
             var action = new MenuItem { Header = header, Tag = id };
+            // The header includes alternate shortcuts. Use the space Fluent reserves
+            // for its own gesture and submenu arrow on these leaf items.
+            action.TemplateApplied += (_, args) =>
+            {
+                if (args.NameScope.Find<Control>("PART_HeaderPresenter") is { } presenter)
+                    Grid.SetColumnSpan(presenter, 3);
+            };
+            if (item.Icon is { } icon)
+            {
+                try
+                {
+                    action.Icon = Ui.Icon(icon, size: 16);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Trace.TraceWarning($"Menu icon {icon.Id} for {id}: {ex.Message}");
+                }
+            }
+
             action.Click += (_, _) =>
             {
                 if (

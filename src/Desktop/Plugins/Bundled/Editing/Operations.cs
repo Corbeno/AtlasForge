@@ -22,74 +22,59 @@ public sealed partial class EditingPlugin
 
     void Operations(PluginBuilder p)
     {
-        Shortcut[] actions =
-        [
-            bindings.Delete,
-            bindings.Place,
-            bindings.Continue,
-            bindings.Follow,
-            bindings.Split,
-            bindings.Combine,
-            bindings.Disconnect,
-            bindings.Extract,
-            bindings.ExtractOnly,
-            bindings.Reverse,
-            bindings.Square,
-            bindings.Straighten,
-            bindings.Circularize,
-            bindings.ReflectLong,
-            bindings.ReflectShort,
-            bindings.Move,
-            bindings.Rotate,
-            bindings.Copy,
-            bindings.Paste,
-            bindings.ZoomSelection,
-            bindings.Parent,
-            bindings.Child,
-            bindings.CycleParent,
-            bindings.PreviousVertex,
-            bindings.NextVertex,
-            bindings.FirstVertex,
-            bindings.LastVertex,
-            bindings.NudgeUp,
-            bindings.NudgeDown,
-            bindings.NudgeLeft,
-            bindings.NudgeRight,
-            bindings.Grow,
-            bindings.Shrink,
-            bindings.NudgeUpMore,
-            bindings.NudgeDownMore,
-            bindings.NudgeLeftMore,
-            bindings.NudgeRightMore,
-            bindings.GrowMore,
-            bindings.ShrinkMore,
-        ];
         p.Command(bindings.FeatureMenu, e =>
         {
             if (transform == null)
                 e.OpenFeatureMenu();
         });
         p.Gesture("Feature menu", "Right-click");
-        foreach (var action in actions)
+        UiIcon MenuIcon(string name) =>
+            p.Icon($"editing.{name}", GetType().Assembly, $"AtlasForge.Icons.{name}.svg");
+
+        void Register(Shortcut action)
         {
             p.Command(action, e =>
             {
                 if (OwnsTool)
                     RunOperation(action);
             });
-            if (action == bindings.Place || action == bindings.Follow)
-                continue;
-            var group = MenuGroup(action);
-            p.FeatureMenu(
-                action.Id,
-                action.Name,
-                _ => Available(action),
-                action == bindings.Delete ? 1000
-                    : group.Length > 0 ? 80
-                    : 50,
-                group
-            );
         }
+
+        void Add(Shortcut action, int order, UiIcon? icon = null, string group = "")
+        {
+            Register(action);
+            p.FeatureMenu(action.Id, action.Name, _ => Available(action), order, group, icon);
+        }
+
+        Register(bindings.Place);
+        Register(bindings.Follow);
+        Add(bindings.Copy, 13, "copy");
+        Add(bindings.Paste, 14, MenuIcon("paste"));
+        Add(bindings.ZoomSelection, 15, MenuIcon("zoom"));
+        Add(bindings.Continue, 21, "way");
+        Add(bindings.Split, 22, MenuIcon("split"));
+        Add(bindings.Combine, 23, MenuIcon("combine"));
+
+        Add(bindings.Move, 39, "move-window", group: "Transform");
+        Add(bindings.Rotate, 40, group: "Transform");
+        Add(bindings.ReflectLong, 41, group: "Transform");
+        Add(bindings.ReflectShort, 42, group: "Transform");
+        Add(bindings.Square, 43, group: "Transform");
+        Add(bindings.Straighten, 44, group: "Transform");
+        Add(bindings.Circularize, 45, group: "Transform");
+        Add(bindings.Reverse, 50, group: "Geometry");
+        Add(bindings.Disconnect, 51, group: "Geometry");
+        Add(bindings.Extract, 52, group: "Geometry");
+        Add(bindings.ExtractOnly, 53, group: "Geometry");
+        foreach (var action in bindings.Nudges.Keys)
+            Add(action, 60, group: "Nudge");
+        foreach (var action in bindings.ScaleFactors.Keys)
+            Add(action, 61, group: "Scale");
+        foreach (var action in bindings.Navigation)
+            if (action != bindings.ZoomSelection)
+                Add(action, 62, group: "Select");
+        Add(bindings.Delete, 1000, MenuIcon("delete"));
+
         p.Command("editing.insert", _ =>
         {
             if (editor.Selected is { } key && editor.Doc.Index.Shapes.TryGetValue(key, out var shape))
@@ -103,7 +88,8 @@ public sealed partial class EditingPlugin
                 && e.Selected is { Type: Kind.Way } key
                 && e.Doc.Index.Pick(World, UiMetrics.InsertRadius / e.Camera.Scale, waysOnly: true)?.Data.Key
                     == key,
-            20
+            20,
+            icon: "insert"
         );
         p.Add("editing.preview", UiSlot.Map, _ => preview);
         p.Gesture("Toggle selection", "Shift + click");
@@ -130,15 +116,6 @@ public sealed partial class EditingPlugin
             parent = null;
             StopPreview();
         });
-    }
-
-    string MenuGroup(Shortcut action)
-    {
-        if (bindings.Navigation.Contains(action) && action != bindings.ZoomSelection)
-            return "Select";
-        if (bindings.Nudges.ContainsKey(action))
-            return "Nudge";
-        return bindings.ScaleFactors.ContainsKey(action) ? "Scale" : "";
     }
 
     bool Available(Shortcut action)
