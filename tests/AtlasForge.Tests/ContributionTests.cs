@@ -40,6 +40,18 @@ public class ContributionTests
     }
 
     [Fact]
+    public void MapLabelsDrawAboveHoverAndSelectionHighlights()
+    {
+        var registry = new PluginRegistry();
+        registry.Start(BundledPlugins.Create(), Path.GetTempPath());
+        var layers = registry
+            .Resolve(p => p.Overlays)
+            .ToDictionary(layer => layer.Id, layer => layer.Item.Order);
+        Assert.True(layers["vector.relations"] < layers["editing.selection"]);
+        Assert.True(layers["editing.selection"] < layers["display.labels"]);
+    }
+
+    [Fact]
     public void OverlayAndStyleContributionsUseOrderReplacementAndRollback()
     {
         var registry = new PluginRegistry();

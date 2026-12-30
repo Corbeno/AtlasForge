@@ -34,7 +34,7 @@ internal sealed class SelectionView
         Action<DrawingContext> draw
     )
     {
-        if (dragging || visible.Count < 2000)
+        if (dragging)
         {
             draw(dc);
             return;

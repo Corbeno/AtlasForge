@@ -2,6 +2,27 @@ namespace AtlasForge.Tests;
 
 public class SelectionViewTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BulkOutlineExpandsBothWindings(bool reverse)
+    {
+        Point[] corners = [new(0, 0), new(20, 0), new(20, 10), new(0, 10)];
+        if (reverse)
+            Array.Reverse(corners);
+        Assert.True(EditingPlugin.OffsetFootprint(corners, 6));
+        if (reverse)
+            Array.Reverse(corners);
+        Assert.Equal(new Point[] { new(-6, -6), new(26, -6), new(26, 16), new(-6, 16) }, corners);
+    }
+
+    [Fact]
+    public void IrregularFootprintsUseGeneralOutline()
+    {
+        Assert.False(EditingPlugin.OffsetFootprint([new(0, 0), new(20, 0), new(5, 5), new(0, 20)], 6));
+        Assert.False(EditingPlugin.OffsetFootprint([new(0, 0), new(20, 0), new(20, 0), new(0, 20)], 6));
+    }
+
     readonly Document doc = new();
     readonly SelectionView view = new();
     readonly Feature a = new(Key.N(1), 1, new(10, 10), []);

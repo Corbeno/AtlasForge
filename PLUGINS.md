@@ -861,7 +861,7 @@ plugin.Overlay("review.marker", 350, (e, dc) =>
 });
 ```
 
-Lower orders draw first. The defaults are `display.labels` at 200, `editing.selection` at 300, `editing.draft` at 400 and `navigation.scale` at 500. Reuse an ID to replace a layer or call `plugin.RemoveOverlay(id)`.
+Lower orders draw first. The defaults are `vector.relations` at 150, `editing.selection` at 175, `display.labels` at 200, `editing.draft` at 400 and `navigation.scale` at 500. This keeps map labels above hover and selection highlights. Reuse an ID to replace a layer or call `plugin.RemoveOverlay(id)`.
 
 Pass an optional `pick` callback to `Overlay` or `RegisterOverlay` to make a decoration selectable. Return a feature key only where the decoration is visible. Return null to let lower layers respond. Replacing, removing or disposing the overlay also removes its hit test. Tools can call `editor.PickOverlay(position)` to query in reverse drawing order, optionally filtering by `Kind`. Editing checks overlays before geometry in Select mode and keeps snapping independent.
 

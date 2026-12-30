@@ -110,6 +110,10 @@ Commit the refreshed `assets/iD-presets.zip` and `assets/iD-brands.zip` with upd
 
 ## Edit several features
 
+Hover over a point or vertex to see a soft yellow glow. A dashed yellow ring marks selected points and stays visible while you hover.
+
+Hover over a way to see a soft yellow glow along both sides of a line. On areas, the highlight follows the width of the shaded ribbon as you zoom, with a faint glow outside the boundary. Select a way to see a dashed yellow outline and direction arrows on longer segments. Hovering over a selected way shows both cues. The original stroke stays visible, including the dashes on sidewalks and cycleways.
+
 The status bar shows how many features are selected and updates as **Keep searching** adds matches. When two or more features are selected, the right panel switches to **Edit features**. Expand the node, way and relation counts to inspect one feature or remove it from the selection.
 
 Shared tags show their values. **Multiple values** means values differ or some features lack the tag. A count beside the key shows how many have it. Type a replacement or open the arrow for up to twelve common values and their counts. Use **×** to mark a tag for removal from the group. Enter new tags under **Add tags**, one key=value per line.

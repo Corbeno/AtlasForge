@@ -108,7 +108,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         selectIcon = p.Icon("editing.select", GetType().Assembly, "AtlasForge.Icons.select.svg");
         p.Service<ISnappingService>(this);
         p.Service<IAreaToolFactory>(this);
-        p.Overlay("editing.selection", 300, DrawSelection);
+        p.Overlay("editing.selection", 175, DrawSelection);
         var count = T("0 selected", UiMetrics.SmallFont, Palette.Mint, true);
         p.Add("editing.selected", UiSlot.Status, _ => count, 5);
         p.On(EditorEvent.SelectionChanged, e => count.Text = $"{e.Selection.Count:N0} selected");
@@ -159,7 +159,11 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             UpdateTool(e.ActiveTool);
         });
         p.On(EditorEvent.OverviewChanged, _ => StopPreview());
-        p.On(EditorEvent.Ready, _ => bindings.RemoveLast.PropertyChanged += ShortcutChanged);
+        p.On(EditorEvent.Ready, e =>
+        {
+            mapStyle = e.StyleResolver();
+            bindings.RemoveLast.PropertyChanged += ShortcutChanged;
+        });
         p.On(EditorEvent.Closed, _ => bindings.RemoveLast.PropertyChanged -= ShortcutChanged);
         p.Gesture("Insert a vertex", "Double-click edge");
         p.Gesture("Pick way through node", $"{PickWay} + click");

@@ -9,19 +9,17 @@ public sealed partial class EditingPlugin
 
     static IBrush Ink(string hex) => new SolidColorBrush(Color.Parse("#" + hex));
 
-    readonly IBrush wash = Ink("3060E2BF");
     readonly Pen selectedFill = new(Ink("3060E2BF"), lineJoin: PenLineJoin.Round);
     readonly Pen hoverFill = new(Ink("28FFFFFF"), lineJoin: PenLineJoin.Round);
     readonly Pen selected = new(accent, 3);
     readonly Pen hover = new(Brushes.White, 2);
     readonly Pen guide = new(accent, 2, DashStyle.Dash);
     readonly Pen dot = new(Theme.Deep, 1.5);
-    readonly Pen rim = new(accent, 2);
 
     readonly SelectionView selectionView = new();
 
     const int BulkSelectionThreshold = 200;
-    const double SelectionPadding = 12;
+    const double SelectionPadding = 20;
     const double BulkPointSpacing = 3;
 
     void DrawSelection(Editor host, DrawingContext dc)
@@ -41,7 +39,10 @@ public sealed partial class EditingPlugin
                 DrawVertex(dc, cam.Screen(point), true);
             return;
         }
-        if (editor.Hover is { } hoverShape && !editor.Selection.Contains(hoverShape.Data.Key))
+        if (
+            editor.Hover is { } hoverShape
+            && (hoverShape.Data.Key.Type != Kind.Relation || !editor.Selection.Contains(hoverShape.Data.Key))
+        )
             DrawFeatureParts(dc, hoverShape.Data.Key);
         var parts = VisibleSelection();
         if (parts.Count > BulkSelectionThreshold)
@@ -167,56 +168,34 @@ public sealed partial class EditingPlugin
         {
             if (hit.Data.Key.Type == Kind.Relation)
                 DrawRelationBand(dc, hit.Data.Key, selectedFill);
-            else
-                DrawOutline(dc, hit, true);
-            if (hit.Data.Key.Type == Kind.Way)
+            else if (hit.Data.Key.Type == Kind.Way)
+            {
+                DrawDirections(dc, hit);
                 DrawHandles(dc, hit);
+            }
         }
     }
 
     void DrawBulkGeometry(DrawingContext target, IReadOnlyList<Shape> parts)
     {
         var cam = editor.Camera;
-        // One outline per way still shows its footprint. Reserve full editing detail
-        // for the object under the pointer while hundreds of objects are visible.
-        var lines = new StreamGeometry();
         var dots = new HashSet<(int, int)>();
-        var scale = cam.Scale;
-        using (var g = lines.Open())
+        var borders = new StreamGeometry();
+        using (var batch = borders.Open())
         {
             foreach (var shape in parts)
             {
-                // A footprint smaller than the outline width reads as a point. Avoid
-                // drawing thousands of overlapping dots at the same screen location.
-                if (
-                    shape.Data.Key.Type == Kind.Node
-                    || (
-                        Drag == null
-                        && shape.Box.Width * scale < BulkPointSpacing
-                        && shape.Box.Height * scale < BulkPointSpacing
-                    )
-                )
+                if (shape.Data.Key.Type == Kind.Node)
                 {
                     var p = cam.Screen(shape.Box.Center);
                     if (dots.Add(((int)(p.X / BulkPointSpacing), (int)(p.Y / BulkPointSpacing))))
-                    {
-                        if (shape.Data.Key.Type == Kind.Node)
-                            target.DrawEllipse(accent, dot, p, 5, 5);
-                        else
-                            target.FillRectangle(
-                                accent,
-                                new Rect(Math.Round(p.X) - 2, Math.Round(p.Y) - 2, 4, 4)
-                            );
-                    }
-                    continue;
+                        DrawPointHighlight(target, shape, p, true, batch);
                 }
-                g.BeginFigure(ProjectVertex(shape, 0), false);
-                for (int i = 1; i < shape.Points.Length; i++)
-                    g.LineTo(ProjectVertex(shape, i));
-                g.EndFigure(shape.Data.Closed);
+                else if (!AddFootprint(batch, shape))
+                    DrawOutline(target, shape, true, detail: false);
             }
         }
-        target.DrawGeometry(null, selected, lines);
+        DrawBorder(target, borders);
     }
 
     void DrawHoverHandles(DrawingContext dc)
@@ -254,13 +233,12 @@ public sealed partial class EditingPlugin
                 : s.Points[i]
         );
 
-    void DrawOutline(DrawingContext dc, Shape s, bool focused, bool showBand = true)
+    void DrawOutline(DrawingContext dc, Shape s, bool focused, bool showBand = true, bool detail = true)
     {
         if (s.Points.Length == 1)
         {
             var p = editor.Camera.Screen(s.Points[0]);
-            dc.DrawEllipse(wash, focused ? rim : hover, p, 10, 10);
-            DrawVertex(dc, p, focused);
+            DrawPointHighlight(dc, s, p, focused);
             return;
         }
         var path = new StreamGeometry();
@@ -271,16 +249,29 @@ public sealed partial class EditingPlugin
                 g.LineTo(ProjectVertex(s, i));
             g.EndFigure(s.Data.Closed);
         }
-        if (showBand && s.IsArea)
-            DrawInnerBand(dc, path, focused ? selectedFill : hoverFill);
-        dc.DrawGeometry(null, focused ? selected : hover, path);
+        // Relations have their own directional ribbon, including around holes.
+        // Motion temporarily hides the mesh and needs a visible center line.
+        if (!showBand || (motion != null && focused))
+        {
+            if (showBand && s.IsArea)
+                DrawInnerBand(dc, path, selectedFill);
+            dc.DrawGeometry(null, focused ? selected : hover, path);
+            return;
+        }
+        DrawWayHighlight(dc, s, path, focused);
+        if (focused && detail)
+            DrawDirections(dc, s);
     }
 
     void DrawHandles(DrawingContext dc, Shape way)
     {
         int count = way.Points.Length - (way.Data.Closed ? 1 : 0);
         for (int i = 0; i < count; i++)
-            if (editor.Hover?.Data.Key != Key.N(way.Data.Nodes[i]) && Drag?.Key.Id != way.Data.Nodes[i])
+            if (
+                editor.Hover?.Data.Key != Key.N(way.Data.Nodes[i])
+                && Drag?.Key.Id != way.Data.Nodes[i]
+                && !editor.Selection.Contains(Key.N(way.Data.Nodes[i]))
+            )
                 DrawVertex(dc, editor.Camera.Screen(way.Points[i]));
     }
 

@@ -1172,9 +1172,16 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
             var point = Camera.Screen(center);
             unsafe
             {
-                uint pixel = 0;
-                bitmap.CopyPixels(new PixelRect((int)point.X, (int)point.Y, 1, 1), (IntPtr)(&pixel), 4, 4);
-                if (pixel == 0)
+                // The selection dashes sit outside the wall and may skip the corner itself.
+                var pixels = new uint[32 * 32];
+                fixed (uint* ptr = pixels)
+                    bitmap.CopyPixels(
+                        new PixelRect((int)point.X - 16, (int)point.Y - 16, 32, 32),
+                        (IntPtr)ptr,
+                        pixels.Length * 4,
+                        32 * 4
+                    );
+                if (!pixels.AsSpan().ContainsAnyExcept(0u))
                     throw new Exception("Missing selection highlight after panning.");
             }
         }
@@ -1196,6 +1203,8 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
         await ExerciseMapLabels();
         await ExerciseSnapping();
         ExerciseSplitAndCombine();
+        CheckPointHighlights();
+        CheckWayHighlights();
         var squared = ExerciseSquaring();
         CheckRelationSelection(squared.Selection[0]);
         ExerciseSelection(squared.State, squared.Selection);

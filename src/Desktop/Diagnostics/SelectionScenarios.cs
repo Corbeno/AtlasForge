@@ -8,7 +8,7 @@ namespace AtlasForge;
 
 partial class SmokeEditor
 {
-    unsafe void CheckCourtyardRibbon()
+    Overlay SelectionLayer()
     {
         var draw = plugins
             .Resolve(p => p.Overlays)
@@ -17,8 +17,13 @@ partial class SmokeEditor
         var layer = new Overlay { Draw = dc => draw(this, dc) };
         layer.Measure(Camera.Size);
         layer.Arrange(new Rect(Camera.Size));
+        return layer;
+    }
+
+    unsafe void CheckCourtyardRibbon()
+    {
         using var image = new RenderTargetBitmap(new(600, 550));
-        image.Render(layer);
+        image.Render(SelectionLayer());
         bool Painted(int x)
         {
             uint pixel = 0;
@@ -29,6 +34,182 @@ partial class SmokeEditor
         Test(
             Painted(472) && !Painted(488) && !Painted(512) && Painted(528),
             "Inner ribbon leaves the courtyard clear"
+        );
+    }
+
+    unsafe void CheckPointHighlights()
+    {
+        var point = Doc.Node(Camera.World(new(400, 300))) with
+        {
+            Tags = new Dictionary<string, string> { ["amenity"] = "bench" },
+        };
+        var vertex = Doc.Node(Camera.World(new(400, 400)));
+        var end = Doc.Node(Camera.World(new(550, 400)));
+        var way = Doc.Way([vertex.Key.Id, end.Key.Id], false);
+        var group = Enumerable
+            .Range(0, 200)
+            .Select(i => Doc.Node(Camera.World(new(150 + i % 10 * 10, 150 + i / 10 * 10))))
+            .ToArray();
+        Commit([point, vertex, end, way, .. group], point.Key);
+        var layer = SelectionLayer();
+        using var image = new RenderTargetBitmap(new(600, 500));
+        var pixels = new uint[40 * 40];
+        foreach (var node in new[] { point, vertex })
+        foreach (var selected in new[] { false, true })
+        {
+            Select(selected ? node.Key : null);
+            foreach (var hovered in new[] { false, true })
+            {
+                Hover = hovered ? Doc.Index.Shapes[node.Key] : null;
+                image.Render(layer);
+                fixed (uint* ptr = pixels)
+                    image.CopyPixels(
+                        new PixelRect(380, node == point ? 280 : 380, 40, 40),
+                        (IntPtr)ptr,
+                        pixels.Length * 4,
+                        40 * 4
+                    );
+                uint Alpha(int x) => pixels[20 * 40 + 20 + x] >> 24;
+                Test((Alpha(8) > 0) == hovered, "Point glow follows hover independently of selection");
+                Test(
+                    (Alpha(0) > 0) == (node == vertex && (hovered || selected)),
+                    "Keep the map symbol or show a hidden vertex"
+                );
+                Test(
+                    pixels.Take(12 * 40).Any(p => (p >> 24) == 255) == selected,
+                    "Point selection ring stays visible"
+                );
+                if (hovered && !selected)
+                    Test(Alpha(8) > Alpha(12) && Alpha(16) == 0, "Point glow fades outward");
+            }
+        }
+        Select(way.Key);
+        Hover = Doc.Index.Shapes[vertex.Key];
+        image.Render(layer);
+        uint pixel = 0;
+        image.CopyPixels(new PixelRect(407, 400, 1, 1), (IntPtr)(&pixel), 4, 4);
+        Test(pixel != 0, "Hovering a selected way's vertex still shows the point glow");
+        Hover = null;
+        SelectMany([point.Key, vertex.Key, .. group.Select(n => n.Key)]);
+        image.Render(layer);
+        image.CopyPixels(new PixelRect(400, 400, 1, 1), (IntPtr)(&pixel), 4, 4);
+        Test(pixel != 0, "Bulk selection shows a hidden vertex handle");
+        fixed (uint* ptr = pixels)
+            image.CopyPixels(new PixelRect(380, 280, 40, 40), (IntPtr)ptr, pixels.Length * 4, 40 * 4);
+        Test(pixels[20 * 40 + 20] == 0 && pixels.Any(p => p != 0), "Bulk ring leaves the point clear");
+        Run("Undo");
+        Program.Log("Point and vertex highlight states passed.");
+    }
+
+    unsafe void CheckWayHighlights()
+    {
+        var layer = SelectionLayer();
+        using var image = new RenderTargetBitmap(new(600, 550));
+        var originalZoom = Camera.Zoom;
+        foreach (
+            var (kind, zoom) in new[]
+            {
+                ("primary", originalZoom),
+                ("cycleway", originalZoom),
+                ("sidewalk", originalZoom),
+                ("building", 19d),
+                ("building", 23d),
+            }
+        )
+        {
+            Camera.Zoom = zoom;
+            var area = kind == "building";
+            Point[] corners = area
+                ? [new(400, 380), new(550, 380), new(550, 510), new(400, 510)]
+                : [new(400, 380), new(550, 380)];
+            var nodes = corners.Select(p => Doc.Node(Camera.World(p))).ToArray();
+            var ids = nodes.Select(n => n.Key.Id).ToList();
+            if (area)
+                ids.Add(ids[0]);
+            var way = Doc.Way([.. ids], area) with
+            {
+                Tags = kind switch
+                {
+                    "building" => new Dictionary<string, string> { ["building"] = "yes" },
+                    "sidewalk" => new Dictionary<string, string>
+                    {
+                        ["highway"] = "footway",
+                        ["footway"] = "sidewalk",
+                    },
+                    _ => new Dictionary<string, string> { ["highway"] = kind },
+                },
+            };
+            Commit([.. nodes, way], way.Key);
+            foreach (var selected in new[] { false, true })
+            {
+                Select(selected ? way.Key : null);
+                foreach (var hovered in new[] { false, true })
+                {
+                    Hover = hovered ? Doc.Index.Shapes[way.Key] : null;
+                    image.Render(layer);
+                    var pixels = new uint[40 * 48];
+                    fixed (uint* ptr = pixels)
+                        image.CopyPixels(
+                            new PixelRect(420, 356, 40, 48),
+                            (IntPtr)ptr,
+                            pixels.Length * 4,
+                            40 * 4
+                        );
+                    bool Painted(int from, int to) =>
+                        pixels.AsSpan((24 + from) * 40, (to - from) * 40).ContainsAnyExcept(0u);
+                    int radius =
+                        kind == "primary" ? 5
+                        : area ? 1
+                        : 2;
+                    Test(!Painted(-radius, radius), $"{kind} overlay leaves the stroke and dashes clear");
+                    // The dashed border is opaque even over the soft hover glow.
+                    Test(
+                        pixels.Take(20 * 40).Any(p => (p >> 24) == 255) == selected,
+                        $"{kind} offset selection"
+                    );
+                    Test(Painted(radius + 2, radius + 3) == hovered, $"{kind} hover band");
+                    uint Alpha(int y) => pixels[(24 + y) * 40] >> 24;
+                    if (hovered && !selected)
+                    {
+                        var near = Alpha(-radius - 3);
+                        var far = Alpha(-radius - (area ? 8 : 7));
+                        Test(
+                            near > far && far > 0 && Alpha(area ? -12 : -24) == 0,
+                            $"{kind} hover fades outward"
+                        );
+                        if (area)
+                            Test(near < Alpha(radius + 3) / 2, "Area glow is faint outside the ribbon");
+                        else
+                            Test(
+                                near > 200
+                                    && Alpha(radius + 4) > 100
+                                    && Alpha(radius + 6) > 0
+                                    && Alpha(radius + 9) == 0,
+                                $"{kind} has a bright core and narrow glow on both sides"
+                            );
+                    }
+                    if (!area)
+                        Test(Painted(-radius - 3, -radius - 2) == hovered, $"{kind} opposite hover band");
+                    else if (hovered)
+                    {
+                        // Sample across the inner edge, far enough from the other three walls.
+                        var inset = (int)RenderMetrics.AreaInset(Camera.Zoom);
+                        var edge = new uint[10];
+                        fixed (uint* ptr = edge)
+                            image.CopyPixels(new PixelRect(475, 380 + inset - 8, 1, 10), (IntPtr)ptr, 40, 4);
+                        Test(
+                            (edge[0] >> 24) > (edge[6] >> 24) && edge[6] != 0 && edge[9] == 0,
+                            $"Hover fades to the area ribbon edge at zoom {zoom}"
+                        );
+                    }
+                }
+            }
+            Hover = null;
+            Run("Undo");
+        }
+        Camera.Zoom = originalZoom;
+        Program.Log(
+            "Way highlights preserve strokes in all four states and match the area ribbon at zooms 19 and 23."
         );
     }
 
