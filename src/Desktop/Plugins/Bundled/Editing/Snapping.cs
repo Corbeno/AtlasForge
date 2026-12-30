@@ -130,6 +130,7 @@ public sealed partial class EditingPlugin
         PreviewDrag(e.GetPosition(editor.Surface) - editor.PressPosition, e.KeyModifiers);
         var hit = previewSnap;
         Drag = null;
+        EndMotion();
         previewSnap = null;
         editor.Hover = null;
         try

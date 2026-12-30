@@ -31,9 +31,18 @@ public sealed partial class EditingPlugin
             return;
         // The geometry clip keeps only the inner half of the stroke.
         selectedFill.Thickness = hoverFill.Thickness = 2 * RenderMetrics.AreaInset(cam.Zoom);
+        if (motion != null)
+        {
+            if (previewSnap is { } snap)
+                DrawFeatureParts(dc, snap.Shape.Data.Key);
+            foreach (var way in motion.Ways)
+                DrawOutline(dc, way, true);
+            foreach (var point in motion.Positions.Values)
+                DrawVertex(dc, cam.Screen(point), true);
+            return;
+        }
         if (editor.Hover is { } hoverShape && !editor.Selection.Contains(hoverShape.Data.Key))
             DrawFeatureParts(dc, hoverShape.Data.Key);
-        DrawDragPreview(dc);
         var parts = VisibleSelection();
         if (parts.Count > BulkSelectionThreshold)
             DrawBulkSelection(dc, parts);
@@ -130,15 +139,6 @@ public sealed partial class EditingPlugin
                 DrawOutline(dc, shape, false, key.Type != Kind.Relation);
     }
 
-    void DrawDragPreview(DrawingContext dc)
-    {
-        var doc = editor.Doc;
-        if (Drag != null)
-            foreach (var key in doc.Users(Drag.Key))
-                if (doc.Index.Shapes.TryGetValue(key, out var way))
-                    DrawOutline(dc, way, true);
-    }
-
     IReadOnlyList<Shape> VisibleSelection()
     {
         var cam = editor.Camera;
@@ -197,7 +197,7 @@ public sealed partial class EditingPlugin
                     )
                 )
                 {
-                    var p = cam.Screen(Drag == shape.Data ? DragAt : shape.Box.Center);
+                    var p = cam.Screen(shape.Box.Center);
                     if (dots.Add(((int)(p.X / BulkPointSpacing), (int)(p.Y / BulkPointSpacing))))
                     {
                         if (shape.Data.Key.Type == Kind.Node)
@@ -249,14 +249,16 @@ public sealed partial class EditingPlugin
 
     Point ProjectVertex(Shape s, int i) =>
         editor.Camera.Screen(
-            Drag != null && s.Data.Nodes.Length > 0 && s.Data.Nodes[i] == Drag.Key.Id ? DragAt : s.Points[i]
+            motion != null && motion.Positions.TryGetValue(s.Data.Nodes[i], out var point)
+                ? point
+                : s.Points[i]
         );
 
     void DrawOutline(DrawingContext dc, Shape s, bool focused, bool showBand = true)
     {
         if (s.Points.Length == 1)
         {
-            var p = editor.Camera.Screen(Drag == s.Data ? DragAt : s.Points[0]);
+            var p = editor.Camera.Screen(s.Points[0]);
             dc.DrawEllipse(wash, focused ? rim : hover, p, 10, 10);
             DrawVertex(dc, p, focused);
             return;

@@ -311,7 +311,9 @@ internal sealed class ChangeOverlay(Editor editor) : Control
             return;
         // Leave selected features to the normal map selection renderer.
         bool Selected(Key? current) =>
-            !camera.Overview && current is { } key && editor.Selection.Contains(key);
+            !camera.Overview
+            && current is { } key
+            && (editor.Selection.Contains(key) || editor.Doc.Index.IsHidden(key));
         var view = camera.View.Inflate(14 / camera.Scale);
         // Keep the spatial query local even when the viewport contains thousands of nodes.
         var area = default(Rect);

@@ -132,6 +132,21 @@ partial class SmokeEditor
             Selection.SequenceEqual(squaredSelection) && Camera.Center == cameraBeforeBox,
             "Left drag replaces selection without panning"
         );
+        foreach (var action in new[] { "Move", "Rotate" })
+        {
+            var way = Doc.Items[squaredSelection[0]];
+            HoverAt(new(550, 450));
+            Test(Run(action), $"Begin {action}");
+            HoverAt(new(500, 500));
+            Test(
+                Doc.Index.IsHidden(way.Key)
+                    && way.Nodes.All(id => Doc.Index.IsHidden(Key.N(id)))
+                    && PendingOperation?.PreviewPoints.Count() == way.Nodes.Distinct().Count(),
+                $"{action} replaces the original geometry"
+            );
+            PressMapKey(Avalonia.Input.Key.Escape);
+            Test(!Doc.Index.IsHidden(way.Key) && Doc.State == squaredState, $"Cancel {action}");
+        }
         CheckSelectionDrag(new(500, 450), cameraBeforeBox, squaredState);
         Click(new(180, 330), drag: new(470, 370), mods: KeyModifiers.Shift);
         Test(Selection.Count == 2 && Selection.Contains(squaredSelection[0]), "Shift drag adds enclosed way");

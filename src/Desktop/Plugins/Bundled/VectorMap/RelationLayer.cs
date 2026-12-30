@@ -107,7 +107,7 @@ internal sealed class RelationLayer
             return;
         foreach (var shape in e.Doc.Index.Intersecting(cam.View))
         {
-            if (!routeWays.Contains(shape.Data.Key))
+            if (!routeWays.Contains(shape.Data.Key) || e.Doc.Index.IsHidden(shape.Data.Key))
                 continue;
             for (var i = 1; i < shape.Points.Length; i++)
                 dc.DrawLine(route, cam.Screen(shape.Points[i - 1]), cam.Screen(shape.Points[i]));

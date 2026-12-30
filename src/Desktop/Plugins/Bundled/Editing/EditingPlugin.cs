@@ -38,6 +38,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             if (owner.Drag != null)
             {
                 owner.Drag = null;
+                owner.EndMotion();
                 owner.previewSnap = null;
                 editor.Hover = null;
             }
@@ -82,7 +83,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         }
 
         public IEnumerable<Point> PreviewPoints =>
-            owner.Draft.Select(n => n.Position).Concat(owner.Drag == null ? [] : new[] { owner.DragAt });
+            owner.motion?.Positions.Values ?? owner.Draft.Select(n => n.Position);
     }
 
     UiIcon selectIcon = null!;
@@ -122,6 +123,8 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         p.On(EditorEvent.Closed, e =>
         {
             selectionView.Clear();
+            motion?.Dispose();
+            motion = null;
             e.Surface.PointerExited -= LeaveMap;
         });
         foreach (var tool in Drawing.All)
@@ -436,7 +439,11 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         if (Drag != null)
         {
             if (editor.HasDragged)
+            {
+                motion ??= BeginMotion([Drag]);
                 PreviewDrag(delta, e.KeyModifiers);
+                motion.Positions[Drag.Key.Id] = DragAt;
+            }
             editor.Surface.InvalidateVisual();
             return;
         }

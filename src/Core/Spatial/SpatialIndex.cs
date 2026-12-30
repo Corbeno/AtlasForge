@@ -245,9 +245,53 @@ public class SpatialIndex
     /// <summary>Cells awaiting a mesh rebuild. Inspect this set without clearing it.</summary>
     public IReadOnlySet<Cell> Dirty { get; }
 
-    /// <summary>Copy shapes assigned to this cell by their centers. Shapes can extend outside the cell.</summary>
+    readonly Dictionary<Key, int> hidden = new();
+
+    /// <summary>True while any plugin hides this feature from map meshes. Picking is unchanged.</summary>
+    public bool IsHidden(Key key) => hidden.ContainsKey(key);
+
+    /// <summary>Exclude features from cell snapshots until disposal. Rebuild the map after hiding and restoring them.</summary>
+    public IDisposable HideShapes(IEnumerable<Key> keys)
+    {
+        var scope = new VisibilityScope(this, keys.Distinct().ToArray());
+        scope.Hide();
+        return scope;
+    }
+
+    sealed class VisibilityScope(SpatialIndex index, Key[] keys) : IDisposable
+    {
+        bool active;
+
+        public void Hide() => Set(true);
+
+        public void Dispose() => Set(false);
+
+        void Set(bool hide)
+        {
+            if (active == hide)
+                return;
+            active = hide;
+            foreach (var key in keys)
+            {
+                int count = index.hidden.GetValueOrDefault(key) + (hide ? 1 : -1);
+                if (count == 0)
+                    index.hidden.Remove(key);
+                else
+                    index.hidden[key] = count;
+                if (count != (hide ? 1 : 0))
+                    continue;
+                var source = key.Type == Kind.Relation ? index.relations : index.shapes;
+                if (source.TryGetValue(key, out var shape))
+                    index.dirty.Add(shape.Bucket);
+            }
+        }
+    }
+
+    /// <summary>Copy visible shapes assigned to this cell by their centers. Shapes can extend outside the cell.</summary>
     public Shape[] CellShapes(Cell cell) =>
-        Buckets.TryGetValue(cell, out var bucket) ? bucket.Values.ToArray() : [];
+        !Buckets.TryGetValue(cell, out var bucket) ? []
+        : hidden.Count == 0 ? bucket.Values.ToArray()
+        : bucket.Values.Where(s => !IsHidden(s.Data.Key)).ToArray();
 
     /// <summary>Mark every occupied cell for rebuilding, for example after changing mesh style.</summary>
     public void InvalidateAll() => dirty.UnionWith(Buckets.Keys);

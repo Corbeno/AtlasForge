@@ -20,6 +20,31 @@ public class GeometryEditTests
     }
 
     [Fact]
+    public void MovingWayReplacesItsNodesAndConnectedWaysUntilCancelled()
+    {
+        var doc = Map();
+        var nodes = new FeatureEdit(doc, [Line, Key.N(2)]).Nodes();
+        var cell = doc.Index.Shapes[Line].Bucket;
+        doc.Index.TakeDirty();
+        using (var move = new Motion(doc, nodes))
+        {
+            Assert.Equal(cell, Assert.Single(doc.Index.TakeDirty()));
+            Assert.Equal(Key.N(4), Assert.Single(doc.Index.CellShapes(cell)).Data.Key);
+            Assert.Equal(2, move.Ways.Count);
+            move.Update(p => p + new Point(2, 5));
+            move.Update(p => new Point(-p.Y, p.X));
+            Assert.Equal(3, move.Positions.Count);
+            Assert.Equal(new Point(-11, 20), move.Positions[2]);
+            Assert.False(move.Positions.ContainsKey(4));
+            Assert.Equal(new Point(20, 11), doc.Items[Key.N(2)].Position);
+            Assert.Empty(doc.Index.Dirty);
+        }
+        Assert.Equal(cell, Assert.Single(doc.Index.TakeDirty()));
+        Assert.Equal(6, doc.Index.CellShapes(cell).Length);
+        Assert.Equal(0, doc.UndoCount);
+    }
+
+    [Fact]
     public void DragTargetsExcludeOwnWaysAndPreferNodesOverCloserEdges()
     {
         var doc = Map();

@@ -49,6 +49,14 @@ public class ExtensionTests : IDisposable
         Assert.Equal(way.Key, doc.Index.Pick(new(45, 20), 2, waysOnly: true, areaInset: 15)?.Data.Key);
         Assert.Equal(a.Key, doc.Index.Pick(a.Position, 2, areaInset: 15)?.Data.Key);
         Assert.DoesNotContain(doc.Index.Enclosed(old.Box), f => f.Key == group.Key);
+        using (doc.Index.HideShapes([group.Key]))
+        {
+            using (doc.Index.HideShapes([group.Key, way.Key]))
+                Assert.DoesNotContain(old, doc.Index.CellShapes(old.Bucket));
+            Assert.True(doc.Index.IsHidden(group.Key));
+            Assert.False(doc.Index.IsHidden(way.Key));
+            Assert.Equal(group.Key, doc.Index.Pick(new(45, 20), 2, areaInset: 15)?.Data.Key);
+        }
         var snapshot = doc.Index.CellShapes(old.Bucket);
         doc.Index.TakeDirty();
         doc.Commit([b with { Position = new(610, 10) }]);

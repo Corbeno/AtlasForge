@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Geo = AtlasForge.Core.Geometry;
 
 namespace AtlasForge;
@@ -18,6 +19,7 @@ public sealed partial class EditingPlugin
     Point pivot;
     bool boxing;
     bool draggingSelection;
+    Motion? motion;
     readonly Preview preview = new() { IsHitTestVisible = false };
 
     void Operations(PluginBuilder p)
@@ -337,7 +339,7 @@ public sealed partial class EditingPlugin
         draggingSelection = false;
         boxing = false;
         preview.Box = null;
-        preview.Lines = [];
+        EndMotion();
         preview.InvalidateVisual();
         RefreshHint();
     }
@@ -346,18 +348,37 @@ public sealed partial class EditingPlugin
     {
         if (draggingSelection && !editor.HasDragged)
             return;
-        preview.Lines = editor
-            .Selection.Where(editor.Doc.Index.Shapes.ContainsKey)
-            .Select(k =>
-                editor.Doc.Index.Shapes[k].Points.Select(p => editor.Camera.Screen(Transformed(p))).ToArray()
-            )
-            .ToArray();
-        preview.InvalidateVisual();
+        motion ??= BeginMotion(new FeatureEdit(editor.Doc, editor.Selection).Nodes());
+        motion.Update(Transformed);
+        editor.Surface.InvalidateVisual();
+    }
+
+    Motion BeginMotion(Feature[] nodes)
+    {
+        editor.Hover = null;
+        var move = new Motion(editor.Doc, nodes);
+        editor.Map.Rebuild(editor.Doc.Index);
+        return move;
+    }
+
+    void EndMotion()
+    {
+        if (motion == null)
+            return;
+        motion.Dispose();
+        motion = null;
+        // A commit consumes the dirty cells itself. On cancellation restore them after tool teardown.
+        var index = editor.Doc.Index;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (index == editor.Doc.Index)
+                editor.Map.Rebuild(index);
+        });
+        editor.Surface.InvalidateVisual();
     }
 
     sealed class Preview : Control
     {
-        public Point[][] Lines = [];
         public Rect? Box;
         readonly Pen pen = new(AtlasForge.Theme.Mint, 2);
 
@@ -365,13 +386,6 @@ public sealed partial class EditingPlugin
         {
             if (Box is { } rect)
                 dc.DrawRectangle(null, pen, rect);
-            foreach (var line in Lines)
-            {
-                foreach (var p in line)
-                    dc.DrawEllipse(AtlasForge.Theme.Mint, null, p, 4, 4);
-                for (int i = 1; i < line.Length; i++)
-                    dc.DrawLine(pen, line[i - 1], line[i]);
-            }
         }
     }
 
