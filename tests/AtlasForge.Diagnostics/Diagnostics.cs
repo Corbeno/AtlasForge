@@ -45,6 +45,13 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
     Window RunBundledSmoke()
     {
         Downloads.Live = false;
+        if (Program.Args.Contains("--recovery-write") || Program.Args.Contains("--recovery-read"))
+        {
+            var folder = Directory.CreateDirectory("recovery").FullName;
+            Required<FilesPlugin>().recoveryFolder = folder;
+            Opened += async (_, _) => await ExerciseCrash(folder, Program.Args.Contains("--recovery-write"));
+            return this;
+        }
         if (Program.Args.Contains("--workflow"))
         {
             Opened += async (_, _) => await MeasureEditing();
@@ -958,6 +965,7 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
             Program.Log(
                 "First launch, tile and edit restore, world override, local file and invalid view checks passed."
             );
+            await ExerciseRecovery(dir.FullName);
         }
         finally
         {
@@ -967,6 +975,47 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
         }
         closing = true;
         Close();
+    }
+
+    async Task ExerciseRecovery(string folder)
+    {
+        Required<FilesPlugin>().recoveryFolder = folder;
+        Camera.Center = Mercator.Project(48, 2);
+        Camera.Zoom = 18;
+        Replace(new Document(), "Test map", false);
+        var node = Doc.Node(Camera.Center);
+        Commit([node], node.Key);
+        for (var i = 0; i < 100 && !Directory.EnumerateFiles(folder, "*.afsession").Any(); i++)
+            await Task.Delay(50);
+        var snapshot = Directory.GetFiles(folder, "*.afsession").Single();
+        // Simulate another editor exiting without its close notification.
+        var interrupted = Path.Combine(folder, "interrupted.afsession");
+        File.Copy(snapshot, interrupted);
+        MarkSaved([.. Doc.UnsavedChanges], "Saved map");
+        if (File.Exists(snapshot))
+            throw new Exception("Full save retained a recovery copy.");
+        Replace(new Document(), "Empty", false);
+        var restore = RunAsync("files.recover");
+        var dialog = OwnedWindows.Single(w => w.Title == "Recover session");
+        var button = dialog
+            .GetVisualDescendants()
+            .OfType<Button>()
+            .Single(b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Restore"));
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        if (
+            !await restore
+            || !Doc.Dirty
+            || DocumentName != "Test map"
+            || Selected != node.Key
+            || !IsLocal
+            || Doc.UndoCount != 1
+            || Doc.Find(node.Key)?.Position != node.Position
+        )
+            throw new Exception("Failed to restore the interrupted session.");
+        MarkSaved([.. Doc.UnsavedChanges], "Restored map");
+        if (File.Exists(interrupted))
+            throw new Exception("Saved recovery copy was offered again.");
+        Program.Log("Periodic snapshot, session restoration and save cleanup passed.");
     }
 
     /// <summary>Creates a grid of buildings around the map center for repeatable offline tests.</summary>

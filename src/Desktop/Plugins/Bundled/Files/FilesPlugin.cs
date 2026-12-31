@@ -6,7 +6,7 @@ using static AtlasForge.Ui;
 namespace AtlasForge;
 
 /// <summary>Registers local file commands and opens a file supplied at startup.</summary>
-public sealed class FilesPlugin : IAtlasPlugin
+public sealed partial class FilesPlugin : IAtlasPlugin
 {
     readonly FilesKeys bindings = new();
 
@@ -18,6 +18,7 @@ public sealed class FilesPlugin : IAtlasPlugin
         var save = p.Icon("files.save", GetType().Assembly, "AtlasForge.Icons.save.svg");
         var export = p.Icon("files.export", GetType().Assembly, "AtlasForge.Icons.export.svg");
         p.On(EditorEvent.Starting, e => editor = e);
+        ConfigureRecovery(p);
         var area = new DownloadArea();
         p.Tool(bindings.Download.Id, area, options: new(AllowOverview: true));
         p.Overlay("files.rectangle", 600, area.Draw);
@@ -42,6 +43,8 @@ public sealed class FilesPlugin : IAtlasPlugin
             {
                 _ = Open(e.DocumentLifetime, arg);
             }
+            else if (recoveryFolder != null)
+                _ = e.RunBusy(() => Recover(true));
         });
     }
 
@@ -53,6 +56,9 @@ public sealed class FilesPlugin : IAtlasPlugin
         Add("Open", "open", bindings.Open);
         Add("Save", save, bindings.Save);
         Add("Export", export, bindings.Export);
+        var recover = new MenuItem { Header = "Recover session…" };
+        recover.Click += (_, _) => host.Run("files.recover");
+        menu.Items.Add(recover);
         menu.Items.Add(new Separator());
         Add("Download area", "globe", bindings.Download);
         Add("Clear map data", "close", bindings.Clear);

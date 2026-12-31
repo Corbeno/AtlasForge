@@ -814,6 +814,16 @@ Check `editor.PendingOperation` for unfinished work and apply pending edits befo
 
 See [FilesPlugin](src/Desktop/Plugins/Bundled/Files/FilesPlugin.cs) for file pickers and error handling. For your own prompts, `await editor.Ask(title, message, ok, cancel)` returns true only when the user confirms. Use `await editor.Alert(title, message)` for a one-button message.
 
+**Session recovery**
+
+Files starts a compressed checkpoint after the first unsaved edit. It then appends committed edits, undo, redo, reverts and downloads to a recovery log as the editor processes them. Each editor owns a separate copy under the Files plugin’s `recovery` directory. Once the log reaches 8 MiB, Files consolidates it into a new checkpoint between batches, at most once every 30 seconds. A successful full save that leaves no edits, a return to the clean state, document replacement or confirmed close removes the copy. Export leaves it intact.
+
+After an interruption, choose **Restore**, **Later** or **Discard** at startup. Opening a file from the command line takes precedence. **File → Recover session** (`files.recover`) reopens the prompt. Restoration brings back the map, its undo and redo history, camera, selection and local or connected mode, including paused downloads. Restored edits remain unsaved. A crash can lose work still queued or being written. Unfinished drawings and unapplied form input are outside the document.
+
+For independent copies, call `var write = doc.CaptureCheckpoint();` on the document thread and `write(stream)` on a worker. Call `copy.LoadCheckpoint(stream)` on a fresh document, optionally inside `editor.LoadDocumentAsync` for worker indexing. The checkpoint includes the saved baseline and OSM export queue. To bring a copy up to date, collect consecutive changes from `OnDocumentChanged`, call `Document.WriteChanges(stream, changes)` and use `copy.ReplayChanges(stream)` on the matching detached copy. Take a new checkpoint after a full save. Discard the copy if replay fails. All four operations leave streams open. Use trusted local data only.
+
+To exercise a real process interruption, run the Release diagnostics with `--smoke --recovery-write --large` from an empty scratch directory. Only the diagnostic editor terminates itself. Run `--smoke --recovery-read` in the same directory and check `results.txt`. Add `--during-write` to the first run to edit during checkpoint capture or `--buildings` to use a dense grid of tagged ways.
+
 ## Build a mesh
 
 A mesh contains the geometry and labels for one square of the map, called a cell. Keep `Label.Position` at the feature anchor. Pass the unpadded text size to `LabelLayout.Update` through its measurement callback. Use `label.Background(camera.Screen(label.Position), textSize)` to draw at the same location the layout checked.
@@ -1109,7 +1119,7 @@ The editor supplies the window, map surface, document, selection, settings shell
 
 | Plugin | Responsibilities |
 | --- | --- |
-| [Files](src/Desktop/Plugins/Bundled/Files/FilesPlugin.cs) | File pickers, startup file, OSM read, save, export, manual area download and clear map data |
+| [Files](src/Desktop/Plugins/Bundled/Files/FilesPlugin.cs) | File pickers, startup file, OSM read, save, export, manual area download, clear map data and session recovery |
 | [Changes](src/Desktop/Plugins/Bundled/Changes/ChangesPlugin.cs) | `changes.review` status button, `changes.panel` dock and `changes.overlay` map diff |
 | [Validation](src/Desktop/Plugins/Bundled/Validation/ValidationPlugin.cs) | `validation.osm` checks for tags, geometry, relations and road connectivity, with optional Presets geometry and name checks |
 | [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs) | Download switch, tile requests and editable data requests |

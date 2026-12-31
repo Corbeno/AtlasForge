@@ -17,7 +17,7 @@ public record Edit(Feature? Before, Feature? After)
 internal record Step(Edit[] Edits, long From, long To, string? Origin);
 
 /// <summary>The map and its undo history. Access an open document on the UI thread.</summary>
-public class Document
+public partial class Document
 {
     readonly Dictionary<Key, Feature> items = new();
     readonly Dictionary<Key, Feature> pending = new();
