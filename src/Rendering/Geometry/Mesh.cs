@@ -239,7 +239,7 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
 
             if (!shape.IsArea)
                 return;
-            AddArea(shape, Rgb(paint.Fill));
+            AddArea(shape, Rgb(paint.Fill), paint.BandPadding);
             RecordAreaLayer(shape.AreaPriority, paint.Pattern);
         }
 
@@ -254,12 +254,7 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
                 Line(StrokeLayer.TaggedPoint, point, point, paint.Size, paint.Point, TaggedPointPattern);
         }
 
-        // Bound exterior and open bands at the widest world-space inset.
-        static readonly double BandPadding =
-            (RenderMetrics.AreaInset(Camera.EditingZoom) + 2)
-            / Math.Pow(2, Camera.EditingZoom - MapDefaults.ReferenceZoom);
-
-        void AddArea(Shape shape, uint color)
+        void AddArea(Shape shape, uint color, double padding)
         {
             // A single shell has the same fast path whether it came from a way or relation.
             if (
@@ -272,14 +267,14 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
                 return;
             }
             if (parts.Inverted || !parts.Paths.IsEmpty)
-                bounds = bounds.Union(shape.Box.Inflate(BandPadding));
+                bounds = bounds.Union(shape.Box.Inflate(padding));
             if (!parts.Rings.IsEmpty)
             {
                 var tess = new Tess();
                 foreach (var ring in parts.Rings)
                     AddContour(tess, ring, origin);
                 if (parts.Inverted)
-                    AddBandBox(tess, shape.Box);
+                    AddBandBox(tess, shape.Box, padding);
                 Emit(tess, WindingRule.EvenOdd, color, fills);
                 rings.Add((shape, fills.Count, false));
             }
@@ -293,15 +288,16 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
                 for (int i = 0; i < path.Length - 1; i += segments)
                     AddBandBox(
                         coverage,
-                        Shape.Extent(path.Slice(i, Math.Min(segments + 1, path.Length - i)))
+                        Shape.Extent(path.Slice(i, Math.Min(segments + 1, path.Length - i))),
+                        padding
                     );
             Emit(coverage, WindingRule.NonZero, color, fills);
             rings.Add((shape, fills.Count, true));
         }
 
-        void AddBandBox(Tess tess, Rect extent)
+        void AddBandBox(Tess tess, Rect extent, double padding)
         {
-            var box = extent.Inflate(BandPadding);
+            var box = extent.Inflate(padding);
             AddContour(
                 tess,
                 [box.TopLeft, box.TopRight, box.BottomRight, box.BottomLeft, box.TopLeft],

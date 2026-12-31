@@ -12,7 +12,7 @@ namespace AtlasForge;
 public sealed class NavigationPlugin : IAtlasPlugin
 {
     /// <summary>File that stores the startup location. Null disables reading and saving it.</summary>
-    internal string? viewPath = PluginHost.Args.Contains("--smoke") ? null : MapView.FilePath;
+    internal string? viewPath = MapView.FilePath;
 
     /// <summary>Latest camera position waiting to be saved. Null when no write is pending.</summary>
     MapView? pendingView;

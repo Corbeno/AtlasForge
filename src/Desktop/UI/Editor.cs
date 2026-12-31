@@ -20,7 +20,7 @@ public partial class Editor : Window
 {
     (double Zoom, Avalonia.Point Center)? lastDetail;
 
-    /// <summary>Draws the map. Set BuildMesh during Starting to change how features are drawn.</summary>
+    /// <summary>Draws the map. Register a mesh builder to change how features are drawn.</summary>
     public readonly MapRenderer Map = new();
 
     /// <summary>Capture active style rules once before scheduling mesh work. Invoke the returned function per shape.</summary>
@@ -127,6 +127,9 @@ public partial class Editor : Window
 
     /// <summary>Active editable map provider, if registered.</summary>
     public IDataSource? DataSource => GetService<IDataSource>();
+
+    /// <summary>Selected data provider ID. Use it to request services belonging to the same source.</summary>
+    public string? DataSourceId => plugins.SourceId<IDataSource>();
 
     /// <summary>Map position and zoom. Set Center with Mercator.Project(latitude, longitude), then call View().</summary>
     public Camera Camera => Map.Camera;
@@ -310,10 +313,22 @@ public partial class Editor : Window
     /// <returns>The selected provider’s service, or null when unavailable, undeclared or unpublished.</returns>
     public T? GetCapability<T>(string consumer, string capability)
         where T : class =>
-        store.Entries.FirstOrDefault(e => e.Id == consumer)?.Capabilities.GetValueOrDefault(capability)
-            is { Active: true } provider
-            ? GetService<T>(provider.Id)
-            : null;
+        plugins.CapabilityProvider(consumer, capability) is { } provider ? GetService<T>(provider.Id) : null;
+
+    /// <summary>Bind a synchronous provider operation once. Exceptions are recorded against the provider.</summary>
+    /// <param name="consumer">Your plugin ID from PluginBuilder.Id.</param>
+    /// <param name="capability">The declared capability ID.</param>
+    /// <param name="operation">Stable operation name for fault reporting and suspension.</param>
+    /// <param name="invoke">Call the provider with the supplied argument on the caller's thread.</param>
+    /// <param name="fallback">Value to return when unavailable, suspended or throwing.</param>
+    public Func<TArg, TResult> BindCapability<TService, TArg, TResult>(
+        string consumer,
+        string capability,
+        string operation,
+        Func<TService, TArg, TResult> invoke,
+        TResult fallback
+    )
+        where TService : class => plugins.BindCapability(consumer, capability, operation, invoke, fallback);
 
     /// <summary>Check for an installed graphics pass by ID.</summary>
     /// <param name="id">Pass ID from RenderPass. This checks registration, not whether shaders linked successfully.</param>
@@ -360,10 +375,9 @@ public partial class Editor : Window
         Map.Error = PluginHost.Log;
         Map.Updated = overlay.InvalidateVisual;
         var dataRoot = PluginHost.DataRoot;
-        Preferences = preferences
-            ?? new(PluginHost.Args.Contains("--smoke") ? null : Path.Combine(dataRoot, "preferences.json"));
+        Preferences = preferences ?? new(Path.Combine(dataRoot, "preferences.json"));
         docking = new DockController(this);
-        store = configuration ?? new PluginStore(dataRoot, PluginHost.Args.Contains("--smoke"));
+        store = configuration ?? new PluginStore(dataRoot);
         InitializePlugins(dataRoot);
         var header = BuildHeader();
         toolbar = BuildToolbar();
@@ -377,6 +391,8 @@ public partial class Editor : Window
         RegisterLifecycleHandlers();
         runtimeReady = true;
         plugins.Notify(EditorEvent.Ready, this);
+        Map.DeferRebuild = false;
+        Map.Rebuild(Doc.Index);
     }
 
     void ConfigureWindow()
@@ -393,14 +409,13 @@ public partial class Editor : Window
 
     void InitializePlugins(string dataRoot)
     {
-        plugins.Activate(
-            new PluginEntry("atlas.validation", "Validation", () => new ValidationPanel()),
-            dataRoot
-        );
+        Map.DeferRebuild = true;
         plugins.Start(store.Entries, dataRoot, PluginHost.Args.Contains("--safe-mode"));
         Doc.Changed += DocumentUpdated;
         Map.Pipeline = plugins.Graphics();
         CompleteLifecycle(plugins.InitializeAsync(this, () => Map.Pipeline = plugins.Graphics()));
+        Map.BuildMesh = plugins.ResolveMeshBuilder(this, Map.BuildMesh);
+        Map.ObserveMesh = plugins.ResolveMeshObservers();
         plugins.BindRules(Doc);
         InitializeLayers();
         overlays = plugins.ResolveOverlays(this);
@@ -469,9 +484,11 @@ public partial class Editor : Window
         foreach (var handle in temporary.ToArray())
             handle.Dispose();
         Doc.Changed -= DocumentUpdated;
-        plugins.EndLifetime(false);
-        CompleteLifecycle(plugins.ShutdownAsync(this));
         timer.Stop();
+        var workers = Map.StopWorkers();
+        plugins.EndLifetime(false);
+        CompleteLifecycle(Task.WhenAll(workers, FinishImports()));
+        CompleteLifecycle(plugins.ShutdownAsync(this));
     }
 
     void HandleOpened(object? sender, EventArgs e)
@@ -506,21 +523,32 @@ public partial class Editor : Window
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, DocumentLifetime);
         token = linked.Token;
-        // Bound time on the UI thread even when a dense cell contains tens of thousands of objects.
-        var stamp = System.Diagnostics.Stopwatch.GetTimestamp();
-        foreach (var group in items.Chunk(UiMetrics.MergeBatchSize))
+        var document = Doc;
+        var lifetime = DocumentLifetime;
+        var revision = document.Revision;
+        try
         {
+            var stamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            foreach (var group in items.Chunk(UiMetrics.MergeBatchSize))
+            {
+                token.ThrowIfCancellationRequested();
+                document.Merge(group);
+                if (System.Diagnostics.Stopwatch.GetElapsedTime(stamp).TotalMilliseconds < 3)
+                    continue;
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                stamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            }
             token.ThrowIfCancellationRequested();
-            Doc.Merge(group);
-            if (System.Diagnostics.Stopwatch.GetElapsedTime(stamp).TotalMilliseconds < 3)
-                continue;
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            stamp = System.Diagnostics.Stopwatch.GetTimestamp();
         }
-        token.ThrowIfCancellationRequested();
-        Map.Rebuild(Doc.Index);
-        Counts();
-        plugins.Notify(EditorEvent.DocumentChanged, this);
+        finally
+        {
+            if (!lifetime.IsCancellationRequested && Doc == document && document.Revision != revision)
+            {
+                Map.Rebuild(document.Index);
+                Counts();
+                plugins.Notify(EditorEvent.DocumentChanged, this);
+            }
+        }
     }
 
     /// <summary>Refreshes the title after a document change.</summary>

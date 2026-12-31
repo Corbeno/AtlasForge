@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Xml;
 
 namespace AtlasForge.Core;
@@ -9,13 +10,14 @@ public static partial class Osm
 {
     internal static OsmRevision? Revision(
         string? user,
+        long? uid,
         DateTimeOffset? timestamp,
         long? changeset,
         bool visible
     ) =>
-        user == null && timestamp == null && changeset == null && visible
+        user == null && uid == null && timestamp == null && changeset == null && visible
             ? null
-            : new(user, timestamp, changeset, visible);
+            : new(user, timestamp, changeset, visible) { Uid = uid };
 
     /// <summary>Read uncompressed OSM XML into features. Merge the result into a document.</summary>
     public static List<Feature> Read(Stream stream)
@@ -46,6 +48,7 @@ public static partial class Osm
             int version = int.Parse(r.GetAttribute("version") ?? "0");
             var revision = Revision(
                 r.GetAttribute("user"),
+                r.GetAttribute("uid") is string uid ? XmlConvert.ToInt64(uid) : null,
                 DateTimeOffset.TryParse(
                     r.GetAttribute("timestamp"),
                     CultureInfo.InvariantCulture,
@@ -95,8 +98,14 @@ public static partial class Osm
                     }
                 }
             data.Add(
-                new(k, version, node.Position, refs.ToArray(), tags, members?.ToArray(), action)
+                new(k, version, node.Position, [], tags, action: action)
                 {
+                    // Transfer freshly allocated arrays. The reader reuses only the lists.
+                    Nodes = ImmutableCollectionsMarshal.AsImmutableArray(refs.ToArray()),
+                    Members =
+                        members == null
+                            ? []
+                            : ImmutableCollectionsMarshal.AsImmutableArray(members.ToArray()),
                     Revision = revision,
                     Source = node.Source,
                 }
@@ -140,6 +149,8 @@ public static partial class Osm
             {
                 if (revision.User != null)
                     Attr("user", revision.User);
+                if (revision.Uid is { } uid)
+                    Num("uid", uid);
                 if (revision.Timestamp is { } time)
                     Attr(
                         "timestamp",
@@ -205,7 +216,7 @@ public static partial class Osm
     }
 
     /// <summary>Write an XML file through a temporary file, replacing the destination on success.</summary>
-    /// <param name="path">Destination file path.</param>
+    /// <param name="path">Destination file path. A .gz suffix selects gzip compression.</param>
     /// <param name="items">Capture Document.Snapshot on the UI thread before writing.</param>
     /// <param name="diff">True for a change export. Only a successful full save should update the saved baseline.</param>
     public static void Save(string path, Feature[] items, bool diff)
@@ -214,7 +225,15 @@ public static partial class Osm
         try
         {
             using (var file = File.Create(tmp))
-                Write(file, items, diff);
+            {
+                if (path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var zip = new GZipStream(file, CompressionLevel.Fastest);
+                    Write(zip, items, diff);
+                }
+                else
+                    Write(file, items, diff);
+            }
             File.Move(tmp, path, true);
         }
         finally

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <RestoreAdditionalProjectSources>$(AtlasForgeSdkFeed)</RestoreAdditionalProjectSources>
+        <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+    </PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="AtlasForge.PluginApi" Version="2.0.0" />
+    </ItemGroup>
+</Project>

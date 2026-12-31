@@ -36,7 +36,7 @@ public class AdvancedEditTests
             relation
         );
 
-    static void RoundTrip(Document doc, FeatureEdit edit)
+    static void RoundTrip(Document doc, SelectionEdit edit)
     {
         var before = doc.Items.ToDictionary();
         var count = doc.UndoCount;
@@ -49,6 +49,49 @@ public class AdvancedEditTests
         Assert.Equal(after, doc.Items);
     }
 
+    [Theory]
+    [InlineData("geometry.tools", "Square")]
+    [InlineData("area.tools", "editing.updateMultipolygon")]
+    [InlineData("topology", "Combine")]
+    public void SelectionCommandsHaveIndependentOwners(string plugin, string command)
+    {
+        var entries = BundledPlugins.Create();
+        foreach (var entry in entries)
+            entry.Enabled = entry.Id == "editing" || entry.Id == plugin;
+        var registry = new PluginRegistry();
+        registry.Start(entries, Path.GetTempPath());
+        Assert.True(registry.HasCommand(command));
+        Assert.True(registry.HasCommand("Point"));
+        Assert.Equal(plugin == "geometry.tools", registry.HasCommand("Straighten"));
+        Assert.Equal(plugin == "area.tools", registry.HasCommand("editing.splitObject"));
+        Assert.Equal(plugin == "topology", registry.HasCommand("editing.intersections"));
+    }
+
+    [Fact]
+    public void AStaleEditCannotOverwriteAnInterveningChange()
+    {
+        var doc = Areas();
+        var edit = new AreaEdit(doc, [Key.N(1), Key.N(3)]);
+        edit.SplitObject();
+        doc.Commit([doc.Node(new(1, 1))]);
+        Assert.Throws<InvalidOperationException>(() => edit.Apply());
+        Assert.Equal(1, doc.UndoCount);
+        Assert.Equal(5, doc.Items[A].Nodes.Length);
+    }
+
+    [Fact]
+    public void CurrentMultipolygonStagesNoChanges()
+    {
+        var doc = Areas(Relation("multipolygon", new Member(A, "outer")));
+        var first = new AreaEdit(doc, [R]);
+        first.UpdateMultipolygon();
+        first.Apply();
+        var repeat = new AreaEdit(doc, [R]);
+        repeat.UpdateMultipolygon();
+        Assert.False(repeat.HasChanges);
+        Assert.Equal(1, doc.UndoCount);
+    }
+
     [Fact]
     public void ReplacementRetainsIdentityTagsAndParents()
     {
@@ -57,7 +100,7 @@ public class AdvancedEditTests
             new(B, 1, default, [5, 6, 7, 8, 5], new() { ["name"] = "Library" }),
             Relation("site", new Member(A, "building"))
         );
-        var edit = new FeatureEdit(doc, [A, B]);
+        var edit = new TopologyEdit(doc, [A, B]);
         edit.ReplaceGeometry();
         RoundTrip(doc, edit);
         Assert.Equal(4, doc.Items[A].Version);
@@ -74,9 +117,9 @@ public class AdvancedEditTests
     {
         var doc = Map(new(A, 2, default, [1, 2, 3]), new(B, 1, default, [5, 6]));
         doc.Merge([new(new Key(Kind.Way, 12), 1, default, [2, 4])]);
-        Assert.Throws<InvalidOperationException>(() => new FeatureEdit(doc, [A, B]).ReplaceGeometry());
+        Assert.Throws<InvalidOperationException>(() => new TopologyEdit(doc, [A, B]).ReplaceGeometry());
         doc.Merge([Relation("site", new Member(B, "outline"))]);
-        Assert.Throws<InvalidOperationException>(() => new FeatureEdit(doc, [A, B]).ReplaceGeometry());
+        Assert.Throws<InvalidOperationException>(() => new TopologyEdit(doc, [A, B]).ReplaceGeometry());
         Assert.Equal(0, doc.UndoCount);
     }
 
@@ -84,7 +127,7 @@ public class AdvancedEditTests
     public void MembershipReplacesEveryOccurrenceKeepingRolesAndOrder()
     {
         var doc = Areas(Relation("site", new(A, "one"), new(Key.N(2), "point"), new(A, "two")));
-        var edit = new FeatureEdit(doc, [A, B]);
+        var edit = new TopologyEdit(doc, [A, B]);
         edit.ReplaceMembership();
         RoundTrip(doc, edit);
         Assert.Equal(
@@ -100,7 +143,7 @@ public class AdvancedEditTests
     public void ObjectSplitClosesBothPiecesAndAssignsHoles(bool multi)
     {
         var doc = Areas(multi ? Relation("multipolygon", new(A, "outer"), new(B, "inner")) : null);
-        var edit = new FeatureEdit(doc, [Key.N(1), Key.N(3)]);
+        var edit = new AreaEdit(doc, [Key.N(1), Key.N(3)]);
         edit.SplitObject();
         RoundTrip(doc, edit);
         Assert.Equal(2, edit.Focus.Count);
@@ -124,7 +167,7 @@ public class AdvancedEditTests
     public void MultipolygonUpdateInfersAddedHoleAndMigratesOuterTags()
     {
         var doc = Areas(Relation("multipolygon", new Member(A, "outer")));
-        var edit = new FeatureEdit(doc, [R, B]);
+        var edit = new AreaEdit(doc, [R, B]);
         edit.UpdateMultipolygon();
         RoundTrip(doc, edit);
         Assert.Equal("forest", doc.Items[R].Get("landuse"));
@@ -137,12 +180,12 @@ public class AdvancedEditTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void ClippingPreservesMaskAndCreatesHoleWhenNeeded(bool subtract)
+    public async Task ClippingPreservesMaskAndCreatesHoleWhenNeeded(bool subtract)
     {
         var doc = Areas();
         var mask = doc.Items[B];
-        var edit = new FeatureEdit(doc, [A, B]);
-        edit.OverlayArea(subtract);
+        var edit = new AreaEdit(doc, [A, B]);
+        await edit.OverlayAreaAsync(subtract, default);
         RoundTrip(doc, edit);
         Assert.Equal(mask, doc.Items[B]);
         var result = doc.Items[edit.Focus.Single()];
@@ -169,14 +212,14 @@ public class AdvancedEditTests
             new(B, 1, default, [3, 4, 1]),
             Relation(type, new(A, role), new(B, role))
         );
-        var edit = new FeatureEdit(doc, [A, Key.N(2)]);
+        var edit = new TopologyEdit(doc, [A, Key.N(2)]);
         edit.Split();
         RoundTrip(doc, edit);
         var pieces = doc.Items[R].Members;
         Assert.Equal(3, pieces.Length);
         Assert.Equal(role == "backward" ? edit.Focus[1] : A, pieces[0].Ref);
         Assert.All(pieces, m => Assert.Equal(role, m.Role));
-        var join = new FeatureEdit(doc, edit.Focus);
+        var join = new TopologyEdit(doc, edit.Focus);
         join.Combine();
         RoundTrip(doc, join);
         Assert.Equal(new Member[] { new(A, role), new(B, role) }, doc.Items[R].Members);
@@ -190,15 +233,35 @@ public class AdvancedEditTests
             new(B, 1, default, [3, 4]),
             Relation("restriction", new(A, "from"), new(Key.N(3), "via"), new(B, "to"))
         );
-        var edit = new FeatureEdit(doc, [A]);
+        var edit = new RefinementEdit(doc, [A]);
         edit.SplitHere(new(30, 10), 1);
         RoundTrip(doc, edit);
         Assert.Equal(edit.Focus[1], doc.Items[R].Members[0].Ref);
-        var join = new FeatureEdit(doc, edit.Focus);
+        var join = new TopologyEdit(doc, edit.Focus);
         join.Combine();
         RoundTrip(doc, join);
         Assert.Equal(A, doc.Items[R].Members[0].Ref);
         Assert.True(Osm.RestrictionConnected(doc.Items[R], doc.Items));
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("forward", false)]
+    [InlineData("backward", true)]
+    public void SplitRouteLooksPastStopsAndRespectsExplicitDirection(string role, bool reverse)
+    {
+        var doc = Map(
+            new(A, 1, default, [1, 2, 3]),
+            new(B, 1, default, [4, 3]),
+            Relation("route", new(B, ""), new(Key.N(5), "stop"), new(A, role))
+        );
+        var edit = new TopologyEdit(doc, [A, Key.N(2)]);
+        edit.Split();
+        RoundTrip(doc, edit);
+        var members = doc.Items[R].Members;
+        Assert.Equal(new Member(Key.N(5), "stop"), members[1]);
+        Assert.Equal(new Member(reverse ? edit.Focus[1] : A, role), members[2]);
+        Assert.Equal(new Member(reverse ? A : edit.Focus[1], role), members[3]);
     }
 
     [Fact]
@@ -209,7 +272,7 @@ public class AdvancedEditTests
             new(B, 1, default, [4, 5, 3]),
             Relation("route", new(A, ""), new(B, ""))
         );
-        var edit = new FeatureEdit(doc, [A, B, Key.N(2), Key.N(5)]);
+        var edit = new TopologyEdit(doc, [A, B, Key.N(2), Key.N(5)]);
         edit.Split();
         RoundTrip(doc, edit);
         Assert.Equal(new[] { A, edit.Focus[1], edit.Focus[3], B }, doc.Items[R].Members.Select(m => m.Ref));
@@ -225,12 +288,12 @@ public class AdvancedEditTests
             Relation("restriction", new(A, "from"), new(via, "via"), new(B, "to"))
         );
         doc.Merge([new(via, 1, default, [4, 3, 2])]);
-        var edit = new FeatureEdit(doc, [via, Key.N(3)]);
+        var edit = new TopologyEdit(doc, [via, Key.N(3)]);
         edit.Split();
         RoundTrip(doc, edit);
         Assert.Equal(edit.Focus[1], doc.Items[R].Members[1].Ref);
         Assert.True(Osm.RestrictionConnected(doc.Items[R], doc.Items));
-        var join = new FeatureEdit(doc, edit.Focus);
+        var join = new TopologyEdit(doc, edit.Focus);
         join.Combine();
         RoundTrip(doc, join);
         Assert.Equal(via, doc.Items[R].Members[1].Ref);
@@ -242,9 +305,7 @@ public class AdvancedEditTests
         var doc = Areas(Relation("multipolygon", new(A, "outer"), new(B, "inner")));
         doc.Commit([doc.Items[Key.N(6)] with { Position = new Point(40, 20) }]);
         var before = doc.UndoCount;
-        Assert.Throws<InvalidOperationException>(() =>
-            new FeatureEdit(doc, [Key.N(1), Key.N(3)]).SplitObject()
-        );
+        Assert.Throws<InvalidOperationException>(() => new AreaEdit(doc, [Key.N(1), Key.N(3)]).SplitObject());
         Assert.Equal(before, doc.UndoCount);
     }
 
@@ -256,7 +317,7 @@ public class AdvancedEditTests
             new(B, 1, default, [3, 4]),
             Relation("route", new Member(A, ""))
         );
-        Assert.Throws<InvalidOperationException>(() => new FeatureEdit(doc, [A, B]).Combine());
+        Assert.Throws<InvalidOperationException>(() => new TopologyEdit(doc, [A, B]).Combine());
         doc.Merge([
             new(
                 new Key(Kind.Relation, 21),
@@ -267,7 +328,7 @@ public class AdvancedEditTests
                 [new(A, ""), new(new Key(Kind.Way, 999), "")]
             ),
         ]);
-        Assert.Throws<InvalidOperationException>(() => new FeatureEdit(doc, [A, Key.N(2)]).Split());
+        Assert.Throws<InvalidOperationException>(() => new TopologyEdit(doc, [A, Key.N(2)]).Split());
         Assert.Equal(0, doc.UndoCount);
     }
 }

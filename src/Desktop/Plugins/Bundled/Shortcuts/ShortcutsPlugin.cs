@@ -38,8 +38,7 @@ public sealed class ShortcutsPlugin : IAtlasPlugin
         {
             editor = e;
             store = new(e.Shortcuts);
-            if (!PluginHost.Args.Contains("--smoke"))
-                keybindLoadFailed = !store.Load(keybindPath);
+            keybindLoadFailed = !store.Load(keybindPath);
         });
         p.Settings("keys", "Keybinds", _ => ShortcutList(), 30, "help");
     }

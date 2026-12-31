@@ -76,11 +76,11 @@ internal sealed class StrokePass(
         }
         if (detail < 1)
         {
-            Collect(StrokeLayer.Vertex, RenderMetrics.SharedVertexWidth, true);
-            Collect(StrokeLayer.Vertex, RenderMetrics.SharedVertexWidth, false);
+            Collect(StrokeLayer.Vertex, VectorMetrics.SharedVertexWidth, true);
+            Collect(StrokeLayer.Vertex, VectorMetrics.SharedVertexWidth, false);
         }
-        Collect(StrokeLayer.TaggedPoint, RenderMetrics.AmenityWidth, true);
-        Collect(StrokeLayer.TaggedPoint, RenderMetrics.AmenityWidth, false);
+        Collect(StrokeLayer.TaggedPoint, VectorMetrics.AmenityWidth, true);
+        Collect(StrokeLayer.TaggedPoint, VectorMetrics.AmenityWidth, false);
         if (adaptive.Points.Count == 0)
             return;
         if (pointBuffer == 0)
@@ -140,7 +140,7 @@ internal sealed class StrokePass(
                 layer >= Mesh.Layers
                     ? Camera.Zoom < custom[layer - Mesh.Layers].MinZoom
                         || Camera.Zoom > custom[layer - Mesh.Layers].MaxZoom
-                    : !RenderMetrics.IsVisibleAtZoom((StrokeLayer)layer, Camera.Zoom, display != null)
+                    : !VectorMetrics.IsVisibleAtZoom((StrokeLayer)layer, Camera.Zoom, display != null)
             )
                 continue;
             bool batched = false;

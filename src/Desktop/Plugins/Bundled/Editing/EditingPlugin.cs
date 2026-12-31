@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.Media;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
@@ -11,7 +10,7 @@ using Palette = AtlasForge.Theme;
 namespace AtlasForge;
 
 /// <summary>Registers drawing tools, editing commands and pointer gestures.</summary>
-public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAreaToolFactory
+public sealed partial class EditingPlugin : IAtlasPlugin, IAreaToolFactory
 {
     internal readonly List<Feature> Draft = [];
     Feature? Drag;
@@ -55,9 +54,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
 
         public void Cancel()
         {
-            if (owner.transform != null)
-                owner.StopPreview();
-            else if (owner.AreaDrawing != null && owner.Draft.Count > 0)
+            if (owner.AreaDrawing != null && owner.Draft.Count > 0)
             {
                 owner.ClearDraft();
                 owner.RefreshHint();
@@ -66,20 +63,13 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
                 owner.editor.FinishTool();
         }
 
-        public bool IsPending => owner.Draft.Count > 0 || owner.Drag != null || owner.transform != null;
-        public bool CanCommit =>
-            owner.transform != null
-            || owner.Draft.DistinctBy(n => n.Key).Count() >= (id == Drawing.Area ? 3 : 2);
+        public bool IsPending => owner.Draft.Count > 0 || owner.Drag != null;
+        public bool CanCommit => owner.Draft.DistinctBy(n => n.Key).Count() >= (id == Drawing.Area ? 3 : 2);
 
         public void Commit()
         {
             if (CanCommit)
-            {
-                if (owner.transform != null)
-                    owner.AcceptTransform();
-                else
-                    owner.Finish();
-            }
+                owner.Finish();
         }
 
         public (Cell Cell, Mesh Mesh)? PreviewMesh =>
@@ -87,9 +77,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             ?? (id == Drawing.Way ? owner.LinePreview() : null);
 
         public IEnumerable<Point> PreviewPoints =>
-            owner.refinementPath.Length > 0
-                ? owner.refinementPath
-                : owner.motion?.Positions.Values ?? owner.Draft.Select(n => n.Position);
+            owner.motion?.Positions.Values ?? owner.Draft.Select(n => n.Position);
     }
 
     UiIcon selectIcon = null!;
@@ -98,7 +86,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
     const KeyModifiers BypassSnap = KeyModifiers.Alt;
 
     Editor editor = null!;
-    bool snap => editor.Preferences.Get("Snap", true);
     bool extendSelection;
     internal readonly Button[] modes = new Button[Drawing.All.Length];
     Button finish = null!;
@@ -112,16 +99,14 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
     {
         pluginId = p.Id;
         selectIcon = p.Icon("editing.select", GetType().Assembly, "AtlasForge.Icons.select.svg");
-        p.Service<ISnappingService>(this);
         p.Service<IAreaToolFactory>(this);
         p.Overlay("editing.selection", 175, DrawSelection);
-        var count = T("0 selected", UiMetrics.SmallFont, Palette.Mint, true);
-        p.Add("editing.selected", UiSlot.Status, _ => count, 5);
-        p.On(EditorEvent.SelectionChanged, e => count.Text = $"{e.Selection.Count:N0} selected");
+        SelectionStatus(p);
         p.Overlay("editing.draft", 400, DrawDraft);
         p.On(EditorEvent.Starting, e =>
         {
             editor = e;
+            angles = editor.Preferences.Get("editing.angles", false);
             e.Surface.PointerExited += LeaveMap;
         });
         p.On(EditorEvent.DocumentReplaced, _ =>
@@ -153,11 +138,10 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         p.Command(bindings.Undo, _ => History(false));
         p.Command(bindings.Redo, _ => History(true));
         Operations(p);
-        Relations(p);
         p.Command(bindings.Finish, _ =>
         {
-            if (transform != null)
-                AcceptTransform();
+            if (editor.PendingOperation is { CanCommit: true } operation)
+                operation.Commit();
             else
                 Finish();
         });
@@ -174,7 +158,27 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         p.On(EditorEvent.OverviewChanged, _ => StopPreview());
         p.On(EditorEvent.Ready, e =>
         {
+            snapping = e.BindCapability<ISnappingService, SnapQuery, SnapHit?>(
+                pluginId,
+                "atlas.snapping",
+                nameof(ISnappingService.Find),
+                (provider, query) => provider.Find(e.Doc, query),
+                null
+            );
             mapStyle = e.StyleResolver();
+            areaInset = e.BindCapability<IAreaStyle, double, double>(
+                pluginId,
+                "atlas.area-style",
+                nameof(IAreaStyle.Inset),
+                static (style, zoom) =>
+                {
+                    var inset = style.Inset(zoom);
+                    return double.IsFinite(inset) && inset >= 0
+                        ? inset
+                        : throw new InvalidOperationException("Expected a finite, non-negative area inset.");
+                },
+                0
+            );
             vertexDisplay = e.GetService<IVertexDisplay>();
             if (vertexDisplay != null)
                 vertexDisplay.Changed += selectionView.Clear;
@@ -184,7 +188,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         p.Gesture("Insert a vertex", "Double-click edge");
         p.Gesture("Pick way through node", $"{PickWay} + click");
         p.Gesture("Finish drawing", "Double-click");
-        p.Gesture("Bypass snapping", $"{BypassSnap} + click");
+        p.Gesture("Bypass angle snapping", $"{BypassSnap} + click");
     }
 
     void ShortcutChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args) =>
@@ -234,7 +238,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         var candidate = hit?.Position ?? editor.Camera.World(editor.Mouse);
         if (AreaDrawing != null)
             return AreaDrawing.Project(Draft.AsReadOnly(), candidate);
-        if (Angles && hit == null && Draft.Count > 0 && !bypassAngle)
+        if (angles && hit == null && Draft.Count > 0 && !bypassAngle)
         {
             var basis =
                 Draft.Count > 1 ? AtlasForge.Core.Geometry.Angle(Draft[^1].Position - Draft[^2].Position) : 0;
@@ -329,7 +333,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             editor.Camera.World(position),
             UiMetrics.PickRadius / editor.Camera.Scale,
             waysOnly: waysOnly,
-            areaInset: RenderMetrics.AreaInset(editor.Camera.Zoom) / editor.Camera.Scale
+            areaInset: AreaInset / editor.Camera.Scale
         );
         selectOnly = hit?.Data.Key.Type == Kind.Relation;
         return hit;
@@ -353,12 +357,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
                     editor.OpenContextMenu("editing.drawing");
                     return;
                 }
-                if (
-                    !editor.HasDragged
-                    && editor.ActiveTool == Drawing.Select
-                    && transform == null
-                    && editor.ApplyPendingEdits()
-                )
+                if (!editor.HasDragged && editor.ActiveTool == Drawing.Select && editor.ApplyPendingEdits())
                 {
                     var target = PickAt(editor.PressPosition, release.KeyModifiers);
                     if (target != null)
@@ -375,17 +374,19 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             var buttons = move.GetCurrentPoint(editor.Surface).Properties;
             if (buttons.IsRightButtonPressed || buttons.IsMiddleButtonPressed)
                 return;
-            if (transform != null)
-            {
-                refinementMods = move.KeyModifiers;
-                if (transform != bindings.Simplify)
-                    ShowPreview();
-                return;
-            }
             if (boxing)
             {
                 if (!editor.HasDragged)
                     return;
+                if (pressedSelection)
+                {
+                    pressedSelection = false;
+                    boxing = false;
+                    selectionDrag?.Invoke(editor);
+                    if (!OwnsTool)
+                        return;
+                    boxing = true;
+                }
                 preview.Box = new Rect(editor.PressPosition, editor.Mouse).Normalize();
                 preview.InvalidateVisual();
                 return;
@@ -407,12 +408,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             Place(e.KeyModifiers, e.ClickCount);
             return;
         }
-        if (transform != null)
-        {
-            refinementMods = e.KeyModifiers;
-            AcceptTransform();
-            return;
-        }
         var shape = PickAt(editor.Mouse, e.KeyModifiers, out var selectOnly);
         extendSelection = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         if (!selectOnly && !extendSelection && shape?.Data.Key.Type == Kind.Node)
@@ -431,14 +426,8 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
                     Insert(shape, editor.Camera.World(editor.Mouse));
                 return;
             }
-            if (!selectOnly && !extendSelection && OnSelection(shape))
-            {
-                draggingSelection = true;
-                anchor = World;
-                transform = bindings.Move;
-            }
-            else
-                boxing = true;
+            pressedSelection = selectionDrag != null && !selectOnly && !extendSelection && OnSelection(shape);
+            boxing = true;
         }
         e.Pointer.Capture(editor.Surface);
     }
@@ -457,19 +446,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             && Shape.Inside(point, shape.Points.AsSpan())
         );
     }
-
-    /// <summary>Finds a nearby node to reuse while drawing.</summary>
-    /// <param name="p">Pointer position on the overlay.</param>
-    /// <param name="mods">Held keys that may temporarily disable snapping.</param>
-    /// <returns>The target node shape, or null when snapping is off or no node is close enough.</returns>
-    public Shape? SnapAt(Point p, KeyModifiers mods) =>
-        !CanSnap(mods)
-            ? null
-            : editor.Doc.Index.Pick(
-                editor.Camera.World(p),
-                UiMetrics.SnapRadius / editor.Camera.Scale,
-                nodesOnly: true
-            );
 
     void LeaveMap(object? sender, PointerEventArgs args)
     {
@@ -511,17 +487,9 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
     /// <summary>Saves a dragged node’s new position or selects the feature under a stationary click.</summary>
     void EndEdit(PointerReleasedEventArgs e)
     {
-        if (boxing || draggingSelection)
+        if (boxing)
         {
-            if (draggingSelection)
-            {
-                if (editor.HasDragged)
-                {
-                    AcceptTransform();
-                    return;
-                }
-                StopPreview();
-            }
+            pressedSelection = false;
             boxing = false;
             preview.Box = null;
             preview.InvalidateVisual();
@@ -662,24 +630,14 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         RequestLinePreview();
         if (hintBox == null)
             return;
-        if (toleranceControls != null)
-            toleranceControls.IsVisible = transform == bindings.Simplify;
-        hintBox.IsVisible =
-            OwnsTool && !editor.Camera.Overview && (editor.ActiveTool != Drawing.Select || transform != null);
-        if (transform != null)
-        {
-            finish.IsVisible = finish.IsEnabled =
-                transform != bindings.Accuracy && transform != bindings.SplitMode;
-            hint.Text = transform.Name + " · Click to apply";
-            return;
-        }
+        hintBox.IsVisible = OwnsTool && !editor.Camera.Overview && editor.ActiveTool != Drawing.Select;
         finish.IsVisible = editor.ActiveTool == Drawing.Way || DrawingArea;
         finish.IsEnabled = Draft.Count >= (DrawingArea ? 3 : 2);
         hint.Text =
             editor.ActiveTool == Drawing.Point ? "Click to add a node"
             : Draft.Count == 0 ? "Click to start drawing"
             : $"{Draft.Count} nodes   ·   {bindings.RemoveLast.Keys} removes last";
-        if (Angles && AreaDrawing == null && editor.ActiveTool != Drawing.Point)
+        if (angles && AreaDrawing == null && editor.ActiveTool != Drawing.Point)
             hint.Text += " · 45° snap";
         editor.Surface.InvalidateVisual();
     }
@@ -707,35 +665,29 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
     Control DrawingHint()
     {
         finish = editor.CommandButton("Finish", "check", bindings.Finish, true);
-        toleranceControls = Row(3, Btn("−", () => AdjustTolerance(0.5)), Btn("+", () => AdjustTolerance(2)));
-        hintBox = Card(
-            Row(
-                9,
-                hint,
-                toleranceControls,
-                finish,
-                editor.CommandButton("", "close", bindings.Cancel, flat: true)
-            ),
-            Palette.Panel,
-            6
-        );
-        hintBox.HorizontalAlignment = HorizontalAlignment.Center;
-        hintBox.VerticalAlignment = VerticalAlignment.Bottom;
-        hintBox.Margin = new(0, 0, 0, 46);
-
+        hintBox = Drawing.Hint(editor, hint, finish);
         return hintBox;
     }
 
     /// <summary>Adds the snapping preference and explains how to bypass it.</summary>
     Control EditingSettings()
     {
+        angleToggle = Toggle("Snap drawing to 45° increments", angles, SetAngles);
         var editing = Col(
             12,
             Section("Drawing"),
-            Toggle("Snap to nodes and ways", snap, v => editor.SetPreference("Snap", v)),
-            Toggle("Snap drawing to 45° increments", Angles, v => editor.SetPreference("editing.angles", v)),
-            Note($"Hold {BypassSnap} or Shift while drawing or dragging a node to bypass snapping.")
+            angleToggle,
+            Note($"Hold {BypassSnap} or Shift to bypass angle snapping.")
         );
+        var settings = editor.BindCapability<ISnappingService, Editor, Control?>(
+            pluginId,
+            "atlas.snapping",
+            nameof(ISnappingService.CreateSettings),
+            static (provider, window) => provider.CreateSettings(window),
+            null
+        );
+        if (settings(editor) is { } control)
+            editing.Children.Insert(1, control);
 
         return editing;
     }

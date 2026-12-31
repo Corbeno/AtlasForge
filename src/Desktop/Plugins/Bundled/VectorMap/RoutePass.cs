@@ -9,10 +9,11 @@ namespace AtlasForge;
 internal sealed class RoutePass(RelationLayer relations) : IRenderPass
 {
     readonly List<Vector4> segments = [];
+    readonly List<Shape> uploaded = [];
     uint buffer;
     Rect coverage;
     Point origin;
-    (long Membership, long Scene, double Zoom)? version;
+    (long Membership, long Scene)? version;
 
     public void Draw(RenderFrame frame)
     {
@@ -21,15 +22,28 @@ internal sealed class RoutePass(RelationLayer relations) : IRenderPass
         if (camera.Overview)
             return;
         var gl = frame.Gl;
-        var key = (relations.Revision, map.Revision, camera.Zoom);
+        var key = (relations.Revision, map.Revision);
         var view = camera.View.Inflate(4 / camera.Scale);
-        if (version != key || !coverage.Contains(view))
+        var moved = !coverage.Contains(view);
+        if (
+            moved
+            || version is not { } previous
+            || previous.Membership != relations.Revision
+            || map.ChangedSince(previous.Scene, coverage)
+        )
         {
-            coverage = view.Inflate(RenderMetrics.ResidentPadding / camera.Scale);
-            origin = camera.Center;
-            version = key;
-            Rebuild(gl);
+            if (moved)
+                coverage = view.Inflate(VectorMetrics.ResidentPadding / camera.Scale);
+            if (
+                moved
+                || !uploaded.SequenceEqual(relations.Routes(coverage), ReferenceEqualityComparer.Instance)
+            )
+            {
+                origin = camera.Center;
+                Rebuild(gl);
+            }
         }
+        version = key;
         if (segments.Count == 0)
             return;
         var program = frame.Programs["routes"];
@@ -54,8 +68,10 @@ internal sealed class RoutePass(RelationLayer relations) : IRenderPass
     void Rebuild(GL gl)
     {
         segments.Clear();
+        uploaded.Clear();
         foreach (var shape in relations.Routes(coverage))
         {
+            uploaded.Add(shape);
             var a = shape.Points[0] - origin;
             for (int i = 1; i < shape.Points.Length; i++)
             {

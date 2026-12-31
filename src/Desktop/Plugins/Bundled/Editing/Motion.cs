@@ -2,8 +2,8 @@ using Avalonia;
 
 namespace AtlasForge;
 
-// Keep the document and its snap targets fixed throughout a gesture.
-internal sealed class Motion : IDisposable
+/// <summary>Preview moving nodes and their connected features without changing the document or snap targets.</summary>
+public sealed class Motion : IDisposable
 {
     readonly Document document;
     readonly Feature[] nodes;
@@ -11,11 +11,18 @@ internal sealed class Motion : IDisposable
     readonly List<MultipartShape> relations = [];
     (Cell Cell, Mesh Mesh)? preview;
     readonly IDisposable hidden;
-    public Dictionary<long, Point> Positions { get; } = [];
-    public List<Shape> Ways { get; } = [];
+    internal Dictionary<long, Point> Positions { get; } = [];
+    internal List<Shape> Ways { get; } = [];
 
-    public Motion(Document doc, Feature[] nodes)
+    readonly Action? restore;
+    bool disposed;
+
+    /// <summary>Current world coordinates of the moving nodes.</summary>
+    public IEnumerable<Point> PreviewPoints => Positions.Values;
+
+    internal Motion(Document doc, Feature[] nodes, Action? restore = null)
     {
+        this.restore = restore;
         document = doc;
         this.nodes = nodes;
         var affected = new HashSet<Key>();
@@ -42,6 +49,7 @@ internal sealed class Motion : IDisposable
         hidden = doc.Index.HideShapes(affected);
     }
 
+    /// <summary>Project the original positions to their new locations.</summary>
     public void Update(Func<Point, Point> transform)
     {
         foreach (var node in nodes)
@@ -54,7 +62,7 @@ internal sealed class Motion : IDisposable
         }
     }
 
-    // Build once per rendered position, even if several pointer events arrived before this frame.
+    /// <summary>Build the preview mesh once per rendered position with the active map style.</summary>
     public (Cell Cell, Mesh Mesh)? Preview(Func<Cell, Shape[], Mesh> build)
     {
         if (preview != null || Positions.Count == 0)
@@ -99,5 +107,13 @@ internal sealed class Motion : IDisposable
         return preview = (cell, build(cell, shapes.ToArray()));
     }
 
-    public void Dispose() => hidden.Dispose();
+    /// <summary>Restore the original shapes when the gesture ends.</summary>
+    public void Dispose()
+    {
+        if (disposed)
+            return;
+        disposed = true;
+        hidden.Dispose();
+        restore?.Invoke();
+    }
 }

@@ -10,15 +10,29 @@ public sealed partial class PluginBuilder
     /// <param name="id">Unique rule ID. Reuse an ID to replace a rule.</param>
     /// <param name="order">Evaluation order, independent of the priority returned.</param>
     /// <param name="rule">Higher values draw above and pick before lower values. Unmatched areas use zero.</param>
-    public void AreaPriority(string id, int order, Func<Feature, int?> rule) =>
+    /// <param name="workerSafe">True when a background import can call this rule without UI access.</param>
+    public void AreaPriority(string id, int order, Func<Feature, int?> rule, bool workerSafe = false)
+    {
         AreaPriorities[id] = (order, rule);
+        RequiresUiForIndexing |= !workerSafe;
+    }
 
     internal readonly Dictionary<string, (int Order, Func<Document, Feature, Shape?> Run)?> Relations = new();
 
-    /// <summary>Index derived geometry for relation picking and mesh workers. Read the document on the UI thread.
+    /// <summary>Index derived geometry on the document's owning thread. Set workerSafe only for UI-independent rules.
     /// Higher orders run first. Return null to defer. Rules run again when a member changes.</summary>
-    public void RelationGeometry(string id, int order, Func<Document, Feature, Shape?> rule) =>
+    public void RelationGeometry(
+        string id,
+        int order,
+        Func<Document, Feature, Shape?> rule,
+        bool workerSafe = false
+    )
+    {
         Relations[id] = (order, rule);
+        RequiresUiForIndexing |= !workerSafe;
+    }
+
+    internal bool RequiresUiForIndexing { get; private set; }
 
     internal readonly Dictionary<string, MeshLayer?> MeshLayers = new();
 
@@ -26,7 +40,11 @@ public sealed partial class PluginBuilder
     public void FeatureTitle(string id, int order, Func<Feature, string?> rule) => Titles[id] = (order, rule);
 
     /// <summary>Classify a closed way as an area or line. Higher orders run first. Return null to defer.</summary>
-    public void GeometryRule(string id, int order, Func<Feature, bool?> rule) => Areas[id] = (order, rule);
+    public void GeometryRule(string id, int order, Func<Feature, bool?> rule, bool workerSafe = false)
+    {
+        Areas[id] = (order, rule);
+        RequiresUiForIndexing |= !workerSafe;
+    }
 
     /// <summary>Add a thread-safe geometry generator to the vector stroke pass.</summary>
     public void MeshLayer(string id, MeshLayer layer) => MeshLayers[id] = layer;
@@ -37,6 +55,9 @@ public sealed partial class PluginBuilder
 
 internal sealed partial class PluginRegistry
 {
+    internal bool CanIndexOnWorker =>
+        active.All(p => !p.Plugin.RequiresUiForIndexing && p.Plugin.Titles.Count == 0);
+
     internal void BindRules(Document doc)
     {
         // Bind the document once so relation rules can use the same short-circuit

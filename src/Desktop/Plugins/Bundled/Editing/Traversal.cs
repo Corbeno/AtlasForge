@@ -5,30 +5,14 @@ public sealed partial class EditingPlugin
     Feature[] Parents(Key key) =>
         editor.Doc.Users(key).Where(k => k.Type == Kind.Way).Select(k => editor.Doc.Items[k]).ToArray();
 
-    void ZoomToSelection(double maxZoom = MapDefaults.MaxZoom)
+    void ZoomToSelection()
     {
-        var cam = editor.Camera;
         var points = Osm.Parts(editor.Doc, editor.Selection)
             .Where(f => editor.Doc.Index.Shapes.ContainsKey(f.Key))
             .SelectMany(f => editor.Doc.Index.Shapes[f.Key].Points)
             .ToArray();
-        if (points.Length == 0)
-            return;
-        var bounds = Shape.Extent(points);
-        cam.Center = bounds.Center;
-        var scale = Math.Min(
-            cam.Size.Width / Math.Max(1, bounds.Width),
-            cam.Size.Height / Math.Max(1, bounds.Height)
-        );
-        cam.Zoom = Math.Clamp(
-            MapDefaults.ReferenceZoom + Math.Log2(scale * 0.75),
-            Camera.EditingZoom,
-            maxZoom
-        );
-        // For very large relations the bounds center can be far from any member.
-        if (!points.Any(p => cam.View.Contains(p)))
-            cam.Center = points.MinBy(p => (p - bounds.Center).ToVector().Length);
-        editor.View();
+        if (editor.Camera.Fit(points, editor.MapViewport, Camera.EditingZoom, MapDefaults.MaxZoom, 0.75))
+            editor.View();
     }
 
     // The final node of a closed way repeats its first vertex.
@@ -123,7 +107,7 @@ public sealed partial class EditingPlugin
         }
     }
 
-    void ContinueLine(bool preview = false)
+    (Feature Way, Feature Endpoint, bool Start)? Continuation()
     {
         var keys = editor.Selection;
         var nodes = keys.Where(k => k.Type == Kind.Node).ToArray();
@@ -137,13 +121,17 @@ public sealed partial class EditingPlugin
             )
             .ToArray();
         if (ways.Length != 1 || nodes.Length > 1)
-            throw new InvalidOperationException("Select one line and optionally the endpoint to extend.");
+            return null;
         var way = ways[0];
         var start = nodes.Length == 1 && nodes[0].Id == way.Nodes[0];
-        var endpoint = editor.Doc.Find(Key.N(start ? way.Nodes[0] : way.Nodes[^1]))
-            ?? throw new InvalidOperationException("Missing endpoint.");
-        if (preview)
-            return;
+        var endpoint = editor.Doc.Find(Key.N(start ? way.Nodes[0] : way.Nodes[^1]));
+        return endpoint == null ? null : (way, endpoint, start);
+    }
+
+    void ContinueLine()
+    {
+        var (way, endpoint, start) = Continuation()
+            ?? throw new InvalidOperationException("Select one complete line and optionally its endpoint.");
         if (!editor.ActivateTool(Drawing.Way))
             return;
         extension = way;

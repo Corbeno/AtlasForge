@@ -18,5 +18,6 @@
             Condition="'$(Configuration)' == 'Debug'"
         />
         <InternalsVisibleTo Include="AtlasForge.Tests" />
+        <InternalsVisibleTo Include="AtlasForge.PluginApi" />
     </ItemGroup>
 </Project>

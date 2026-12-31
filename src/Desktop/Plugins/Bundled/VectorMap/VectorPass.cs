@@ -6,6 +6,9 @@ namespace AtlasForge;
 internal sealed class VisibleChunks(Func<(Cell Cell, Mesh Mesh)?> preview)
 {
     readonly List<(Cell Cell, Mesh Mesh)> candidates = [];
+    readonly List<(Cell Cell, Mesh Mesh)> nearby = [];
+    Avalonia.Rect coverage;
+    long revision = -1;
     readonly List<(Cell Cell, Mesh Mesh)> sorted = [];
     public IReadOnlyList<(Cell Cell, Mesh Mesh)> Items => sorted;
     public long Version { get; private set; }
@@ -19,10 +22,21 @@ internal sealed class VisibleChunks(Func<(Cell Cell, Mesh Mesh)?> preview)
         frame = map.FrameStart;
         Preview = preview();
         var camera = map.Camera;
-        var view = camera.View.Inflate(RenderMetrics.CullPadding / camera.Scale);
+        var view = camera.View.Inflate(VectorMetrics.CullPadding / camera.Scale);
+        // Check actual mesh bounds, including shapes that extend beyond their
+        // bucket. Only short-list the whole scene on a rebuild or a long pan.
+        if (!coverage.Contains(view) || map.ChangedSince(revision, coverage))
+        {
+            coverage = view.Inflate(VectorMetrics.ResidentPadding / camera.Scale);
+            nearby.Clear();
+            foreach (var (cell, mesh) in map.Scene)
+                if (mesh.Bounds.Intersects(coverage))
+                    nearby.Add((cell, mesh));
+        }
+        revision = map.Revision;
         int count = 0;
         bool changed = false;
-        foreach (var (cell, mesh) in map.Scene)
+        foreach (var (cell, mesh) in nearby)
         {
             if (!mesh.Bounds.Intersects(view))
                 continue;
@@ -111,7 +125,7 @@ internal abstract class VectorPass(VisibleChunks visible) : IRenderPass
     {
         visible.Update(map);
         var keep = Camera.View.Inflate(
-            (RenderMetrics.CullPadding + RenderMetrics.ResidentPadding) / Camera.Scale
+            (VectorMetrics.CullPadding + VectorMetrics.ResidentPadding) / Camera.Scale
         );
         draw.Clear();
         foreach (var (c, g) in resident)

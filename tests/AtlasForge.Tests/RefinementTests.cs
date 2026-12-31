@@ -40,14 +40,14 @@ public class RefinementTests
     {
         var doc = Map(new(10, 10), new(30, 10));
         doc.Merge([new(Key.N(3), 1, new(20, 11), [], new() { ["entrance"] = "yes" })]);
-        var edit = new FeatureEdit(doc, [Key.N(3), Way]);
+        var edit = new TopologyEdit(doc, [Key.N(3), Way]);
         edit.Connect(move, 3);
         RoundTrip(doc, () => edit.Apply());
         Assert.Equal(new long[] { 1, 3, 2 }, doc.Items[Way].Nodes);
         Assert.Equal(move ? 10 : 11, doc.Items[Key.N(3)].Position.Y);
         doc.History(false);
         doc.History(true);
-        var detach = new FeatureEdit(doc, [Key.N(3)]);
+        var detach = new TopologyEdit(doc, [Key.N(3)]);
         detach.Detach();
         detach.Apply();
         Assert.Equal(new long[] { 1, 2 }, doc.Items[Way].Nodes);
@@ -59,7 +59,24 @@ public class RefinementTests
     }
 
     [Fact]
-    public void IntersectionsReuseTJunctionAndOrderCutsAcrossMultipleWays()
+    public async Task CancelledIntersectionScanLeavesGeometryAlone()
+    {
+        var doc = Map(new(10, 20), new(40, 20));
+        doc.Merge([
+            new(Key.N(3), 1, new(20, 10), []),
+            new(Key.N(4), 1, new(20, 30), []),
+            new(Other, 1, default, [3, 4]),
+        ]);
+        var edit = new TopologyEdit(doc, [Way, Other]);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            edit.IntersectionsAsync(new CancellationToken(true))
+        );
+        Assert.False(edit.HasChanges);
+        Assert.Equal(0, doc.UndoCount);
+    }
+
+    [Fact]
+    public async Task IntersectionsReuseTJunctionAndOrderCutsAcrossMultipleWays()
     {
         var doc = Map(new(10, 20), new(40, 20));
         var third = new Key(Kind.Way, 12);
@@ -71,15 +88,15 @@ public class RefinementTests
             new(Other, 1, default, [3, 4]),
             new(third, 1, default, [5, 6]),
         ]);
-        var edit = new FeatureEdit(doc, [Way, Other, third]);
-        edit.Intersections();
+        var edit = new TopologyEdit(doc, [Way, Other, third]);
+        await edit.IntersectionsAsync(default);
         RoundTrip(doc, () => edit.Apply());
         Assert.Equal(2, edit.IntersectionCount);
         var id = doc.Items[Other].Nodes[1];
         Assert.Equal(new long[] { 1, 5, id, 2 }, doc.Items[Way].Nodes);
         Assert.Equal(new Point(30, 20), doc.Items[Key.N(id)].Position);
-        var repeat = new FeatureEdit(doc, [Way, Other, third]);
-        repeat.Intersections();
+        var repeat = new TopologyEdit(doc, [Way, Other, third]);
+        await repeat.IntersectionsAsync(default);
         Assert.False(repeat.HasChanges);
     }
 
@@ -89,7 +106,7 @@ public class RefinementTests
     public void CutPreservesTagsAndOnlySharesSplitVertex(bool split)
     {
         var doc = Map(new(10, 10), new(20, 10), new(30, 10), new(40, 10));
-        var edit = new FeatureEdit(doc, [Way]);
+        var edit = new RefinementEdit(doc, [Way]);
         if (split)
             edit.SplitHere(new(25, 11), 2);
         else
@@ -112,7 +129,7 @@ public class RefinementTests
             new(Key.N(3), 2, new(20, 10), [], new() { ["barrier"] = "gate" }),
             new(Other, 1, default, [4, 5]),
         ]);
-        var edit = new FeatureEdit(doc, [Way]);
+        var edit = new RefinementEdit(doc, [Way]);
         edit.Simplify(1);
         RoundTrip(doc, () => edit.Apply());
         Assert.Equal(new long[] { 1, 3, 4, 5 }, doc.Items[Way].Nodes);
@@ -125,8 +142,13 @@ public class RefinementTests
     public void OffsetCreatesIndependentCopyOrMovesAnEdge(bool parallel)
     {
         var doc = Map(new(10, 10), new(30, 10), new(30, 30));
-        var edit = new FeatureEdit(doc, [Way]);
+        var edit = new RefinementEdit(doc, [Way]);
+        var preview = new RefinementEdit(doc, [Way], true);
+        var outline = preview.Offset(1, new(20, 15), parallel, false);
+        if (parallel)
+            Assert.False(preview.HasChanges);
         var path = edit.Offset(1, new(20, 15), parallel, false);
+        Assert.Equal(outline, path);
         RoundTrip(doc, () => edit.Apply());
         Assert.Equal(new Point(10, 15), path[0]);
         Assert.Equal(new Point(parallel ? 25 : 30, 15), path[1]);
@@ -139,7 +161,7 @@ public class RefinementTests
     public void ExtrudeAddsReturnEdgesWithoutMovingExistingVertices()
     {
         var doc = Map(new(10, 10), new(30, 10));
-        var edit = new FeatureEdit(doc, [Way]);
+        var edit = new RefinementEdit(doc, [Way]);
         edit.Offset(1, new(20, 15), false, true);
         RoundTrip(doc, () => edit.Apply());
         Assert.Equal(4, doc.Items[Way].Nodes.Length);
@@ -153,7 +175,7 @@ public class RefinementTests
     public void AccuracyEditsOneVertex(bool insert, bool remove, int length)
     {
         var doc = Map(new(10, 10), new(20, 10), new(30, 10));
-        var edit = new FeatureEdit(doc, [Way]);
+        var edit = new RefinementEdit(doc, [Way]);
         edit.Refine(new(19, 12), insert, remove);
         RoundTrip(doc, () => edit.Apply());
         Assert.Equal(length, doc.Items[Way].Nodes.Length);
@@ -162,10 +184,24 @@ public class RefinementTests
     }
 
     [Fact]
+    public void AccuracyUsesThePreviewedVertexWhenThePointerIsEquidistant()
+    {
+        var doc = Map(new(10, 10), new(20, 10), new(30, 10));
+        var cursor = new Point(15, 12);
+        var preview = RefinementEdit.NearestVertex(doc.Index.Shapes[Way].Points, cursor);
+        Assert.Equal(0, preview);
+        var edit = new RefinementEdit(doc, [Way]);
+        edit.Refine(cursor, false, false);
+        RoundTrip(doc, () => edit.Apply());
+        Assert.Equal(cursor, doc.Items[Key.N(doc.Items[Way].Nodes[preview])].Position);
+        Assert.Equal(new Point(20, 10), doc.Items[Key.N(2)].Position);
+    }
+
+    [Fact]
     public void ArcKeepsControlPointsOnCircle()
     {
         var doc = Map(new(10, 20), new(20, 10), new(30, 20));
-        var edit = new FeatureEdit(doc, [Way]);
+        var edit = new GeometryEdit(doc, [Way]);
         edit.Arc();
         RoundTrip(doc, () => edit.Apply());
         Assert.Contains(2L, doc.Items[Way].Nodes);
@@ -178,7 +214,7 @@ public class RefinementTests
     public void DistributeAndAngleSnap()
     {
         var doc = Map(new(10, 10), new(15, 11), new(30, 10));
-        var edit = new FeatureEdit(doc, [Way]);
+        var edit = new GeometryEdit(doc, [Way]);
         edit.Distribute();
         RoundTrip(doc, () => edit.Apply());
         Assert.Equal(new Point(20, 10), doc.Items[Key.N(2)].Position);
@@ -190,10 +226,10 @@ public class RefinementTests
     public void DuplicateAndPasteTagsEachUseOneBatch()
     {
         var doc = Map(new(10, 10), new(20, 10));
-        var edit = new FeatureEdit(doc, [Way]);
-        edit.Paste(doc.Items.Values.ToArray(), [Way], new(35, 10));
-        RoundTrip(doc, () => edit.Apply());
-        var copy = edit.Focus[0];
+        var source = GeometryCopy.Capture(doc, [Way]);
+        Key[] pasted = [];
+        RoundTrip(doc, () => pasted = source.Paste(doc, new(35, 10), "clipboard"));
+        var copy = pasted[0];
         Assert.NotEqual(Way, copy);
         var tags = new TagSelection(doc, [Way, copy]);
         tags.Commit(doc, new Dictionary<string, string?> { ["surface"] = "gravel" }, "tags");

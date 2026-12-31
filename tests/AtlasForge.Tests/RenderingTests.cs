@@ -3,6 +3,80 @@ namespace AtlasForge.Tests;
 public class RenderingTests
 {
     [Fact]
+    public void DistantInteriorSkipsLargeEdgeSubtreesAndBoundaryHitsRemainLocal()
+    {
+        // Four sides of 400 segments each. Trace the same relative skip offsets as fill.frag.
+        var ring = Enumerable
+            .Range(0, 1600)
+            .Select(i =>
+                (i / 400) switch
+                {
+                    0 => new Point(i, 0),
+                    1 => new Point(400, i - 400),
+                    2 => new Point(1200 - i, 400),
+                    _ => new Point(0, 1600 - i),
+                }
+            )
+            .Append(default)
+            .ToArray();
+        var area = new Feature(new(Kind.Relation, 1), 1, default, []);
+        var shape = new MultipartShape(area, [ring], []) { IsArea = true };
+        var mesh = Mesh.Build(default, [shape], _ => default);
+        var (vertices, edges) = FillBuffers.Build(default, mesh);
+        Assert.NotEmpty(vertices);
+        Assert.Equal(edges.Length, vertices[0].End);
+        (int Boxes, int Segments) Trace(Point p, double padding)
+        {
+            int boxes = 0;
+            int segments = 0;
+            int i = 0;
+            while (i < edges.Length)
+            {
+                var box = edges[i++];
+                var node = edges[i++];
+                boxes++;
+                if (
+                    p.X < box.X - padding
+                    || p.Y < box.Y - padding
+                    || p.X > box.Z + padding
+                    || p.Y > box.W + padding
+                )
+                    i += (int)node.X;
+                else
+                {
+                    segments += (int)node.Y;
+                    i += (int)node.Y;
+                }
+            }
+            Assert.Equal(edges.Length, i);
+            return (boxes, segments);
+        }
+
+        var interior = Trace(new(200, 200), 24);
+        Assert.True(interior.Boxes < 20);
+        Assert.Equal(0, interior.Segments);
+        Assert.InRange(Trace(new(200, 23), 24).Segments, 1, 80);
+        Assert.Equal(1600, Trace(default, 500).Segments);
+    }
+
+    [Fact]
+    public void LayoutLetsPluginsChooseWhichTextToMeasure()
+    {
+        var camera = new Camera { Zoom = 12, Size = new(800, 600) };
+        var label = new Label(Key.N(1), camera.Center, new string('x', 80), 10);
+        var other = label with { Key = Key.N(2), Text = "skip" };
+        var mesh = new Mesh(camera.View, [], [], [], [label, other]);
+        var layout = new LabelLayout((candidate, zoom) => zoom == 12 && candidate.Key == label.Key);
+        layout.Update(camera, 1, [mesh], text =>
+        {
+            Assert.Equal(label.Text, text);
+            return new(120, 16);
+        });
+        Assert.Equal(label, Assert.Single(layout.Accepted));
+        Assert.False(LabelCache.Eligible(label, camera.Zoom));
+    }
+
+    [Fact]
     public void AreaBuffersKeepCasingsAndIndependentEdgeRanges()
     {
         var data = new Feature(new(Kind.Way, 1), 1, default, [1, 2, 3, 1]);
@@ -36,12 +110,12 @@ public class RenderingTests
         var mesh = Mesh.Build(default, [shape], s => Cartography.Default(s, default));
         var (vertices, edges) = FillBuffers.Build(default, mesh);
 
-        // The first header covers 16 edges across both rows. The second covers the last four.
+        // One root and two leaves. The first leaf spans both rows.
         Assert.NotEmpty(vertices);
-        Assert.Equal(22, edges.Length);
-        Assert.Equal(new System.Numerics.Vector4(0, 0, 10, 50), edges[0]);
-        Assert.Equal(new System.Numerics.Vector4(6, 50, 10, 50), edges[17]);
-        Assert.All(edges.Skip(1).Take(16).Concat(edges.Skip(18)), edge => Assert.Equal(edge.Y, edge.W));
+        Assert.Equal(26, edges.Length);
+        Assert.Equal(new System.Numerics.Vector4(0, 0, 10, 50), edges[2]);
+        Assert.Equal(new System.Numerics.Vector4(6, 50, 10, 50), edges[20]);
+        Assert.All(edges.Skip(4).Take(16).Concat(edges.Skip(22)), edge => Assert.Equal(edge.Y, edge.W));
     }
 
     [Fact]
@@ -268,7 +342,7 @@ public class RenderingTests
         var c = doc.Node(new(0, 200));
         var ring = doc.Way([a.Key.Id, b.Key.Id, c.Key.Id, a.Key.Id], true);
         doc.Commit([a, b, c, ring]);
-        var inset = RenderMetrics.AreaInset(zoom) / camera.Scale;
+        var inset = VectorMetrics.AreaInset(zoom) / camera.Scale;
         Shape? Pick(double pixels) =>
             doc.Index.Pick(new(50, pixels / camera.Scale), 8 / camera.Scale, areaInset: inset);
         Assert.Equal(ring.Key, Pick(width - 1)?.Data.Key);
@@ -454,9 +528,9 @@ public class RenderingTests
     [Fact]
     public void TaggedPointsStayVisibleWhenUntaggedVerticesAreHidden()
     {
-        Assert.True(RenderMetrics.IsVisibleAtZoom(StrokeLayer.TaggedPoint, 15.5, false));
-        Assert.True(RenderMetrics.IsVisibleAtZoom(StrokeLayer.Vertex, 15.5, true));
-        Assert.False(RenderMetrics.IsVisibleAtZoom(StrokeLayer.Vertex, 18, false));
+        Assert.True(VectorMetrics.IsVisibleAtZoom(StrokeLayer.TaggedPoint, 15.5, false));
+        Assert.True(VectorMetrics.IsVisibleAtZoom(StrokeLayer.Vertex, 15.5, true));
+        Assert.False(VectorMetrics.IsVisibleAtZoom(StrokeLayer.Vertex, 18, false));
     }
 
     [Fact]
@@ -617,7 +691,7 @@ public class RenderingTests
             MarkerRadius = 40,
         };
         var mesh = new Mesh(camera.View, [], [], [], [road, point]);
-        var layout = new LabelLayout();
+        var layout = new LabelLayout(LabelCache.Eligible);
         layout.Update(camera, 1, [mesh], _ => new(10, 12));
         Assert.Empty(layout.Accepted);
         layout.Update(camera, 2, [mesh with { Labels = [road, point with { MarkerRadius = 38 }] }], _ =>

@@ -182,7 +182,7 @@ public sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
         tagForm = new TagForm(
             bindings.TagEnter,
             editor.GetShortcut("Preset"),
-            editor.Doc,
+            editor,
             feature,
             usePresets ? presets : null,
             usePresets && editor.HasCommand("Preset") ? () => editor.Run("Preset") : null,

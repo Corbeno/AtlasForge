@@ -32,9 +32,16 @@ internal sealed partial class PluginRegistry
 
     internal void SelectSource<T>(string id) => selectedSources[typeof(T)] = id;
 
-    internal string? SourceId<T>() =>
-        selectedSources.GetValueOrDefault(typeof(T))
-        ?? services.GetValueOrDefault(typeof(T))?.Keys.LastOrDefault();
+    internal string? SourceId<T>()
+    {
+        var available = services.GetValueOrDefault(typeof(T));
+        if (
+            selectedSources.TryGetValue(typeof(T), out var selected)
+            && available?.ContainsKey(selected) == true
+        )
+            return selected;
+        return available?.Keys.LastOrDefault();
+    }
 
     internal void WithSource<T>(string operation, Action<T> run)
         where T : class
@@ -386,7 +393,7 @@ internal sealed partial class PluginRegistry
     public RenderPipeline Graphics()
     {
         var pipeline = new RenderPipeline();
-        foreach (var (_, plugin, _) in active)
+        foreach (var (owner, plugin, _) in active)
         {
             foreach (var (id, source) in plugin.Shaders)
             {
@@ -398,7 +405,14 @@ internal sealed partial class PluginRegistry
                 if (pass == null)
                     pipeline.Passes.Remove(id);
                 else
-                    pipeline.Passes[id] = pass;
+                {
+                    var key = $"render/{id}";
+                    pipeline.Passes[id] = pass with
+                    {
+                        OnFailure = ex => owner.Fault(key, ex, pause: true),
+                        Paused = () => owner.Suspended(key),
+                    };
+                }
         }
         return pipeline;
     }
@@ -407,6 +421,41 @@ internal sealed partial class PluginRegistry
         services.TryGetValue(type, out var providers) && providers.ContainsKey(id);
 
     public IEnumerable<Type> ServiceTypes => services.Keys;
+
+    internal PluginEntry? CapabilityProvider(string consumer, string capability) =>
+        Owners.FirstOrDefault(e => e.Active && e.Id == consumer)?.Capabilities.GetValueOrDefault(capability)
+            is { Active: true } provider
+            ? provider
+            : null;
+
+    internal Func<TArg, TResult> BindCapability<TService, TArg, TResult>(
+        string consumer,
+        string capability,
+        string operation,
+        Func<TService, TArg, TResult> invoke,
+        TResult fallback
+    )
+        where TService : class
+    {
+        var provider = CapabilityProvider(consumer, capability);
+        if (provider == null || GetService<TService>(provider.Id) is not { } service)
+            return _ => fallback;
+        var key = $"capability/{capability}/{operation}";
+        return argument =>
+        {
+            if (!provider.Active || provider.Suspended(key))
+                return fallback;
+            try
+            {
+                return invoke(service, argument);
+            }
+            catch (Exception error)
+            {
+                provider.Fault(key, error);
+                return fallback;
+            }
+        };
+    }
 
     public T? GetService<T>(string? provider = null)
         where T : class
@@ -444,6 +493,8 @@ internal sealed partial class PluginRegistry
         {
             if (plugin is not IEditBuffer buffer)
                 continue;
+            if (owner.Suspended("edit-buffer"))
+                return false;
             try
             {
                 if (buffer.HasPendingEdits && (!apply || !buffer.ApplyEdits()))
@@ -451,7 +502,7 @@ internal sealed partial class PluginRegistry
             }
             catch (Exception ex)
             {
-                owner.Fail(ex);
+                owner.Fault("edit-buffer", ex);
                 return false;
             }
         }
@@ -512,9 +563,14 @@ internal sealed partial class PluginRegistry
     public IEnumerable<(Contribution Item, Control Content)> Build(UiSlot slot, Editor editor)
     {
         foreach (
-            var (owner, item) in controls.Values.Where(c => c.Item.Slot == slot).OrderBy(c => c.Item.Order)
+            var (id, (owner, item)) in controls
+                .Where(c => c.Value.Item.Slot == slot)
+                .OrderBy(c => c.Value.Item.Order)
         )
         {
+            var key = $"control/{id}";
+            if (owner.Suspended(key))
+                continue;
             Control? control = null;
             try
             {
@@ -522,7 +578,7 @@ internal sealed partial class PluginRegistry
                     slot == UiSlot.Inspector
                     && !(
                         item.Visible?.Invoke(editor)
-                        ?? (editor.Selected is { } key && editor.Doc.Find(key) != null)
+                        ?? (editor.Selected is { } selected && editor.Doc.Find(selected) != null)
                     )
                 )
                     continue;
@@ -534,7 +590,7 @@ internal sealed partial class PluginRegistry
             }
             catch (Exception ex)
             {
-                owner.Fail(ex);
+                owner.Fault(key, ex);
                 continue;
             }
             yield return (item, control);
@@ -543,16 +599,20 @@ internal sealed partial class PluginRegistry
 
     public Func<Editor, bool> Visibility(Contribution item)
     {
-        var owner = controls.Values.First(c => ReferenceEquals(c.Item, item)).Owner;
+        var pair = controls.First(c => ReferenceEquals(c.Value.Item, item));
+        var owner = pair.Value.Owner;
+        var key = $"visibility/{pair.Key}";
         return e =>
         {
+            if (owner.Suspended(key))
+                return false;
             try
             {
                 return item.Visible!(e);
             }
             catch (Exception ex)
             {
-                owner.Fail(ex);
+                owner.Fault(key, ex);
                 return false;
             }
         };
@@ -700,10 +760,11 @@ internal sealed partial class PluginRegistry
 
     public bool Shortcut(Editor editor, KeyEventArgs key, ShortcutScope scope)
     {
-        foreach (var (id, command) in commands.Reverse().ToArray())
+        string? match = null;
+        foreach (var (id, command) in commands)
             if (command.Item.Shortcut is { } binding && scope.Overlaps(binding.Scope) && binding.Matches(key))
-                return Run(id, editor);
-        return false;
+                match = id;
+        return match != null && Run(match, editor);
     }
 
     static void Invoke(PluginEntry owner, Action<Editor> run, Editor editor)

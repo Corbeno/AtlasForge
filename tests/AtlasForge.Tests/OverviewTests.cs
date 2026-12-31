@@ -16,7 +16,7 @@ public class OverviewTests
     public void ShrinkingViewportReclaimsEntireExcessWithoutEvictingVisibleTiles()
     {
         var cached = Enumerable
-            .Range(0, RenderMetrics.TileCacheSize + 8)
+            .Range(0, Overview.TileCacheSize + 8)
             .Select(x => new Raster(16, x, 20))
             .ToArray();
         Assert.Empty(Overview.Evictions(cached, cached, _ => false));

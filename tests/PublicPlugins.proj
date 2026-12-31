@@ -11,14 +11,16 @@
     </PropertyGroup>
     <ItemGroup>
         <Plugin Include="$(Root)/src/Desktop/Plugins/Bundled/*/*.csproj" />
+        <Example Include="$(Root)/tests/SdkExamples/*/*.csproj" />
     </ItemGroup>
     <Target Name="Build">
-        <Error Condition="'@(Plugin->Count())' != '14'" Text="Expected all 14 plugin projects." />
-        <MSBuild Projects="@(Plugin)" Targets="Restore;Build"
+        <Error Condition="'@(Plugin)' == '' or '@(Example)' == ''" Text="Missing SDK consumers." />
+        <MSBuild Projects="@(Plugin);@(Example)" Targets="Restore;Build"
             Properties="Configuration=Release;AtlasForgeSdkFeed=$(Feed);ArtifactsPath=$(PluginOutput)/artifacts;RestorePackagesPath=$(PackageCache);RestoreFallbackFolders=$(NuGetPackageRoot)" />
         <ItemGroup>
             <Built Include="@(Plugin->'$(PluginOutput)/artifacts/bin/%(Filename)/release/AtlasForge.Bundled.%(Filename).dll')" />
         </ItemGroup>
         <Copy SourceFiles="@(Built)" DestinationFolder="$(PluginOutput)" />
+        <Copy SourceFiles="@(Example->'$(PluginOutput)/artifacts/bin/%(Filename)/release/%(Filename).dll')" DestinationFolder="$(PluginOutput)/Examples" />
     </Target>
 </Project>

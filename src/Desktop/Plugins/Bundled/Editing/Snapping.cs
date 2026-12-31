@@ -3,87 +3,81 @@ using Avalonia.Input;
 
 namespace AtlasForge;
 
-internal sealed record SnapTarget(Shape Shape, Point Position, int Segment = 0)
+/// <summary>A vertex or edge on the current map. Edge indices start at one, zero denotes a node.</summary>
+public sealed record SnapTarget(Shape Shape, Point Position, int Segment = 0)
 {
+    /// <summary>True for a direct hit on a node.</summary>
     public bool IsNode => Segment == 0;
 
-    public static SnapTarget? Find(
-        Document doc,
-        Point p,
-        double radius,
-        Key? moving = null,
-        Key? extending = null
-    )
+    // Resolve the provider's answer against current geometry before any topology edit.
+    internal static SnapTarget? Resolve(Document doc, SnapQuery query, SnapHit? hit)
     {
-        var parents = moving is { } key ? doc.Users(key).Where(k => k.Type == Kind.Way).ToHashSet() : null;
-        var bounds = new Rect(p, default(Size)).Inflate(radius);
-        SnapTarget? best = null;
-        var distance = radius;
-        foreach (var shape in doc.Index.Intersecting(bounds))
-        {
-            var id = shape.Data.Key;
-            if (id.Type == Kind.Node)
-            {
-                var d = (shape.Data.Position - p).ToVector().Length;
-                if (
-                    id == moving
-                    || d >= (best?.IsNode == true ? distance : radius)
-                    || parents != null && doc.Users(id).Any(parents.Contains)
+        if (
+            hit == null
+            || !doc.Index.Shapes.TryGetValue(hit.Key, out var shape)
+            || hit.Key == query.Moving
+            || !(Geometry.Length(hit.Position - query.Position) <= query.Radius)
+        )
+            return null;
+        if (hit.Key.Type == Kind.Node)
+            return
+                hit.Segment == 0
+                && hit.Position == shape.Data.Position
+                && (
+                    query.Moving is not { } moving
+                    || !doc.Users(moving).Where(k => k.Type == Kind.Way).Intersect(doc.Users(hit.Key)).Any()
                 )
-                    continue;
-                distance = d;
-                best = new(shape, shape.Data.Position);
-            }
-            else if (
-                best?.IsNode != true
-                && id.Type == Kind.Way
-                && id != extending
-                && parents?.Contains(id) != true
-            )
-            {
-                for (int i = 1; i < shape.Points.Length; i++)
-                {
-                    var a = shape.Points[i - 1];
-                    var b = shape.Points[i];
-                    var q = Shape.Closest(p, a, b);
-                    var d = (q - p).ToVector().Length;
-                    if (d >= distance || q == a || q == b)
-                        continue;
-                    best = new(shape, q, i);
-                    distance = d;
-                }
-            }
-        }
-        return best;
+                ? new(shape, hit.Position)
+                : null;
+        if (
+            query.NodesOnly
+            || hit.Key.Type != Kind.Way
+            || hit.Key == query.Extending
+            || hit.Segment <= 0
+            || hit.Segment >= shape.Points.Length
+            || query.Moving is { } node && doc.Users(node).Contains(hit.Key)
+        )
+            return null;
+        var a = shape.Points[hit.Segment - 1];
+        var b = shape.Points[hit.Segment];
+        var foot = Shape.Closest(hit.Position, a, b);
+        return foot != a && foot != b && Geometry.Length(foot - hit.Position) < 1e-7
+            ? new(shape, hit.Position, hit.Segment)
+            : null;
     }
 
-    public bool MatchesEdge(Document doc) =>
+    internal bool MatchesEdge(Document doc) =>
         doc.Index.Shapes.TryGetValue(Shape.Data.Key, out var current)
         && current.Data == Shape.Data
         && current.Points[Segment - 1] == Shape.Points[Segment - 1]
         && current.Points[Segment] == Shape.Points[Segment];
 
-    public Feature Insert(Feature node) =>
+    internal Feature Insert(Feature node) =>
         Shape.Data with
         {
             Nodes = Shape.Data.Nodes.Insert(Segment, node.Key.Id),
         };
 
-    // Multiple draft vertices may land on the same edge in either drawing direction.
+    /// <summary>Insert vertices in segment order, returning each changed way once.</summary>
     public static IEnumerable<Feature> InsertDraft(IEnumerable<(Feature Node, SnapTarget Hit)> hits)
     {
         foreach (var group in hits.GroupBy(pair => pair.Hit.Shape.Data.Key))
         {
             var shape = group.First().Hit.Shape;
-            var ids = shape.Data.Nodes.ToList();
+            var ids = new List<long>(shape.Data.Nodes.Length + group.Count());
+            var index = 0;
             foreach (
                 var (node, hit) in group
-                    .OrderByDescending(pair => pair.Hit.Segment)
-                    .ThenByDescending(pair =>
-                        (pair.Node.Position - shape.Points[pair.Hit.Segment - 1]).ToVector().Length
-                    )
+                    .OrderBy(pair => pair.Hit.Segment)
+                    .ThenBy(pair => Geometry.Length(pair.Hit.Position - shape.Points[pair.Hit.Segment - 1]))
             )
-                ids.Insert(hit.Segment, node.Key.Id);
+            {
+                while (index < hit.Segment)
+                    ids.Add(shape.Data.Nodes[index++]);
+                ids.Add(node.Key.Id);
+            }
+            while (index < shape.Data.Nodes.Length)
+                ids.Add(shape.Data.Nodes[index++]);
             yield return shape.Data with
             {
                 Nodes = [.. ids],
@@ -105,18 +99,19 @@ public sealed partial class EditingPlugin
         previewSnap = null;
     }
 
-    bool CanSnap(KeyModifiers mods) => snap && (mods & (BypassSnap | KeyModifiers.Shift)) == 0;
+    Func<SnapQuery, SnapHit?>? snapping;
 
-    SnapTarget? Target(Point p, KeyModifiers mods) =>
-        CanSnap(mods)
-            ? SnapTarget.Find(
-                editor.Doc,
-                p,
-                UiMetrics.SnapRadius / editor.Camera.Scale,
-                Drag?.Key,
-                extension?.Key
-            )
-            : null;
+    SnapTarget? Target(Point p, KeyModifiers mods)
+    {
+        var query = new SnapQuery(
+            p,
+            UiMetrics.SnapRadius / editor.Camera.Scale,
+            mods,
+            Drag?.Key,
+            extension?.Key
+        );
+        return SnapTarget.Resolve(editor.Doc, query, snapping?.Invoke(query));
+    }
 
     void PreviewDrag(Point delta, KeyModifiers mods)
     {
@@ -139,7 +134,7 @@ public sealed partial class EditingPlugin
             if (hit is { IsNode: true })
             {
                 var edit = new FeatureEdit(editor.Doc, [hit.Shape.Data.Key, node.Key]);
-                edit.Combine();
+                edit.MergeDraggedNode();
                 Save(edit);
                 return;
             }

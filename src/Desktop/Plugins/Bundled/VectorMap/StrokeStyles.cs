@@ -6,7 +6,7 @@ public static class StrokeStyles
 {
     /// <summary>Create a dashed path with a center color and a wider background color.</summary>
     public static PenStyle Path(uint color, uint casing) =>
-        new(color, RenderMetrics.PathWidth, casing, RenderMetrics.PathCasing, RenderMetrics.PathDash);
+        new(color, VectorMetrics.PathWidth, casing, VectorMetrics.PathCasing, VectorMetrics.PathDash);
 
     /// <summary>Railway with a dashed center.</summary>
     public static PenStyle Rail => new(MapColors.Rail, 2, MapColors.RailCasing, 7, 10);

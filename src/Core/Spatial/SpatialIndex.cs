@@ -291,6 +291,12 @@ public class SpatialIndex
         }
     }
 
+    /// <summary>Check for visible geometry without allocating a cell snapshot.</summary>
+    public bool HasVisibleShapes(Cell cell) =>
+        Buckets.TryGetValue(cell, out var bucket)
+        && bucket.Count > 0
+        && (hidden.Count == 0 || bucket.Any(shape => !IsHidden(shape.Data.Key)));
+
     /// <summary>Copy visible shapes assigned to this cell by their centers. Shapes can extend outside the cell.</summary>
     public Shape[] CellShapes(Cell cell) =>
         !Buckets.TryGetValue(cell, out var bucket) ? []

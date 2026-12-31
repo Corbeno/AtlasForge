@@ -39,21 +39,24 @@ public static partial class Osm
         bool? reverse = null;
         foreach (var offset in new[] { -1, 1 })
         {
-            var i = index + offset;
-            if (i < 0 || i >= relation.Members.Length)
-                continue;
-            var m = relation.Members[i];
-            if (m.Ref.Type != Kind.Way || m.Role is not ("" or "forward" or "backward"))
-                continue;
-            var neighbor = LoadedMember(items, m);
-            var start = Meets(neighbor, way.Nodes[0]);
-            var end = Meets(neighbor, way.Nodes[^1]);
-            if (start == end)
-                continue;
-            var backwards = offset < 0 ? end : start;
-            if (reverse.HasValue && reverse != backwards)
-                throw Incompatible(relation);
-            reverse = backwards;
+            // Stops and platforms can be interleaved with the path. Only the
+            // closest traversed way on each side can establish direction.
+            for (int i = index + offset; i >= 0 && i < relation.Members.Length; i += offset)
+            {
+                var m = relation.Members[i];
+                if (m.Ref.Type != Kind.Way || m.Role is not ("" or "forward" or "backward"))
+                    continue;
+                var neighbor = LoadedMember(items, m);
+                var start = Meets(neighbor, way.Nodes[0]);
+                var end = Meets(neighbor, way.Nodes[^1]);
+                if (start == end)
+                    break;
+                var backwards = offset < 0 ? end : start;
+                if (reverse.HasValue && reverse != backwards)
+                    throw Incompatible(relation);
+                reverse = backwards;
+                break;
+            }
         }
         return reverse ?? false;
     }

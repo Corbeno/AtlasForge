@@ -50,6 +50,20 @@ public class KeybindTests
     }
 
     [Fact]
+    public void DownloadAndDuplicateHaveSeparateMapShortcuts()
+    {
+        var map = keys.Values.Where(b => b.Scope.Overlaps(ShortcutScope.Editing));
+        var key = new KeyEventArgs { Key = K.D, KeyModifiers = KeyModifiers.Control };
+        Assert.Equal("files.download", Assert.Single(map, b => b.Matches(key)).Id);
+        var duplicate = new KeyEventArgs
+        {
+            Key = K.D,
+            KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift,
+        };
+        Assert.Equal("editing.duplicate", Assert.Single(map, b => b.Matches(duplicate)).Id);
+    }
+
+    [Fact]
     public void DefaultCollisionsDoNotBlockOtherChanges()
     {
         var other = new Shortcut("test.other", "Test", "Other", ShortcutScope.Editing, [new(K.W)]);

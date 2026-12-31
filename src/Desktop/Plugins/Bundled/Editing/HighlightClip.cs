@@ -17,6 +17,8 @@ internal static class HighlightClip
 
     internal static void Append(StreamGeometryContext g, ReadOnlySpan<Point> points, bool area, Rect bounds)
     {
+        if (points.Length < 2)
+            return;
         if (area)
         {
             var ring = ClipRing(points, bounds);

@@ -27,6 +27,9 @@ public readonly record struct ImageryOffset(double East, double North)
 /// <param name="status">Display loading, pause or error messages.</param>
 public sealed class ImageryLayer(Action redraw, Action<string> status) : IDisposable
 {
+    internal const int TileCacheSize = 192;
+    const int TileScheduleMs = 105;
+
     /// <summary>Attribution text for the built-in imagery source.</summary>
     public const string Credit =
         "Esri World Imagery · Esri, Vantor, Earthstar Geographics, GIS User Community";
@@ -113,9 +116,9 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
 
     void TrimCache()
     {
-        if (visible.Count == 0 || images.Count <= RenderMetrics.TileCacheSize)
+        if (visible.Count == 0 || images.Count <= TileCacheSize)
             return;
-        foreach (var key in Evictions(images.Keys, needed, view, visible[0].Z, RenderMetrics.TileCacheSize))
+        foreach (var key in Evictions(images.Keys, needed, view, visible[0].Z, TileCacheSize))
         {
             images.Remove(key, out var victim);
             victim!.Dispose();
@@ -168,7 +171,7 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
             status("Imagery paused");
         }
         else if (!timer.IsEnabled)
-            Schedule(RenderMetrics.TileScheduleMs);
+            Schedule(TileScheduleMs);
     }
 
     void Schedule(double ms)
@@ -243,7 +246,7 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
             }
             if (image == null)
             {
-                if (missing.Count >= RenderMetrics.TileCacheSize * 4)
+                if (missing.Count >= TileCacheSize * 4)
                     missing.RemoveWhere(k => !visible.Any(v => k.Bounds.Intersects(v.Bounds)));
                 missing.Add(key);
                 if (needed.Remove(key))

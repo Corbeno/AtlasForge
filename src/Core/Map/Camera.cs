@@ -99,6 +99,41 @@ public class Camera
     /// <summary>Visible rectangle in world coordinates.</summary>
     public Rect View => new(World(default), World(new Point(Size.Width, Size.Height)));
 
+    /// <summary>Fit projected points into the unobstructed part of a map. Returns false for an empty list.</summary>
+    /// <param name="points">Locations to keep visible. If none fit at minimum zoom, center on the point nearest the bounds center.</param>
+    /// <param name="viewport">Visible area in logical pixels, for example Editor.MapViewport.</param>
+    /// <param name="minZoom">Lowest zoom allowed by the operation.</param>
+    /// <param name="maxZoom">Highest zoom allowed by the operation.</param>
+    /// <param name="fraction">Fraction of the viewport to fill, between zero (exclusive) and one.</param>
+    public bool Fit(
+        IReadOnlyList<Point> points,
+        Rect viewport,
+        double minZoom,
+        double maxZoom,
+        double fraction
+    )
+    {
+        if (points.Count == 0)
+            return false;
+        if (!(fraction > 0 && fraction <= 1))
+            throw new ArgumentOutOfRangeException(nameof(fraction));
+        var bounds = Shape.Extent(points);
+        var scale = Math.Min(
+            viewport.Width / Math.Max(1, bounds.Width),
+            viewport.Height / Math.Max(1, bounds.Height)
+        );
+        Zoom = Math.Clamp(MapDefaults.ReferenceZoom + Math.Log2(scale * fraction), minZoom, maxZoom);
+        var offset = (new Point(Size.Width / 2, Size.Height / 2) - viewport.Center) / Scale;
+        Center = bounds.Center + offset;
+        if (Zoom == minZoom)
+        {
+            var visible = new Rect(World(viewport.TopLeft), World(viewport.BottomRight));
+            if (!points.Any(visible.Contains))
+                Center = points.MinBy(p => (p - bounds.Center).ToVector().Length) + offset;
+        }
+        return true;
+    }
+
     /// <summary>Change zoom while keeping the position under the pointer steady when possible.</summary>
     /// <param name="p">Anchor in logical pixels on the map surface.</param>
     /// <param name="amount">Zoom levels to add. Use a negative number to zoom out.</param>

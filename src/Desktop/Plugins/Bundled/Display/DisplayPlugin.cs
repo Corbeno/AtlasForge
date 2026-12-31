@@ -61,18 +61,14 @@ public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
             stats = new RenderingStats(e);
             stats.SetEnabled(e.Preferences.Get(StatsKey, false));
         });
-        p.On(EditorEvent.Ready, e =>
-        {
-            var build = e.Map.BuildMesh;
-            e.Map.BuildMesh = (cell, items) =>
-            {
-                var mesh = build(cell, items);
-                labelsLayer.Cache.Prepare(mesh);
-                return mesh;
-            };
-        });
+        p.MeshObserver("display.labels", (_, mesh) => labelsLayer.Cache.Prepare(mesh));
         p.On(EditorEvent.DocumentReplaced, e =>
-            labelsLayer.Cache.Reset(e.Camera, labelsLayer.Names, e.DocumentLifetime)
+            labelsLayer.Cache.Reset(
+                e.Camera,
+                labelsLayer.Names,
+                e.DocumentLifetime,
+                e.Doc.Index.Cells.Count()
+            )
         );
         p.On(EditorEvent.Closed, _ => labelsLayer?.Dispose());
         p.Add(StatsKey, UiSlot.Map, _ => stats, 500);

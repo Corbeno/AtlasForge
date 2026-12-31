@@ -18,9 +18,15 @@ public sealed class MapRequests(HttpClient client, TimeProvider clock)
     public DateTimeOffset RetryAt { get; private set; }
     string? failure;
 
-    /// <summary>Download a projected rectangle. Enable subdivision to retry size errors in smaller regions.</summary>
-    public Task<List<Feature>> Fetch(Rect bounds, CancellationToken ct, bool subdivide = false) =>
-        Serialized(() => FetchPart(bounds, ct, subdivide ? 0 : null), ct);
+    /// <summary>Download a projected rectangle. A positive depth allows retries in smaller regions after size errors.</summary>
+    public Task<List<Feature>> Fetch(Rect bounds, CancellationToken ct, int maxSubdivisionDepth = 0)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxSubdivisionDepth);
+        return Serialized(
+            () => FetchPart(bounds, ct, maxSubdivisionDepth == 0 ? null : maxSubdivisionDepth),
+            ct
+        );
+    }
 
     /// <summary>Download a published object with its available geometry.</summary>
     public Task<List<Feature>> FetchObject(Key key, CancellationToken ct)
@@ -114,7 +120,7 @@ public sealed class MapRequests(HttpClient client, TimeProvider clock)
                 throw new InvalidOperationException(
                     $"{message} · Area too large. Select a smaller rectangle.\n{reason}".TrimEnd()
                 );
-            if (depth >= DownloadLimits.MaxSubdivisionDepth)
+            if (depth == 0)
                 throw new InvalidOperationException($"{message} · Area too dense. Open a local OSM extract.");
             var result = new List<Feature>();
             var size = bounds.Size / 2;
@@ -129,7 +135,7 @@ public sealed class MapRequests(HttpClient client, TimeProvider clock)
                             size.Height
                         ),
                         ct,
-                        depth + 1
+                        depth - 1
                     )
                 );
             return result;

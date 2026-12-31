@@ -29,7 +29,7 @@ public abstract class OverlayText
     {
         if (cache.TryGetValue(s, out var found))
             return found;
-        if (cache.Count > RenderMetrics.LabelCacheLimit)
+        if (cache.Count > 1000)
             cache.Clear();
         return cache[s] = new FormattedText(
             s,

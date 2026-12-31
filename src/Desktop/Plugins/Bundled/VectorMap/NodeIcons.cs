@@ -86,7 +86,9 @@ internal sealed class NodeIcons(Func<IVertexDisplay?> display) : IDisposable
     readonly HashSet<(Cell Cell, int Index)> replaced = [];
     public long ReplacementVersion { get; private set; }
     readonly List<(NodeIcon Icon, Point Anchor)> visible = [];
-    (long Revision, int Cells, Size Size, double Zoom, bool Show)? layout;
+    (Size Size, double Zoom, bool Show)? layout;
+    long revision = -1;
+    Rect coverage;
     Point center;
     Point translation;
 
@@ -122,10 +124,11 @@ internal sealed class NodeIcons(Func<IVertexDisplay?> display) : IDisposable
     {
         var camera = map.Camera;
         bool show = Visible(camera);
-        var key = (map.Revision, map.Scene.Count, camera.Size, camera.Zoom, show);
+        var key = (camera.Size, camera.Zoom, show);
         translation = (center - camera.Center) * camera.Scale;
         if (
             layout != key
+            || map.ChangedSince(revision, coverage)
             || Math.Abs(translation.X) > AdaptiveNodes.PanMargin
             || Math.Abs(translation.Y) > AdaptiveNodes.PanMargin
         )
@@ -136,6 +139,7 @@ internal sealed class NodeIcons(Func<IVertexDisplay?> display) : IDisposable
                 ReplacementVersion++;
             layout = key;
         }
+        revision = map.Revision;
         return visible.Count > 0;
     }
 
@@ -148,14 +152,14 @@ internal sealed class NodeIcons(Func<IVertexDisplay?> display) : IDisposable
         visible.Clear();
         if (!show)
             return;
-        var bounds = camera.View.Inflate((Height + AdaptiveNodes.PanMargin) / camera.Scale);
+        coverage = camera.View.Inflate((Height + AdaptiveNodes.PanMargin) / camera.Scale);
         foreach (var (cell, mesh) in scene)
         {
-            if (mesh is not PreparedMesh prepared || !mesh.Bounds.Intersects(bounds))
+            if (mesh is not PreparedMesh prepared || !mesh.Bounds.Intersects(coverage))
                 continue;
             foreach (var icon in prepared.Icons)
             {
-                if (!bounds.Contains(icon.Position))
+                if (!coverage.Contains(icon.Position))
                     continue;
                 var anchor = camera.Screen(icon.Position);
                 if (!Place(icon.Key, anchor))

@@ -8,3 +8,4 @@ using AtlasForge;
     Author = "AtlasForge",
     Description = "Render areas, roads and nodes."
 )]
+[assembly: ProvidesCapability("atlas.area-style", "1.0.0")]

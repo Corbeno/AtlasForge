@@ -13,7 +13,8 @@ namespace AtlasForge;
 public sealed record PluginFault(string PluginId, string Contribution, int Count, string Message)
 {
     /// <summary>True when the editor skips this callback until retry.</summary>
-    public bool Suspended => Count >= 3;
+    public bool Suspended => Pause || Count >= 3;
+    internal bool Pause { get; init; }
 }
 
 partial class Editor
@@ -24,7 +25,13 @@ partial class Editor
     /// <summary>Allow the plugin's failing callbacks to run again and refresh the map.</summary>
     public void RetryPlugin(string id)
     {
-        plugins.Owners.FirstOrDefault(o => o.Id == id)?.Retry();
+        if (plugins.Owners.FirstOrDefault(o => o.Id == id) is not { } owner)
+            return;
+        var capture = owner.Faults.Any(f => f.Contribution.StartsWith("builder/", StringComparison.Ordinal));
+        owner.Retry();
+        if (capture)
+            Map.BuildMesh = plugins.ResolveMeshBuilder(this, MapRenderer.EmptyMesh);
+        indexed.Clear();
         plugins.BindRules(Doc);
         Doc.Index.InvalidateAll();
         Map.Rebuild(Doc.Index);

@@ -14,7 +14,7 @@ Apply this to every feature, bug fix and refactor, including small UI and render
 
 1. **Before coding**, identify the plugin that owns each behavior. Check [PLUGINS.md](PLUGINS.md) and the existing extension points. Ask whether an imported plugin could implement the same behavior using the public SDK and its declared dependencies.
 2. **During implementation**, keep feature decisions, defaults, controls, state, drawing, interaction and cleanup in the owning plugins. Reuse existing contributions first. If the SDK lacks a capability, expose the smallest reusable operation that lets plugins supply the behavior. Avoid feature-specific host methods, renderer branches, constants or service contracts that merely forward one bundled feature.
-3. **Before finishing**, review the diff against those boundaries. Move misplaced behavior into its owner in the same pass. Check that disabling the plugin removes its behavior and leaves unrelated features working. For new extension points, test a different use case and verify the bundled plugins against the [packaged SDK](PLUGINS.md#verify-all-twelve-plugins-against-the-packaged-sdk).
+3. **Before finishing**, review the diff against those boundaries. Move misplaced behavior into its owner in the same pass. Check that disabling the plugin removes its behavior and leaves unrelated features working. For new extension points, test a different use case and verify the bundled plugins against the [packaged SDK](PLUGINS.md#verify-bundled-plugins-against-the-packaged-sdk).
 
 For example, VectorMap chooses which labels get markers, their sizes and spacing. Display draws them and supplies an `Overlay` hit test. Editing selects the returned feature. The shared renderer handles placement and collisions, and the host routes hit tests for any overlay. Neither needs to know why an apartment complex has a clickable marker.
 
@@ -42,7 +42,7 @@ AtlasForge is in early development and has no published plugins. Change APIs dir
 3. Resolve required dependencies first and prefer optional providers where possible. Use bundled order then imported filename order to break ties. Later registrations can replace earlier IDs. Input runs by descending priority and then reverse plugin order. Use LoadBefore and LoadAfter for explicit configuration ordering. Prefix new IDs to avoid accidental overrides. Publish shared contracts through `Service<T>()` and use `GetService<T>()` for optional collaborators. Handle missing plugins. Build each DLL against `AtlasForge.PluginApi` and its declared provider projects. Keep implementation types in their owning plugin. Keep editor-wide service interfaces such as [ISnappingService](src/Desktop/Plugins/ISnappingService.cs) in the public plugin API. Declare capability providers and consumers in manifests. Use IPluginLifecycle for asynchronous setup and reverse-order cleanup. Headless commands register with CliCommand and must work without an editor.
 4. Keep public API and Editor XML comments simple. Explain what each field or parameter does and when to use it. Update PLUGINS.md alongside API changes.
 
-Use `PluginBuilder.Tool` and `IPendingOperation` for tools, `Overlay` for logical-pixel drawing and `MapStyle` for worker-side cartography. Verify SDK-only builds with [the public plugin test](PLUGINS.md#verify-all-twelve-plugins-against-the-packaged-sdk). Files and Live handle data sources. Navigation and Editing handle map interactions. Tags and Presets cooperate on the inspector. Each plugin owns its default keys. Pass a Shortcut to Command or CommandAsync, or call RegisterShortcut for a control that handles its own key events. Shortcuts manages the Keybinds page and saved overrides. Display controls label and node visibility independently of VectorMap, so disabling display controls should leave roads visible. Imagery owns the satellite layer and alignment UI.
+Use `PluginBuilder.Tool` and `IPendingOperation` for tools, `Overlay` for logical-pixel drawing and `MapStyle` for worker-side cartography. Verify SDK-only builds with [the public plugin test](PLUGINS.md#verify-bundled-plugins-against-the-packaged-sdk). Files and Live handle data sources. Navigation and Editing handle map interactions. Tags and Presets cooperate on the inspector. Each plugin owns its default keys. Pass a Shortcut to Command or CommandAsync, or call RegisterShortcut for a control that handles its own key events. Shortcuts manages the Keybinds page and saved overrides. Display controls label and node visibility independently of VectorMap, so disabling display controls should leave roads visible. Imagery owns the satellite layer and alignment UI.
 
 ## Settings, imports and trust
 
@@ -91,12 +91,12 @@ dotnet build AtlasForge.csproj -c Debug -m:1 -warnaserror
 
 Use one variable per declaration. Keep formatting changes scoped to touched files. If a running editor locks the Debug output, build with a separate `-p:BaseOutputPath=bin/verify-plugins/`.
 
-Unit tests run without a desktop. Rendering and UI changes also warrant offscreen smoke checks on a desktop with a GPU. Run the built DLLs from a writable scratch directory such as `bin/verify-ui` because diagnostics append to `results.txt` and overwrite screenshots. With default build paths, run these commands from that directory.
+Unit tests run without a desktop. Rendering and UI changes also warrant offscreen smoke checks on a desktop with a GPU. Build the diagnostic runner with `dotnet build tests/AtlasForge.Diagnostics -c Debug -m:1 -warnaserror` and repeat with `-c Release`. Run the built DLLs from a writable scratch directory such as `bin/verify-ui` because diagnostics append to `results.txt` and overwrite screenshots. With default build paths, run these commands from that directory.
 
 ```sh
-dotnet ../Release/net10.0/AtlasForge.dll --smoke --presets --detail
-dotnet ../Release/net10.0/AtlasForge.dll --smoke --presets --detail --imports
-dotnet ../Debug/net10.0/AtlasForge.dll --smoke --shaders
+dotnet ../diagnostics/Release/net10.0/AtlasForge.Diagnostics.dll --smoke --presets --detail
+dotnet ../diagnostics/Release/net10.0/AtlasForge.Diagnostics.dll --smoke --presets --detail --imports
+dotnet ../diagnostics/Debug/net10.0/AtlasForge.Diagnostics.dll --smoke --shaders
 ```
 
 Check the latest log entries. The Release check exercises individual plugins, the all-disabled shell, restart behavior and editor interactions. The Debug check reads back pixels from a custom plugin shader and deliberately triggers compile failures. Look for successful fallback and recovery after those errors. The GPU path was exercised on Windows through ANGLE/GLES. Verify desktop GL separately when changing profile-specific behavior.

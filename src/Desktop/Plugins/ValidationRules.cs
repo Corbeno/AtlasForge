@@ -11,9 +11,12 @@ public sealed record OsmIssue(Key Key, string Category, string Message, bool Err
 public sealed class ValidationBatch(Func<Feature, IEnumerable<OsmIssue>> check)
 {
     internal Action<Exception>? ReportFailure;
-    internal bool Failed;
 
-    internal void Fail(Exception error)
+    /// <summary>True if this batch could not complete its checks.</summary>
+    public bool Failed { get; internal set; }
+
+    /// <summary>Report a rule exception to the provider and stop using this batch.</summary>
+    public void Fail(Exception error)
     {
         Failed = true;
         ReportFailure?.Invoke(error);
@@ -45,4 +48,34 @@ public sealed partial class PluginBuilder
 
     /// <summary>Disable an earlier registration by ID.</summary>
     public void RemoveValidationRule(string id) => Rules[id] = null;
+}
+
+partial class Editor
+{
+    /// <summary>True when at least one validation rule is registered. Check after initialization.</summary>
+    public bool HasValidationRules => plugins.Resolve(p => p.Rules).Any();
+
+    /// <summary>Capture the active checks on the UI thread. Invoke each factory on the thread that owns the document.</summary>
+    public Func<Document, ValidationBatch>[] CaptureValidationRules()
+    {
+        var rules = plugins.Resolve(p => p.Rules).ToArray();
+        var factories = new Func<Document, ValidationBatch>[rules.Length];
+        for (var i = 0; i < rules.Length; i++)
+        {
+            var (owner, id, rule) = rules[i];
+            var key = "validation/" + id;
+            Func<Document, ValidationBatch>? begin = null;
+            if (owner.Active)
+                owner.Attempt(key, () => begin = rule.Capture(this));
+            factories[i] = doc =>
+            {
+                ValidationBatch? batch = null;
+                if (begin == null || !owner.Attempt(key, () => batch = begin(doc)) || batch == null)
+                    return new ValidationBatch(_ => []) { Failed = true };
+                batch.ReportFailure = error => owner.Fault(key, error);
+                return batch;
+            };
+        }
+        return factories;
+    }
 }

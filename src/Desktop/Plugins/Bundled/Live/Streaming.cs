@@ -96,10 +96,7 @@ public class Downloader
     readonly Func<List<Feature>, CancellationToken, Task> receive;
     readonly Dictionary<Tile, CancellationTokenSource> active = new();
     readonly HashSet<Tile> merging = new();
-    readonly DispatcherTimer timer = new()
-    {
-        Interval = TimeSpan.FromMilliseconds(DownloadLimits.ScheduleDelayMs),
-    };
+    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     CancellationTokenSource lifetime = new();
 
     /// <summary>Create a loader on the UI thread.</summary>
@@ -171,7 +168,10 @@ public class Downloader
         var ct = request.Token;
         try
         {
-            var rows = await Task.Run(() => MapRequests.Shared.Fetch(tile.Bounds, ct, subdivide: true), ct);
+            var rows = await Task.Run(
+                () => MapRequests.Shared.Fetch(tile.Bounds, ct, maxSubdivisionDepth: 2),
+                ct
+            );
             ct.ThrowIfCancellationRequested();
             // Release the network slot before merging, but never interrupt an in-document commit.
             merging.Add(tile);

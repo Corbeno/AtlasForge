@@ -58,7 +58,7 @@ public class MapViewTests
         var b = new Feature(Key.N(2), 1, new(801000, 902000), [], new());
         doc.Merge([a, b]);
 
-        FilesPlugin.FrameDocument(camera, doc);
+        FilesPlugin.FrameDocument(camera, FilesPlugin.DocumentExtent(doc)!.Value);
         camera.Constrain();
 
         Assert.Equal(new Point(800500, 901000), camera.Center);

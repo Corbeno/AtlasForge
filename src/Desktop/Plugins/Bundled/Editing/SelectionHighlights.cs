@@ -7,6 +7,8 @@ namespace AtlasForge;
 public sealed partial class EditingPlugin
 {
     Func<Shape, FeatureStyle>? mapStyle;
+    Func<double, double>? areaInset;
+    double AreaInset => areaInset?.Invoke(editor.Camera.Zoom) ?? 0;
     const uint HoverGlow = 0x32FFE527;
     const uint OuterGlow = 0x0CFFE527;
     readonly Pen selectionDash = new(Ink("FFE527"), 2, new DashStyle([4, 3], 0));
@@ -95,7 +97,7 @@ public sealed partial class EditingPlugin
     readonly Dictionary<Shape, WayHighlight> highlights = new(ReferenceEqualityComparer.Instance);
 
     // Panning translates the geometry. Zoom, style and edited shapes need new offsets.
-    sealed class WayHighlight(StreamGeometry path, Camera camera, double clearance, Rect region)
+    sealed class WayHighlight(StreamGeometry path, Camera camera, double clearance, Rect region, double inset)
     {
         public readonly StreamGeometry Path = path;
         public WayHighlight? OpenPaths;
@@ -103,6 +105,7 @@ public sealed partial class EditingPlugin
         public readonly Point Origin = camera.World(default);
         public readonly double Scale = camera.Scale;
         public readonly double Clearance = clearance;
+        public readonly double Inset = inset;
         public Avalonia.Media.Geometry? Border;
         public Avalonia.Media.Geometry? Mask;
         public readonly Rect Region = region;
@@ -114,17 +117,19 @@ public sealed partial class EditingPlugin
         // A snap target can share vertices with a moving feature. Never reuse
         // a projected preview as the document's permanent geometry.
         bool moving = motion != null && motion.Ways.Contains(shape);
+        var inset = shape.IsArea || shape is MultipartShape { Paths.IsEmpty: false } ? AreaInset : 0;
         if (
             !moving
             && highlights.TryGetValue(shape, out var cached)
             && cached.Scale == cam.Scale
             && cached.Clearance == clearance
+            && cached.Inset == inset
             && cached.Region.Contains(new Rect((cam.World(default) - cached.Origin) * cached.Scale, cam.Size))
         )
             return cached;
 
         var region = new Rect(cam.Size).Inflate(PanPadding);
-        var bounds = region.Inflate(clearance + RenderMetrics.AreaInset(cam.Zoom) + 16);
+        var bounds = region.Inflate(clearance + inset + 16);
         bool clip =
             moving || !bounds.Contains(new Rect(cam.Screen(shape.Box.TopLeft), shape.Box.Size * cam.Scale));
         StreamGeometry path;
@@ -153,7 +158,7 @@ public sealed partial class EditingPlugin
         }
         else
             path = WayPath(shape, shape.IsArea);
-        var entry = new WayHighlight(path, cam, clearance, region);
+        var entry = new WayHighlight(path, cam, clearance, region, inset);
         if (shape is MultipartShape { Paths.IsEmpty: false } partial)
         {
             var open = new StreamGeometry();
@@ -165,9 +170,10 @@ public sealed partial class EditingPlugin
             {
                 var projected = points.Select(cam.Screen).ToArray();
                 HighlightClip.Append(lines, projected, false, bounds);
-                AddOpenBand(strips, projected, RenderMetrics.AreaInset(cam.Zoom));
+                if (inset > 0)
+                    AddOpenBand(strips, projected, inset, bounds);
             }
-            entry.OpenPaths = new WayHighlight(open, cam, clearance, region) { OpenBand = band };
+            entry.OpenPaths = new WayHighlight(open, cam, clearance, region, inset) { OpenBand = band };
         }
         if (!moving && (shape is MultipartShape || clip || shape.Points.Length >= 32))
         {
@@ -230,7 +236,8 @@ public sealed partial class EditingPlugin
         DrawGlow(OuterGlow, clearance + GlowWidth, GlowWidth);
         // The inside fade ends at the same distance from the way as the map ribbon.
         using var inside = dc.PushGeometryClip(entry.OpenBand ?? path);
-        DrawGlow(HoverGlow, RenderMetrics.AreaInset(editor.Camera.Zoom), GlowWidth);
+        if (entry.Inset > 0)
+            DrawGlow(HoverGlow, entry.Inset, (int)Math.Min(GlowWidth, Math.Ceiling(entry.Inset)));
 
         void DrawGlow(uint color, double radius, int steps, double spacing = 1)
         {

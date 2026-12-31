@@ -16,6 +16,7 @@
         />
         <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
         <InternalsVisibleTo Include="AtlasForge" />
+        <InternalsVisibleTo Include="AtlasForge.Diagnostics" />
         <InternalsVisibleTo Include="AtlasForge.Tests" />
     </ItemGroup>
     <Target Name="PackSdk" DependsOnTargets="Pack">

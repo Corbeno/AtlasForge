@@ -19,6 +19,136 @@ public class ContributionTests
     }
 
     [Fact]
+    public void SuspendedBuilderSkipsCellsUntilRetry()
+    {
+        var registry = new PluginRegistry();
+        int calls = 0;
+        var owner = Add(registry, "only", p =>
+            p.MeshBuilder("broken", (_, _) =>
+            {
+                calls++;
+                throw new InvalidOperationException();
+            })
+        );
+        var build = registry.ResolveMeshBuilder(null!, MapRenderer.EmptyMesh);
+        for (int i = 0; i < 3; i++)
+            Assert.Throws<InvalidOperationException>(() => build(default, []));
+        Assert.Same(MapRenderer.Unavailable, build(default, []));
+        Assert.Equal(3, calls);
+        owner.Retry();
+        Assert.Throws<InvalidOperationException>(() => build(default, []));
+        Assert.Equal(4, calls);
+    }
+
+    [Fact]
+    public void MeshProvidersRecoverIndependentlyOfObservers()
+    {
+        var registry = new PluginRegistry();
+        var mesh = new Mesh(default, [], [], new int[Mesh.Layers + 1], []);
+        int observed = 0;
+        Add(registry, "base", p =>
+        {
+            p.MeshBuilder("base", (_, _) => mesh);
+            p.MeshBuilder("removed", (_, _) => throw new InvalidOperationException("Removed builder"));
+            p.MeshObserver("old", (_, _) => throw new InvalidOperationException("Removed observer"));
+        });
+        var broken = Add(registry, "override", p =>
+        {
+            p.MeshBuilder("custom", (_, _) => throw new InvalidOperationException("Broken builder"));
+            p.RemoveMeshBuilder("removed");
+            p.MeshObserver("labels", (_, _) => throw new InvalidOperationException("Broken labels"));
+        });
+        Add(registry, "metrics", p =>
+        {
+            p.RemoveMeshObserver("old");
+            p.MeshObserver("count", (_, result) => observed += ReferenceEquals(mesh, result) ? 1 : 0);
+        });
+        var build = registry.ResolveMeshBuilder(null!, (_, _) =>
+            throw new InvalidOperationException("Unexpected fallback")
+        );
+        var observe = registry.ResolveMeshObservers();
+        for (int i = 0; i < 5; i++)
+        {
+            Assert.Same(mesh, build(default, []));
+            Assert.Equal(i, observed);
+            observe(default, mesh, default);
+        }
+        Assert.Equal(5, observed);
+        Assert.Equal(2, broken.Faults.Count());
+        Assert.All(broken.Faults, fault => Assert.True(fault.Suspended));
+        Assert.Empty(registry.Owners.First().Faults);
+        broken.Retry();
+        Assert.Same(mesh, build(default, []));
+        observe(default, mesh, default);
+        Assert.All(broken.Faults, fault => Assert.Equal(1, fault.Count));
+    }
+
+    [Fact]
+    public void PresenterAndRulesCanBeEnabledSeparately()
+    {
+        foreach (var id in new[] { "validation.panel", "validation" })
+        {
+            var registry = new PluginRegistry();
+            var entries = BundledPlugins.Create();
+            foreach (var entry in entries)
+                entry.Enabled = entry.Id == id;
+            registry.Start(entries, Path.GetTempPath());
+            Assert.Equal(id == "validation.panel", registry.HasCommand("validation.scan"));
+            Assert.Equal(id == "validation", registry.Resolve(p => p.Rules).Any());
+        }
+    }
+
+    [Fact]
+    public void BundledAssemblyDependenciesFollowTheManifests()
+    {
+        var registry = new PluginRegistry();
+        var entries = BundledPlugins.Create();
+        registry.Start(entries, Path.GetTempPath());
+        var plugins = entries.ToDictionary(entry => entry.AssemblyName);
+        foreach (
+            var assembly in new[]
+            {
+                typeof(Document).Assembly,
+                typeof(Mesh).Assembly,
+                typeof(PluginBuilder).Assembly,
+            }
+        )
+            Assert.DoesNotContain(assembly.GetReferencedAssemblies(), reference =>
+                plugins.ContainsKey(reference.Name!)
+            );
+        foreach (var entry in entries)
+        {
+            Assert.NotNull(entry.Assembly);
+            foreach (var reference in entry.Assembly.GetReferencedAssemblies())
+                if (plugins.TryGetValue(reference.Name!, out var provider))
+                    Assert.Contains(entry.Manifest.Dependencies, dep =>
+                        !dep.Capability && dep.Id == provider.Id
+                    );
+        }
+    }
+
+    [Theory]
+    [InlineData("transform")]
+    [InlineData("refinement")]
+    [InlineData("clipboard")]
+    [InlineData("editing")]
+    public void SelectionExtensionsFollowTheirOwner(string disabled)
+    {
+        var registry = new PluginRegistry();
+        var entries = BundledPlugins.Create();
+        entries.Single(p => p.Id == disabled).Enabled = false;
+        registry.Start(entries, Path.GetTempPath());
+        bool Enabled(string id) => disabled != "editing" && disabled != id;
+        Assert.Equal(Enabled("editing"), registry.Tool("editing.select") != null);
+        Assert.Equal(Enabled("transform"), registry.HasCommand("Move"));
+        Assert.Equal(Enabled("transform"), registry.Tool("transform.rotate") != null);
+        Assert.Equal(Enabled("refinement"), registry.HasCommand("editing.accuracy"));
+        Assert.Equal(Enabled("refinement"), registry.Tool("refinement.active") != null);
+        Assert.Equal(Enabled("clipboard"), registry.HasCommand("Copy"));
+        Assert.Equal(Enabled("clipboard"), registry.HasCommand("Paste"));
+    }
+
+    [Fact]
     public void BundledToolsAndAssetsBelongToTheirPlugins()
     {
         var registry = new PluginRegistry();
@@ -26,7 +156,10 @@ public class ContributionTests
         registry.Start(entries, Path.GetTempPath());
         Assert.Equal("editing.select", registry.DefaultTool);
         var editing = new[] { "editing.select", "editing.point", "editing.way", "editing.area" };
-        Assert.Equal(editing.Prepend("files.download"), registry.ToolIds);
+        Assert.Equal(
+            ["files.download", .. editing, "transform.move", "transform.rotate", "refinement.active"],
+            registry.ToolIds
+        );
         Assert.All(editing, id => Assert.Equal("editing", registry.Tool(id)!.Value.Owner.Id));
         Assert.Equal("files", registry.Tool("files.download")!.Value.Owner.Id);
         Assert.IsAssignableFrom<IPendingOperation>(registry.Tool("editing.area")!.Value.Tool);

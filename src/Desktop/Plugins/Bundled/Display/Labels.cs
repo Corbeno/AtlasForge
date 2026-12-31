@@ -52,7 +52,7 @@ internal sealed class Labels(Editor editor) : OverlayText, IDisposable
 
     void RegionNames(DrawingContext dc, Camera cam)
     {
-        if (!Names || cam.Zoom >= RenderMetrics.ContinentCutoff || editor.TileSource is { IsReady: false })
+        if (!Names || cam.Zoom >= 2.5 || editor.TileSource is { IsReady: false })
             return;
         foreach (var (point, name) in continents)
         {
@@ -78,7 +78,7 @@ internal sealed class Labels(Editor editor) : OverlayText, IDisposable
 
     void NamesOnMap(DrawingContext dc, Camera camera)
     {
-        if (!Names || camera.Zoom < RenderMetrics.LabelZoom)
+        if (!Names || camera.Zoom < LabelCache.LabelZoom)
             return;
         foreach (var l in Cache.Place(camera, editor.Map))
         {

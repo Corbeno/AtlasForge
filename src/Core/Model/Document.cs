@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Avalonia;
 
 namespace AtlasForge.Core;
@@ -53,7 +55,7 @@ public class Document
     public string Title(Feature feature) =>
         titleRule?.Invoke(feature) ?? Osm.Describe(feature, IsArea(feature));
 
-    /// <summary>Install document-specific rules. Return null for the default. In an editor use PluginBuilder instead.</summary>
+    /// <summary>Install document-specific rules. Return null for the default. Throwing rules are logged and defer to the default. In an editor use PluginBuilder instead.</summary>
     public void SetFeatureRules(
         Func<Feature, bool?>? area,
         Func<Feature, string?>? title,
@@ -65,18 +67,49 @@ public class Document
         bool classify = areaRule != null || area != null;
         bool rebuild = classify || priorityRule != null || areaPriority != null;
         var rebuildRelations = relationRule != null || relation != null;
-        relationRule = relation;
-        priorityRule = areaPriority;
-        areaRule = area;
-        titleRule = title;
-        if (rebuild)
-            foreach (var key in Items.Keys)
-                if (key.Type == Kind.Way || (classify && key.Type == Kind.Node && WayUses(key.Id) > 1))
-                    Index.Reclassify(key, this);
-        if (rebuildRelations)
-            foreach (var key in Items.Keys)
-                if (key.Type == Kind.Relation)
-                    Index.Update(key, this);
+        relationRule = Guard(relation);
+        priorityRule = Guard(areaPriority);
+        areaRule = Guard(area);
+        titleRule = Guard(title);
+        if (!rebuild && !rebuildRelations)
+            return;
+        var relations = new HashSet<Key>();
+        foreach (var key in items.Keys)
+        {
+            if (
+                rebuild
+                && (key.Type == Kind.Way || (classify && key.Type == Kind.Node && WayUses(key.Id) > 1))
+            )
+                Index.Reclassify(key, this);
+            if (rebuildRelations && key.Type == Kind.Relation)
+                relations.Add(key);
+        }
+        foreach (var key in RelationOrder(relations))
+            Index.Update(key, this);
+    }
+
+    // A headless rule can fail while indexes are being rebuilt, after data has changed.
+    Func<Feature, T>? Guard<T>(Func<Feature, T>? rule)
+    {
+        if (rule == null)
+            return null;
+        return feature =>
+        {
+            ruleDepth++;
+            try
+            {
+                return rule(feature);
+            }
+            catch (Exception error)
+            {
+                Trace.TraceError($"Rule {rule.Method.Name} failed for {feature.Key}: {error}");
+                return default!;
+            }
+            finally
+            {
+                ruleDepth--;
+            }
+        };
     }
 
     /// <summary>Map geometry for hit testing, box selection and drawing.</summary>
@@ -104,14 +137,17 @@ public class Document
     /// <summary>Increases on edits, history operations and merges, including after undo.</summary>
     public long Revision { get; private set; }
 
-    /// <summary>Fires synchronously after a batch changes the map. Schedule follow-up edits after the callback returns.</summary>
+    /// <summary>Fires synchronously after a batch changes the map. Observer errors are logged and do not interrupt other listeners. Schedule follow-up edits after the callback returns.</summary>
     public event Action<DocumentChange>? Changed;
     bool notifying;
+    int ruleDepth;
 
     void CheckWritable()
     {
         if (notifying)
             throw new InvalidOperationException("Schedule edits after change notification.");
+        if (ruleDepth != 0)
+            throw new InvalidOperationException("Document rules cannot edit the document.");
     }
 
     readonly record struct Impact(IReadOnlyCollection<Key> Keys, Rect? Bounds);
@@ -129,7 +165,17 @@ public class Document
         notifying = true;
         try
         {
-            Changed(change);
+            foreach (var observer in Delegate.EnumerateInvocationList(Changed))
+                try
+                {
+                    observer(change);
+                }
+                catch (Exception error)
+                {
+                    Trace.TraceError(
+                        $"Document observer {observer.Method.Name} failed at revision {Revision}: {error}"
+                    );
+                }
         }
         finally
         {
@@ -221,6 +267,9 @@ public class Document
     /// <param name="k">Key of a child, for example Key.N(nodeId). Results only include parents in the current document.</param>
     public IEnumerable<Key> Users(Key k) => parents.Users(k);
 
+    /// <summary>True when at least two distinct loaded ways use this node. Repeat visits by one way count once.</summary>
+    public bool IsJunction(Key node) => parents.IsJunction(node);
+
     internal int WayUses(long id) => parents.WayUses(id);
 
     internal bool HoverOnly(Key key, int uses) => parents.HoverOnly(key, uses, this);
@@ -262,49 +311,75 @@ public class Document
     public void Merge(IEnumerable<Feature> incoming)
     {
         CheckWritable();
-        var added = new List<Key>();
-        foreach (var f in incoming)
+        // Materialize lazy inputs before any state changes. File readers and download
+        // batches already own contiguous storage, so avoid copying those again.
+        ReadOnlySpan<Feature> batch = incoming switch
+        {
+            Feature[] array => array,
+            List<Feature> list => CollectionsMarshal.AsSpan(list),
+            _ => incoming.ToArray(),
+        };
+        foreach (var f in batch)
+        {
+            ArgumentNullException.ThrowIfNull(f);
+            if (f.Nodes.IsDefault || f.Members.IsDefault)
+                throw new InvalidDataException($"Invalid node or member list on {f.Key}.");
+            foreach (var member in f.Members)
+                if (member == null)
+                    throw new InvalidDataException($"Missing relation member on {f.Key}.");
+        }
+
+        bool initialImport = Revision == 0 && Changed == null;
+        if (initialImport)
+            items.EnsureCapacity(batch.Length);
+        var added = initialImport ? null : new List<Key>();
+        foreach (var f in batch)
         {
             if (items.ContainsKey(f.Key) || removed.ContainsKey(f.Key))
                 continue;
             if (f.Key.Id <= next)
                 next = f.Key.Id - 1;
+            added?.Add(f.Key);
             if (f.Action == "delete")
             {
                 removed.Add(f.Key, f);
-                added.Add(f.Key);
                 continue;
             }
             if (f.Action != null)
                 pending.Add(f.Key, f);
             items.Add(f.Key, f);
             Link(f, true);
-            added.Add(f.Key);
+        }
+        if (added == null)
+        {
+            if (items.Count != 0 || removed.Count != 0)
+            {
+                IndexInitialFeatures();
+                Revision++;
+            }
+            return;
         }
         if (added.Count == 0)
             return;
-        bool initialImport =
-            Revision == 0 && Changed == null && added.Count == items.Count && removed.Count == 0;
-        var impact = initialImport ? IndexInitialFeatures(added) : Refresh(added);
-        Publish(ChangeKind.Merge, added.Select(key => new Edit(null, Stored(key))), impact);
+        Publish(ChangeKind.Merge, added.Select(key => new Edit(null, Stored(key))), Refresh(added));
     }
 
     // A fresh import already lists every parent and vertex exactly once.
     // Without change listeners we can skip the impact set and bounding box.
-    Impact IndexInitialFeatures(List<Key> keys)
+    void IndexInitialFeatures()
     {
         boundaryChanges.Clear();
         // Match the feature table's growth room without resizing the shape
         // table repeatedly or doubling it on the next small download.
         Index.ReserveShapes(items.Capacity);
-        foreach (var key in keys)
+        var relations = new HashSet<Key>();
+        foreach (var key in items.Keys)
             if (key.Type != Kind.Relation)
                 Index.Update(key, this);
-        if (relationRule != null)
-            foreach (var key in keys)
-                if (key.Type == Kind.Relation)
-                    Index.Update(key, this);
-        return new Impact(keys, null);
+            else if (relationRule != null)
+                relations.Add(key);
+        foreach (var key in RelationOrder(relations))
+            Index.Update(key, this);
     }
 
     HashSet<Key> AffectedKeys(List<Key> keys)
@@ -333,13 +408,42 @@ public class Document
         return affected;
     }
 
+    // Walk up from changed members, then reverse the finish order so a parent
+    // sees its children's rebuilt geometry. Process cycles once without recursion.
+    IEnumerable<Key> RelationOrder(HashSet<Key> roots)
+    {
+        if (roots.Count == 0 || !roots.Any(parents.HasParents))
+            return roots;
+        var visited = new HashSet<Key>();
+        var order = new Stack<Key>();
+        var pending = new Stack<(Key Key, bool Finished)>();
+        foreach (var root in roots)
+        {
+            pending.Push((root, false));
+            while (pending.TryPop(out var step))
+            {
+                if (step.Finished)
+                    order.Push(step.Key);
+                else if (visited.Add(step.Key))
+                {
+                    pending.Push((step.Key, true));
+                    foreach (var parent in Users(step.Key))
+                        if (parent.Type == Kind.Relation)
+                            pending.Push((parent, false));
+                }
+            }
+        }
+        return order;
+    }
+
     Impact Refresh(List<Key> keys)
     {
         var affected = AffectedKeys(keys);
         Rect? bounds = null;
         void Include(Key key)
         {
-            if (Changed == null || !Index.Shapes.TryGetValue(key, out var shape))
+            var shapes = key.Type == Kind.Relation ? Index.RelationShapes : Index.Shapes;
+            if (Changed == null || !shapes.TryGetValue(key, out var shape))
                 return;
             var box = shape.Box;
             // Zero-width node and axis-aligned way bounds still contribute their endpoints.
@@ -350,25 +454,29 @@ public class Document
                 )
                 : box;
         }
-        foreach (var k in affected)
+        void Update(Key key)
         {
-            if (k.Type == Kind.Relation)
-                continue;
-            Include(k);
-            Index.Update(k, this);
-            Include(k);
+            Include(key);
+            Index.Update(key, this);
+            Include(key);
         }
-        if (relationRule != null)
+        var relations = new HashSet<Key>();
+        foreach (var key in affected)
         {
-            // Resolve each parent once after its member shapes are up to date.
-            var relations = new HashSet<Key>();
-            foreach (var key in affected)
-                if (key.Type == Kind.Relation)
-                    relations.Add(key);
-                else
+            if (key.Type == Kind.Relation)
+                relations.Add(key);
+            else
+            {
+                Update(key);
+                if (relationRule != null || Changed != null)
                     parents.IncludeParents(key, relations, Kind.Relation);
-            foreach (var key in relations)
-                Index.Update(key, this);
+            }
+        }
+        foreach (var key in RelationOrder(relations))
+        {
+            affected.Add(key);
+            if (relationRule != null)
+                Update(key);
         }
         return new Impact(affected, bounds);
     }

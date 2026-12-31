@@ -1,0 +1,28 @@
+<Project>
+    <!-- Keep plugin DLLs outside the host, including self-contained single-file releases. -->
+    <Target Name="CollectBundledPlugins" AfterTargets="ResolveReferences">
+        <ItemGroup>
+            <PluginBinary
+                Include="@(ReferencePath)"
+                Condition="$([System.String]::Copy('%(ReferencePath.Filename)').StartsWith('AtlasForge.Bundled.'))"
+            />
+        </ItemGroup>
+    </Target>
+    <Target Name="CopyBundledPlugins" AfterTargets="Build">
+        <Copy
+            SourceFiles="@(PluginBinary)"
+            DestinationFolder="$(TargetDir)Bundled"
+            SkipUnchangedFiles="true"
+        />
+    </Target>
+    <Target Name="PublishBundledPlugins" BeforeTargets="ComputeFilesToPublish">
+        <ItemGroup>
+            <ResolvedFileToPublish
+                Include="@(PluginBinary)"
+                RelativePath="Bundled/%(Filename)%(Extension)"
+                ExcludeFromSingleFile="true"
+                CopyToPublishDirectory="PreserveNewest"
+            />
+        </ItemGroup>
+    </Target>
+</Project>

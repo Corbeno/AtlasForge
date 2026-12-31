@@ -46,19 +46,22 @@ public sealed partial class EditingPlugin
             DrawBulkSelection(dc, parts);
         else
             DrawDetailedSelection(dc, parts);
-        if (memberPreview is { } previewKey)
-            DrawFeatureParts(dc, previewKey);
         DrawHoverHandles(dc);
     }
 
     // Each directed edge contributes its right-hand strip and the outside arc at a bend.
-    static void AddOpenBand(StreamGeometryContext g, ReadOnlySpan<Point> points, double width)
+    static void AddOpenBand(StreamGeometryContext g, ReadOnlySpan<Point> points, double width, Rect bounds)
     {
-        var a = points[0];
         Vector previous = default;
         for (int i = 1; i < points.Length; i++)
         {
+            var a = points[i - 1];
             var b = points[i];
+            if (!HighlightClip.ClipSegment(ref a, ref b, bounds))
+            {
+                previous = default;
+                continue;
+            }
             var d = (b - a).ToVector();
             var length = d.Length;
             if (length == 0)
@@ -71,8 +74,7 @@ public sealed partial class EditingPlugin
             if (previous.X * normal.Y < previous.Y * normal.X)
                 g.ArcTo(a + previous, new Size(width, width), 0, false, SweepDirection.Clockwise);
             g.EndFigure(true);
-            previous = normal;
-            a = b;
+            previous = b == points[i] ? normal : default;
         }
     }
 
@@ -256,8 +258,6 @@ public sealed partial class EditingPlugin
         var cam = editor.Camera;
         if (cam.Overview)
             return;
-        if (transform != null && IsRefinement(transform))
-            DrawRefinement(dc);
         if (previewSnap is { } hit && (Drag != null || DraftPosition(hit) == hit.Position))
         {
             var center = cam.Screen(hit.Position);

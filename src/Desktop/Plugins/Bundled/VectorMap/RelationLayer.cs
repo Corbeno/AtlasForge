@@ -17,6 +17,8 @@ internal sealed class RelationLayer
     }
 
     readonly HashSet<Key> routeWays = [];
+    readonly List<Shape> nearby = [];
+    (long Revision, Rect View)? region;
     public long Revision { get; private set; }
 
     // Mesh workers cannot consult the live document. Keep member styles even when a
@@ -46,6 +48,7 @@ internal sealed class RelationLayer
         Revision++;
         document = doc;
         routeWays.Clear();
+        nearby.Clear();
         memberStyles = memberStyles.Clear();
         if (doc == null)
             return;
@@ -110,15 +113,24 @@ internal sealed class RelationLayer
         if (document == null)
             yield break;
         var index = document.Index;
-        foreach (var key in routeWays)
-            if (
-                index.Shapes.TryGetValue(key, out var shape)
-                && !index.IsHidden(key)
-                && shape.Box.Left <= view.Right
-                && shape.Box.Right >= view.Left
-                && shape.Box.Top <= view.Bottom
-                && shape.Box.Bottom >= view.Top
-            )
+        // Mesh publication and temporary hiding can happen without a route edit.
+        // Recheck visibility only for members intersecting the cached viewport.
+        if (region != (Revision, view))
+        {
+            region = (Revision, view);
+            nearby.Clear();
+            foreach (var key in routeWays)
+                if (
+                    index.Shapes.TryGetValue(key, out var shape)
+                    && shape.Box.Left <= view.Right
+                    && shape.Box.Right >= view.Left
+                    && shape.Box.Top <= view.Bottom
+                    && shape.Box.Bottom >= view.Top
+                )
+                    nearby.Add(shape);
+        }
+        foreach (var shape in nearby)
+            if (!index.IsHidden(shape.Data.Key))
                 yield return shape;
     }
 }

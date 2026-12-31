@@ -1,8 +1,10 @@
 namespace AtlasForge;
 
 /// <summary>Draws vector fills and strokes.</summary>
-public sealed class VectorMapPlugin : IAtlasPlugin
+public sealed class VectorMapPlugin : IAtlasPlugin, IAreaStyle
 {
+    double IAreaStyle.Inset(double zoom) => VectorMetrics.AreaInset(zoom);
+
     /// <inheritdoc/>
     public void Configure(PluginBuilder p)
     {
@@ -12,18 +14,18 @@ public sealed class VectorMapPlugin : IAtlasPlugin
         p.On(EditorEvent.Ready, e => relations.Attach(e.Doc));
         p.On(EditorEvent.DocumentReplaced, e => relations.Attach(e.Doc));
         p.On(EditorEvent.Closed, _ => relations.Attach(null));
-        p.RelationGeometry("vector.areas", 0, RelationLayer.Geometry);
+        p.Service<IAreaStyle>(this);
+        p.RelationGeometry("vector.areas", 0, RelationLayer.Geometry, workerSafe: true);
         p.EmbeddedShader(GetType().Assembly, "routes");
         p.RenderPass("vector.relations", 350, () => new RoutePass(relations), "routes");
-        p.AreaPriority("vector.buildings", 0, Cartography.Priority);
+        p.AreaPriority("vector.buildings", 0, Cartography.Priority, workerSafe: true);
         p.MapStyle("vector.default", 0, relations.Style);
-        Func<Shape, FeatureStyle> style = null!;
         MeshLayer[] extra = [];
-        p.On(EditorEvent.Starting, e =>
+        p.MeshBuilder("vector.default", e =>
         {
-            style = e.StyleResolver();
+            var style = e.StyleResolver();
             extra = e.MeshLayers.ToArray();
-            e.Map.BuildMesh = (cell, items) => NodeIcons.Build(cell, items, style, extra);
+            return (cell, items) => NodeIcons.Build(cell, items, style, extra);
         });
         var stats = Ui.T("", UiMetrics.SmallFont, Theme.Muted);
         p.Add("vector.count", UiSlot.Status, _ => stats, 10);
@@ -53,8 +55,6 @@ public sealed class VectorMapPlugin : IAtlasPlugin
         p.On(EditorEvent.Ready, e =>
         {
             // A later provider may have failed during initialization.
-            style = e.StyleResolver();
-            extra = e.MeshLayers.ToArray();
             layers = e.GetServices<IBackgroundLayer>().Values.ToArray();
             vertices = e.GetService<IVertexDisplay>();
             editor = e;

@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using static AtlasForge.Ui;
@@ -113,9 +114,11 @@ public sealed class FilesPlugin : IAtlasPlugin
             if (!token.IsCancellationRequested)
                 await editor.RunBusy(() => Load(path, token));
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception e)
         {
-            await editor.Alert("Open failed", e.Message);
+            if (!token.IsCancellationRequested)
+                await editor.Alert("Open failed", e.Message);
         }
     }
 
@@ -127,15 +130,21 @@ public sealed class FilesPlugin : IAtlasPlugin
         editor.IsEnabled = false;
         try
         {
-            var doc = await Task.Run(() =>
-            {
-                var loaded = new Document();
-                loaded.Merge(Osm.Open(path));
-                return loaded;
-            });
+            Rect? extent = null;
+            var doc = await editor.LoadDocumentAsync(
+                (loaded, cancellation) =>
+                {
+                    var features = Osm.Open(path);
+                    cancellation.ThrowIfCancellationRequested();
+                    loaded.Merge(features);
+                    extent = DocumentExtent(loaded);
+                },
+                token
+            );
             if (token.IsCancellationRequested)
                 return;
-            FrameDocument(editor.Camera, doc);
+            if (extent is { } bounds)
+                FrameDocument(editor.Camera, bounds);
             editor.Replace(doc, Path.GetFileName(path), false);
         }
         finally
@@ -144,14 +153,14 @@ public sealed class FilesPlugin : IAtlasPlugin
         }
     }
 
+    internal static Rect? DocumentExtent(Document doc) =>
+        doc.Index.Shapes.Count == 0
+            ? null
+            : Shape.Extent(doc.Items.Values.Where(f => f.Key.Type == Kind.Node).Select(f => f.Position));
+
     /// <summary>Place a newly opened file in the viewport before showing its geometry.</summary>
-    internal static void FrameDocument(Camera camera, Document doc)
+    internal static void FrameDocument(Camera camera, Rect extent)
     {
-        if (doc.Index.Shapes.Count == 0)
-            return;
-        var extent = Shape.Extent(
-            doc.Items.Values.Where(f => f.Key.Type == Kind.Node).Select(f => f.Position)
-        );
         var scale = Math.Min(
             camera.Size.Width / Math.Max(0.01, extent.Width),
             camera.Size.Height / Math.Max(0.01, extent.Height)
@@ -191,7 +200,10 @@ public sealed class FilesPlugin : IAtlasPlugin
                     SuggestedFileName = diff ? "changes.osc" : "map.osm",
                     DefaultExtension = ext,
                     ShowOverwritePrompt = true,
-                    FileTypeChoices = [new(diff ? "OSM changes" : "OSM XML") { Patterns = ["*." + ext] }],
+                    FileTypeChoices =
+                    [
+                        new(diff ? "OSM changes" : "OSM XML") { Patterns = ["*." + ext, "*." + ext + ".gz"] },
+                    ],
                 }
             );
             if (token.IsCancellationRequested || file?.TryGetLocalPath() is not string path)

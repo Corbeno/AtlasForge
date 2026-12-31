@@ -85,6 +85,7 @@ partial class Editor
         if (
             IsBusy
             || plugins.Tool(id) is not { } next
+            || next.Owner.Suspended($"tool/{id}")
             || (Camera.Overview && !next.Options.AllowOverview)
             || !CanLeaveTool(id)
             || !ApplyPendingEdits()
@@ -98,22 +99,25 @@ partial class Editor
     {
         if (activeTool is not { } current)
             return true;
+        if (current.Owner.Suspended($"tool/{ActiveTool}/leave"))
+            return false;
         try
         {
             return current.Tool.CanLeave(this, target);
         }
         catch (Exception ex)
         {
-            current.Owner.Fail(ex);
+            current.Owner.Fault($"tool/{ActiveTool}/leave", ex);
             return false;
         }
     }
 
     /// <summary>Return to the default tool, or no tool if none was registered.</summary>
-    public void FinishTool()
+    /// <param name="preserveSelection">Keep the current selection when returning to the default tool.</param>
+    public void FinishTool(bool preserveSelection = false)
     {
         if (ApplyPendingEdits())
-            ResetTool();
+            ResetTool(preserveSelection: preserveSelection);
     }
 
     /// <summary>Ask the current tool to cancel. The tool decides whether to exit.</summary>
@@ -123,6 +127,7 @@ partial class Editor
     {
         if (activeTool is not { } entry)
             return;
+        var id = ActiveTool;
         activeTool = null;
         ActiveTool = null;
         try
@@ -131,7 +136,7 @@ partial class Editor
         }
         catch (Exception ex)
         {
-            entry.Owner.Fail(ex);
+            entry.Owner.Fault($"tool/{id}/deactivate", ex);
         }
     }
 
@@ -139,14 +144,16 @@ partial class Editor
     {
         if (activeTool is not { } entry)
             return;
+        var id = ActiveTool;
         try
         {
             run(entry.Tool);
         }
         catch (Exception ex)
         {
-            entry.Owner.Fail(ex);
-            DeactivateTool();
+            entry.Owner.Fault($"tool/{id}", ex);
+            if (ActiveTool == id)
+                DeactivateTool();
         }
     }
 

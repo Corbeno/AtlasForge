@@ -253,11 +253,21 @@ public class ExtensionTests : IDisposable
         Assert.False(doc.Index.Shapes[way.Key].IsArea);
     }
 
+    sealed class NoSnap : ISnappingService
+    {
+        public SnapHit? Find(Document document, SnapQuery query) => null;
+    }
+
     [Fact]
     public void ProvidersRemainDistinctAndSelectionIsPersisted()
     {
         var store = new PluginStore(temp.FullName);
-        var replacement = Entry("other", b => b.Service<string>("replacement"));
+        var alternative = new NoSnap();
+        var replacement = Entry("other", b =>
+        {
+            b.Service<string>("replacement");
+            b.Service<ISnappingService>(alternative);
+        });
         replacement.Manifest.Capabilities.Add("atlas.snapping", new Version(1, 0, 0));
         var consumer = Entry(
             "consumer",
@@ -269,15 +279,130 @@ public class ExtensionTests : IDisposable
         var registry = new PluginRegistry();
         registry.Start(store.Entries, temp.FullName);
         Assert.Same(replacement, consumer.Capabilities["atlas.snapping"]);
+        var provider = store.Entries.Single(e => e.Id == "editing").Capabilities["atlas.snapping"];
+        Assert.Same(replacement, provider);
+        Assert.Same(alternative, registry.GetService<ISnappingService>(provider.Id));
         Assert.Equal("replacement", registry.GetService<string>("other"));
         Assert.Equal("consumer", registry.GetService<string>());
         Assert.Equal(2, registry.GetServices<string>().Count);
-        Assert.Contains(consumer, store.ChangesFor(replacement, false));
-        Assert.Null(store.SelectProvider("atlas.snapping", store.Entries.Single(e => e.Id == "editing")));
+        Assert.Equal([replacement], store.ChangesFor(replacement, false).ToArray());
+        Assert.Null(store.Toggle(replacement, false));
+        Assert.Equal(
+            "snapping",
+            new PluginPlan(store.Entries).Provider(consumer.Manifest.Dependencies[0])?.Id
+        );
+        Assert.Same(replacement, consumer.Capabilities["atlas.snapping"]);
+        Assert.Null(store.Toggle(replacement, true));
+        Assert.Same(replacement, new PluginPlan(store.Entries).Provider(consumer.Manifest.Dependencies[0]));
+        Assert.Null(store.SelectProvider("atlas.snapping", store.Entries.Single(e => e.Id == "snapping")));
         Assert.Contains(
             "atlas.snapping",
-            new PluginStore(temp.FullName).Entries.Single(e => e.Id == "editing").Preferred
+            new PluginStore(temp.FullName).Entries.Single(e => e.Id == "snapping").Preferred
         );
+    }
+
+    [Fact]
+    public void DependentAlternativeCannotKeepARequiredConsumerEnabled()
+    {
+        var store = new PluginStore(temp.FullName, includeBundled: false);
+        var primary = Entry("primary", _ => { });
+        var secondary = Entry("secondary", _ => { }, new Dependency("primary", "*", false));
+        var need = new Dependency("example.format", "*", false, true);
+        var consumer = Entry("consumer", _ => { }, need);
+        foreach (var item in new[] { primary, secondary })
+            item.Manifest.Capabilities[need.Id] = new Version(1, 0, 0);
+        primary.Preferred.Add(need.Id);
+        store.Entries.AddRange([consumer, primary, secondary]);
+        var changes = store.ChangesFor(primary, false);
+        Assert.Equal(3, changes.Count);
+        Assert.Contains(consumer, changes);
+        Assert.Contains(secondary, changes);
+        Assert.Same(primary, changes.Last());
+    }
+
+    [Fact]
+    public void ProviderSelectionCannotCreateADependencyCycle()
+    {
+        var store = new PluginStore(temp.FullName, includeBundled: false);
+        var need = new Dependency("example.format", "*", false, true);
+        var consumer = Entry("consumer", _ => { }, need);
+        var primary = Entry("primary", _ => { });
+        var alternate = Entry("alternate", _ => { }, new Dependency("consumer", "*", false));
+        foreach (var provider in new[] { primary, alternate })
+            provider.Manifest.Capabilities[need.Id] = new Version(1, 0, 0);
+        store.Entries.AddRange([primary, consumer, alternate]);
+        Assert.NotNull(store.SelectProvider(need.Id, alternate));
+        Assert.Empty(store.ProviderSelection);
+        Assert.Same(primary, new PluginPlan(store.Entries).Provider(need));
+    }
+
+    [Fact]
+    public void ProviderSelectorRejectsDisabledIncompatibleAndBlockedProviders()
+    {
+        var store = new PluginStore(temp.FullName, includeBundled: false);
+        var needs = new Dependency("example.format", ">=1.0.0 <2.0.0", true, true);
+        var consumer = Entry("consumer", _ => { }, needs);
+        var available = Entry("default", _ => { });
+        var blocked = Entry("blocked", _ => { }, new Dependency("missing", "*", false));
+        var disabled = new PluginEntry(
+            "import",
+            "Import",
+            () => throw new Exception("must not run"),
+            "digest"
+        );
+        var future = Entry("future", _ => { });
+        foreach (var item in new[] { available, blocked, disabled })
+            item.Manifest.Capabilities[needs.Id] = new Version(1, 0, 0);
+        future.Manifest.Capabilities[needs.Id] = new Version(2, 0, 0);
+        store.Entries.AddRange([consumer, blocked, available, disabled, future]);
+        Assert.Same(available, new PluginPlan(store.Entries).Provider(needs));
+        Assert.Same(available, Assert.Single(new PluginPlan(store.Entries).Choices(needs.Id)));
+        foreach (var item in new[] { blocked, disabled, future })
+            Assert.NotNull(store.SelectProvider(needs.Id, item));
+        Assert.False(disabled.Enabled);
+        Assert.Empty(store.ProviderSelection);
+        Assert.Null(store.SelectProvider(needs.Id, available));
+        var withoutProvider = new PluginStore(temp.FullName, includeBundled: false);
+        Assert.Equal((needs.Id, available.Id), Assert.Single(withoutProvider.Preferences));
+        Assert.Null(withoutProvider.SelectProvider(needs.Id, null));
+        Assert.Empty(new PluginStore(temp.FullName, includeBundled: false).ProviderSelection);
+    }
+
+    [Fact]
+    public void BoundOperationsAttributeFaultsToTheProviderAndRecoverOnRetry()
+    {
+        var registry = new PluginRegistry();
+        var needs = new Dependency("example.format", "*", true, true);
+        var consumer = Entry("consumer", _ => { }, needs);
+        var provider = Entry("provider", builder => builder.Service<string>("format"));
+        provider.Manifest.Capabilities[needs.Id] = new Version(1, 0, 0);
+        registry.Start([consumer, provider], temp.FullName);
+        var calls = 0;
+        var format = registry.BindCapability<string, int, string>(
+            consumer.Id,
+            needs.Id,
+            "print",
+            (value, count) => ++calls <= 3 ? throw new InvalidOperationException("broken") : value + count,
+            "fallback"
+        );
+        var length = registry.BindCapability<string, int, int>(
+            consumer.Id,
+            needs.Id,
+            "length",
+            (s, n) => s.Length + n,
+            -1
+        );
+        for (int i = 0; i < 5; i++)
+            Assert.Equal("fallback", format(i));
+        Assert.Equal(3, calls);
+        Assert.True(Assert.Single(provider.Faults).Suspended);
+        Assert.Empty(consumer.Faults);
+        Assert.Equal(7, length(1));
+        provider.Retry();
+        Assert.Equal("format5", format(5));
+        provider.Active = false;
+        Assert.Equal("fallback", format(6));
+        Assert.Equal(4, calls);
     }
 
     [Fact]
@@ -285,7 +410,7 @@ public class ExtensionTests : IDisposable
     {
         var dep = new Dependency("atlas.snapping", ">=1.0.0", false, true);
         var store = new PluginStore(temp.FullName);
-        store.Entries.Single(e => e.Id == "editing").Enabled = false;
+        store.Entries.Single(e => e.Id == "snapping").Enabled = false;
         var other = Entry("other", _ => { });
         other.Manifest.Capabilities[dep.Id] = new Version(1, 1, 0);
         var client = Entry("client", _ => { }, dep);
@@ -468,7 +593,7 @@ public class ExtensionTests : IDisposable
         registry.Start(installed.Entries, temp.FullName, target: entry.Id);
         Assert.Equal(42, await registry.RunCli(entry.Id, "asset", [], default));
         Assert.Equal(
-            ["editing", "fixture", "live"],
+            ["editing", "fixture", "snapping", "vector-map"],
             installed.Entries.Where(e => e.Active).Select(e => e.Id).Order()
         );
         File.AppendAllText(entry.InstalledPath!, "changed");

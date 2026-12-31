@@ -4,11 +4,20 @@
         <Project Path="src/Desktop/Plugins/Bundled/Files/Files.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Changes/Changes.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Validation/Validation.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/ValidationPanel/ValidationPanel.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Snapping/Snapping.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Live/Live.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Navigation/Navigation.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Search/Search.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Buildings/Buildings.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Editing/Editing.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Transform/Transform.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Refinement/Refinement.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Clipboard/Clipboard.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/GeometryTools/GeometryTools.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/AreaTools/AreaTools.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Topology/Topology.csproj" />
+        <Project Path="src/Desktop/Plugins/Bundled/Relations/Relations.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Tags/Tags.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/Presets/Presets.csproj" />
         <Project Path="src/Desktop/Plugins/Bundled/VectorMap/VectorMap.csproj" />
@@ -22,6 +31,7 @@
         <Project Path="src/Rendering/AtlasForge.Rendering.csproj" />
     </Folder>
     <Folder Name="/Tests/">
+        <Project Path="tests/AtlasForge.Diagnostics/AtlasForge.Diagnostics.csproj" />
         <Project Path="tests/AtlasForge.Tests/AtlasForge.Tests.csproj" />
     </Folder>
 </Solution>

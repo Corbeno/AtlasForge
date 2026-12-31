@@ -3,6 +3,13 @@ using Avalonia.Media;
 
 namespace AtlasForge;
 
+/// <summary>Describes the visible interior band for picking and highlighting filled areas.</summary>
+public interface IAreaStyle
+{
+    /// <summary>Width in logical pixels at this zoom. Return zero for outlines only.</summary>
+    double Inset(double zoom);
+}
+
 /// <summary>Independent map content. Use ViewChanged for downloads and Draw for optional map graphics.</summary>
 public interface IMapLayer
 {

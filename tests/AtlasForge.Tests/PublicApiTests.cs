@@ -18,6 +18,7 @@ public class PublicApiTests
                 typeof(Document).Assembly,
                 typeof(Mesh).Assembly,
                 typeof(PluginBuilder).Assembly,
+                typeof(SelectionEdit).Assembly,
             }
         )
         foreach (var type in assembly.GetExportedTypes())

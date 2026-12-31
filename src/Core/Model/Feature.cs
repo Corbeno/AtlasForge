@@ -44,7 +44,11 @@ public sealed record OsmRevision(
     DateTimeOffset? Timestamp,
     long? Changeset,
     bool Visible = true
-);
+)
+{
+    /// <summary>Numeric contributor ID supplied by OSM, independent of display name.</summary>
+    public long? Uid { get; init; }
+}
 
 /// <summary>Immutable OSM data. Use a with expression to prepare a replacement.</summary>
 public sealed record Feature

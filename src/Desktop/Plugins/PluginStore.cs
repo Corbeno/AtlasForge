@@ -34,12 +34,12 @@ internal sealed class PluginEntry(string id, string name, Func<IAtlasPlugin> cre
 
     internal bool Suspended(string key) => failures.TryGetValue(key, out var fault) && fault.Suspended;
 
-    internal void Fault(string key, Exception ex)
+    internal void Fault(string key, Exception ex, bool pause = false)
     {
         Error = ex.GetBaseException().Message;
         var fault = failures.AddOrUpdate(
             key,
-            k => new PluginFault(Id, k, 1, ex.GetBaseException().Message),
+            k => new PluginFault(Id, k, 1, ex.GetBaseException().Message) { Pause = pause },
             (_, old) =>
                 old.Suspended
                     ? old
@@ -147,11 +147,44 @@ internal sealed class PluginStore
         }
     }
 
+    public IEnumerable<(string Capability, string Id)> Preferences
+    {
+        get
+        {
+            foreach (var (key, value) in state)
+                if (
+                    value
+                    && key.StartsWith("provider:", StringComparison.Ordinal)
+                    && key.Split(':') is [_, var capability, var id]
+                )
+                    yield return (capability, id);
+        }
+    }
+
     public string ProviderSelection =>
-        string.Join("|", Entries.SelectMany(e => e.Preferred.Select(c => c + ":" + e.Id)).Order());
+        string.Join("|", Preferences.Select(p => p.Capability + ":" + p.Id).Order());
 
     public string? SelectProvider(string capability, PluginEntry? selected)
     {
+        var current = new PluginPlan(Entries);
+        if (selected != null && !current.Choices(capability).Contains(selected))
+            return $"{selected.Name} is unavailable. Enable a compatible provider first.";
+        var previous = Entries.Where(e => e.Preferred.Contains(capability)).ToArray();
+        try
+        {
+            foreach (var entry in previous)
+                entry.Preferred.Remove(capability);
+            selected?.Preferred.Add(capability);
+            var proposed = new PluginPlan(Entries);
+            if (current.Order.FirstOrDefault(proposed.Errors.ContainsKey) is { } blocked)
+                return $"That choice would block {blocked.Name}.";
+        }
+        finally
+        {
+            selected?.Preferred.Remove(capability);
+            foreach (var entry in previous)
+                entry.Preferred.Add(capability);
+        }
         var next = new Dictionary<string, bool>(state);
         foreach (
             var key in next
@@ -179,63 +212,54 @@ internal sealed class PluginStore
 
     public IReadOnlyList<PluginEntry> ChangesFor(PluginEntry target, bool enable)
     {
+        // Re-plan without the target. A replacement provider can itself depend on
+        // the plugin being disabled. Leave previously blocked entries untouched.
+        if (!enable)
+        {
+            if (!target.Enabled)
+                return [];
+            var current = new PluginPlan(Entries);
+            var remaining = new PluginPlan(Entries.Where(e => e != target));
+            return current
+                .Order.AsEnumerable()
+                .Reverse()
+                .Where(remaining.Errors.ContainsKey)
+                .Append(target)
+                .ToArray();
+        }
+        var plan = new PluginPlan(Entries);
         var result = new List<PluginEntry>();
         var visiting = new HashSet<PluginEntry>();
         var visited = new HashSet<PluginEntry>();
         void Visit(PluginEntry entry)
         {
             if (!visiting.Add(entry))
-            {
-                if (enable)
-                    throw new InvalidOperationException($"Required dependency cycle at {entry.Name}.");
-                return;
-            }
+                throw new InvalidOperationException($"Required dependency cycle at {entry.Name}.");
             if (!visited.Add(entry))
             {
                 visiting.Remove(entry);
                 return;
             }
-            if (enable)
+            if (!entry.Manifest.Compatible)
+                throw new InvalidOperationException(
+                    $"{entry.Name} requires SDK {entry.Manifest.Api}. Installed SDK {PluginHost.ApiVersion}."
+                );
+            foreach (var dep in entry.Manifest.Dependencies.Where(d => !d.Optional))
             {
-                if (!entry.Manifest.Compatible)
+                var provider = plan.Provider(dep) ?? PluginPlan.Resolve(Entries, dep, true);
+                if (provider == null || !dep.Capability && !dep.Matches(provider.Manifest.Version))
                     throw new InvalidOperationException(
-                        $"{entry.Name} requires SDK {entry.Manifest.Api}. Installed SDK {PluginHost.ApiVersion}."
-                    );
-                foreach (var dep in entry.Manifest.Dependencies.Where(d => !d.Optional))
-                {
-                    var provider = PluginPlan.Resolve(Entries, dep, true);
-                    if (provider == null || !dep.Capability && !dep.Matches(provider.Manifest.Version))
-                        throw new InvalidOperationException(
-                            $"{entry.Name} requires {dep.Id} {dep.Range}. "
-                                + (
-                                    provider == null
-                                        ? "Install it first."
-                                        : $"Installed version is {provider.Manifest.Version}."
-                                )
-                        );
-                    Visit(provider);
-                }
-            }
-            else
-            {
-                foreach (
-                    var consumer in Entries.Where(e =>
-                        e.Enabled
-                        && e.Manifest.Dependencies.Any(d =>
-                            !d.Optional
-                            && PluginPlan.Resolve(Entries, d) == entry
-                            && (
-                                !d.Capability
-                                || entry.Preferred.Contains(d.Id)
-                                || PluginPlan.Resolve(Entries.Where(other => other != entry), d) == null
+                        $"{entry.Name} requires {dep.Id} {dep.Range}. "
+                            + (
+                                provider == null
+                                    ? "Install it first."
+                                    : $"Installed version is {provider.Manifest.Version}."
                             )
-                        )
-                    )
-                )
-                    Visit(consumer);
+                    );
+                Visit(provider);
             }
             visiting.Remove(entry);
-            if (entry.Enabled != enable)
+            if (!entry.Enabled)
                 result.Add(entry);
         }
         Visit(target);

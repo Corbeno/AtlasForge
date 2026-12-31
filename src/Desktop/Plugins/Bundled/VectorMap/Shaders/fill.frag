@@ -36,14 +36,19 @@ float bandCoverage() {
     int end = int(range.y);
     bool boxed = end - first > blockSize;
     while (first < end) {
+        int stop = end;
         if (boxed) {
             vec4 box = readEdge(first++);
+            // FillBuffers emits bounds followed by (subtree length, leaf edges).
+            // Skip a distant branch with one jump, without a per-fragment stack.
+            ivec2 node = ivec2(readEdge(first++).xy);
             if (any(lessThan(point, box.xy - outer)) || any(greaterThan(point, box.zw + outer))) {
-                first += blockSize;
+                first += node.x;
+                atEnd = false;
                 continue;
             }
+            stop = first + node.y;
         }
-        int stop = min(end, first + blockSize);
         for (; first < stop; first++) {
             vec4 edge = readEdge(first);
             vec2 segment = edge.zw - edge.xy;

@@ -24,6 +24,7 @@ internal sealed record ApiMember(string Type, long Ref, string Role);
 /// <param name="Tags">Optional key-value pairs.</param>
 /// <param name="Members">Ordered references for relations.</param>
 /// <param name="User">Contributor display name.</param>
+/// <param name="Uid">Contributor ID.</param>
 /// <param name="Timestamp">Publication time.</param>
 /// <param name="Changeset">Changeset number.</param>
 /// <param name="Visible">False for a deleted version.</param>
@@ -37,6 +38,7 @@ internal sealed record ApiElement(
     Dictionary<string, string>? Tags,
     ApiMember[]? Members,
     string? User,
+    long? Uid,
     DateTimeOffset? Timestamp,
     long? Changeset,
     bool? Visible
@@ -56,7 +58,7 @@ internal sealed record ApiElement(
             Members?.Select(m => new Member(new(Osm.ParseKind(m.Type), m.Ref), m.Role)).ToArray()
         )
         {
-            Revision = Osm.Revision(User, Timestamp, Changeset, Visible ?? true),
+            Revision = Osm.Revision(User, Uid, Timestamp, Changeset, Visible ?? true),
             Source = node.Source,
         };
     }

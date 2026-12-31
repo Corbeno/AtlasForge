@@ -56,16 +56,46 @@ internal sealed class PluginPlan
         var candidates = entries.Where(e =>
             e.Manifest.Capabilities.TryGetValue(dep.Id, out var v) && dep.Matches(v) && e.Manifest.Compatible
         );
-        var selected = entries.FirstOrDefault(e => e.Preferred.Contains(dep.Id));
-        if (selected != null)
-            return candidates.Contains(selected) ? selected : null;
-        return candidates.FirstOrDefault(e => e.Enabled)
-            ?? (allowDisabled ? candidates.FirstOrDefault() : null);
+        // Retain a disabled preference for a later re-enable. Never let it
+        // suppress a compatible provider that is enabled for this launch.
+        PluginEntry? automatic = null;
+        PluginEntry? disabled = null;
+        foreach (var candidate in candidates)
+        {
+            if (!candidate.Enabled)
+            {
+                if (disabled == null || candidate.Preferred.Contains(dep.Id))
+                    disabled = candidate;
+                continue;
+            }
+            if (candidate.Preferred.Contains(dep.Id))
+                return candidate;
+            automatic ??= candidate;
+        }
+        return automatic ?? (allowDisabled ? disabled : null);
+    }
+
+    internal IEnumerable<PluginEntry> Choices(string capability)
+    {
+        var requests = installed
+            .Values.Where(e => e.Enabled)
+            .SelectMany(e => e.Manifest.Dependencies)
+            .Where(d => d.Capability && d.Id == capability)
+            .ToArray();
+        return installed.Values.Where(e =>
+            e.Enabled
+            && !Errors.ContainsKey(e)
+            && e.Manifest.Capabilities.TryGetValue(capability, out var version)
+            && (requests.Length == 0 || requests.Any(d => d.Matches(version)))
+        );
     }
 
     public PluginEntry? Provider(Dependency dep)
     {
         var entry = Resolve(installed.Values, dep);
+        if (dep.Capability && entry != null && Errors.ContainsKey(entry))
+            entry = Resolve(installed.Values.Where(candidate => !Errors.ContainsKey(candidate)), dep)
+                ?? entry;
         return entry is { Enabled: true } && (dep.Capability || dep.Matches(entry.Manifest.Version))
             ? entry
             : null;
@@ -109,8 +139,13 @@ internal sealed class PluginPlan
                 break;
             foreach (var entry in pending)
             foreach (var dep in entry.Manifest.Dependencies.Where(d => !d.Optional))
-                if (Provider(dep) is { } q && Errors.TryGetValue(q, out var reason))
-                    Errors.TryAdd(entry, $"Requires {dep.Id} · {reason}");
+                if (Provider(dep) is { } q)
+                {
+                    if (Errors.TryGetValue(q, out var reason))
+                        Errors.TryAdd(entry, $"Requires {dep.Id} · {reason}");
+                    else if (dep.Capability)
+                        predecessors[entry].Add(q);
+                }
             if (pending.Any(Errors.ContainsKey))
                 continue;
             var ready = pending.Where(e => !predecessors[e].Any(pending.Contains)).ToList();

@@ -50,9 +50,10 @@ partial class Editor
         }
         var position = Mouse;
         var selection = Selection;
-        var document = Doc;
+        var lifetime = DocumentLifetime;
         var overview = Camera.Overview;
         var tool = ActiveTool;
+        var mode = ActiveMode;
         IReadOnlyList<Key> targets = targetKey is { } hit && !selection.Contains(hit) ? [hit] : selection;
         // Availability callbacks read Selection. Evaluate them synchronously without
         // publishing a selection change or rebuilding the inspector.
@@ -88,18 +89,25 @@ partial class Editor
                     target = group;
                 }
             }
-            var header = Ui.Columns(
-                "*,Auto",
-                Ui.T(item.Label),
-                Ui.T(keys, UiMetrics.SmallFont, AtlasForge.Theme.Muted)
-            );
-            header.MinWidth = target == menu ? 222 : 250;
-            header.ColumnSpacing = 20;
-            var action = new MenuItem { Header = header, Tag = id };
+            Grid Header()
+            {
+                var header = Ui.Columns(
+                    "*,Auto",
+                    Ui.T(item.Label),
+                    Ui.T(keys, UiMetrics.SmallFont, AtlasForge.Theme.Muted)
+                );
+                header.MinWidth = target == menu ? 222 : 250;
+                header.ColumnSpacing = 20;
+                return header;
+            }
+            // Submenu rows may never be shown. Create their controls on first display.
+            var action = new MenuItem { Header = target == menu ? Header() : item.Label, Tag = id };
             // The header includes alternate shortcuts. Use the space Fluent reserves
             // for its own gesture and submenu arrow on these leaf items.
             action.TemplateApplied += (_, args) =>
             {
+                if (action.Header is string)
+                    action.Header = Header();
                 if (args.NameScope.Find<Control>("PART_HeaderPresenter") is { } presenter)
                     Grid.SetColumnSpan(presenter, 3);
             };
@@ -108,11 +116,12 @@ partial class Editor
             action.Click += (_, _) =>
             {
                 if (
-                    Doc != document
+                    lifetime.IsCancellationRequested
                     || Selection != targets
                     || (targetKey is { } idKey && Doc.Find(idKey) == null)
                     || Camera.Overview != overview
                     || ActiveTool != tool
+                    || ActiveMode != mode
                 )
                     return;
                 menu.Close();

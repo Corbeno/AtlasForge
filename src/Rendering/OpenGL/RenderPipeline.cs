@@ -57,7 +57,11 @@ public sealed record RenderStep(
     Func<IRenderPass> Create,
     string[] Shaders,
     Action<Exception> Failed
-);
+)
+{
+    internal Action<Exception>? OnFailure { get; init; }
+    internal Func<bool>? Paused { get; init; }
+}
 
 /// <summary>Contributions collected before the map acquires its first graphics context.</summary>
 public sealed class RenderPipeline

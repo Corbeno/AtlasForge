@@ -40,7 +40,7 @@ partial class Editor
         overlay.Cursor = new(StandardCursorType.Arrow);
         if (!preserveSelection && (id == null || plugins.Tool(id)?.Options.PreserveSelection != true))
             Select(null);
-        if (id != null && plugins.Tool(id) is { } entry)
+        if (id != null && plugins.Tool(id) is { } entry && !entry.Owner.Suspended($"tool/{id}"))
         {
             activeTool = entry;
             ActiveTool = id;

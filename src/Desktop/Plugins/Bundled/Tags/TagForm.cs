@@ -13,7 +13,7 @@ namespace AtlasForge;
 
 sealed class TagForm : StackPanel
 {
-    readonly Document document;
+    readonly Editor editor;
     Feature feature;
     readonly Action<TagForm> apply;
     readonly Button details;
@@ -41,7 +41,7 @@ sealed class TagForm : StackPanel
     public TagForm(
         Shortcut tagEnter,
         Shortcut? presetKey,
-        Document document,
+        Editor editor,
         Feature feature,
         IFieldSource? catalog,
         Action? openPreset,
@@ -50,7 +50,7 @@ sealed class TagForm : StackPanel
     )
     {
         this.tagEnter = tagEnter;
-        this.document = document;
+        this.editor = editor;
         this.feature = feature;
         this.apply = apply;
         Draft = new(feature.Tags);
@@ -70,7 +70,7 @@ sealed class TagForm : StackPanel
             "Auto,*,Auto",
             Icon(
                 feature.Key.Type == Kind.Node ? "point"
-                    : document.IsArea(feature) ? "area"
+                    : editor.Doc.IsArea(feature) ? "area"
                     : "way",
                 Mint,
                 20
@@ -84,7 +84,7 @@ sealed class TagForm : StackPanel
         ToolTip.SetShowDelay(details, 150);
         ToolTip.SetPlacement(details, PlacementMode.Left);
         details.Click += (_, _) => ToolTip.SetIsOpen(details, true);
-        Children.Add(Columns("*,Auto", openPreset == null ? T(document.Title(feature)) : choose, details));
+        Children.Add(Columns("*,Auto", openPreset == null ? T(editor.Doc.Title(feature)) : choose, details));
 
         var arrow = Icon("chevron", Mint, 16);
         var toggle = Btn(
@@ -166,7 +166,7 @@ sealed class TagForm : StackPanel
 
     void UpdateType()
     {
-        geometry = document.Geometry(feature with { Tags = Draft });
+        geometry = editor.Doc.Geometry(feature with { Tags = Draft });
         preset = catalog?.Match(geometry, Draft);
         type.Text =
             !choose.IsVisible ? geometry

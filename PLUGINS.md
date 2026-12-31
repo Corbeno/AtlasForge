@@ -72,7 +72,7 @@ In this guide, examples starting with `plugin.` go **inside Configure**. An exam
 ## Try it
 
 1. Run `dotnet build -c Release` in the plugin project.
-2. In **Settings → Plugins**, choose **Choose plugin** and select `bin/Release/net10.0/CenterMap.dll`.
+2. In **Settings → Plugins**, choose **Import file** and select `bin/Release/net10.0/CenterMap.dll`.
 3. Enable **CenterMap**, click **Done**, then **Restart now**.
 4. Click **Home** in the top bar. The map should move to Des Moines.
 
@@ -134,7 +134,7 @@ AtlasForge reads the [assembly attributes](src/Desktop/Plugins/PluginManifest.cs
 | `OptionalPlugin` | AtlasForge prefers to configure the provider first when available. Your plugin must still work without it. Optional cycles are resolved in stable order. |
 | Required cycle | All affected plugins are skipped. Settings shows the chain. Unrelated plugins continue loading. |
 
-**Settings → Plugins** lists versions, provider availability, required dependents and startup failures. Install missing DLLs explicitly. The manager can enable a dependency chain together and asks you to approve every imported DLL in the group. Disabling a provider offers to disable required dependents. Optional consumers remain enabled. Review changes before clicking **Done**. **Later** preserves all running instances until restart. Safe mode excludes imports from dependency resolution.
+**Settings → Plugins** shows pending changes and startup failures beside each plugin. Use the info button for version, services and dependencies. Provider choices appear when multiple implementations are installed or a choice is pinned. Install missing DLLs explicitly. The manager can enable a dependency chain together and asks you to approve every imported DLL in the group. Disabling a provider offers to disable required dependents. Optional consumers remain enabled. Review changes before clicking **Done**. **Later** preserves all running instances until restart. Safe mode excludes imports from dependency resolution.
 
 ### Use a plugin's public types
 
@@ -150,11 +150,11 @@ Keep optional types out of your entry class's base types, fields and method sign
 
 ### Replace a provider
 
-Use capabilities for interchangeable implementations. Editing advertises `[assembly: ProvidesCapability("atlas.snapping", "1.0.0")]` and registers `plugin.Service<ISnappingService>(this)`. A replacement can do the same with a distinct plugin ID and assembly name. The [interface](src/Desktop/Plugins/ISnappingService.cs) is part of `AtlasForge.PluginApi`. If you built a snapping plugin against the previous standalone contract assembly, rebuild it against the updated SDK. Neither the replacement nor a capability consumer needs a reference to Editing.
+Use capabilities for interchangeable implementations. Snapping advertises `[assembly: ProvidesCapability("atlas.snapping", "1.0.0")]` and registers `plugin.Service<ISnappingService>(this)`. A replacement can do the same with a distinct plugin ID and assembly name. The [interface](src/Desktop/Plugins/ISnappingService.cs) is part of `AtlasForge.PluginApi`. If you built a snapping plugin against the previous standalone contract assembly, rebuild it against the updated SDK. Neither the replacement nor a capability consumer needs a reference to Editing.
 
 Declare `[assembly: RequiresCapability("atlas.snapping", ">=1.0.0 <2.0.0")]` or use `OptionalCapability`. Call `editor.GetCapability<ISnappingService>(plugin.Id, "atlas.snapping")` after startup. It returns null if the selected provider is unavailable or failed to publish the contract. Capability versions are independent of plugin versions. Document the expected contract for each capability. For your own shared types, one option is a small independently installed contract plugin referenced by both providers and consumers.
 
-In **Settings → Plugins**, Automatic picks the first enabled compatible provider in discovery order. Choose a provider to pin that capability on the next launch. Enable and approve it separately. A disabled or incompatible pinned provider blocks required consumers. Disabling the automatically selected provider can leave a consumer enabled when another compatible provider is enabled. Changing this setting does not redirect a direct `RequiresPlugin` dependency. A failure during startup is reported without switching to a second implementation mid-session.
+In **Settings → Plugins**, Automatic picks the first enabled compatible provider in discovery order. Choose a provider to pin that capability on the next launch. Only enabled compatible choices are selectable. If a pinned provider is disabled, automatic selection takes over until it is available again or you choose Automatic. Imports always need separate approval. Disabling the automatically selected provider can leave a consumer enabled when another compatible provider is enabled. Changing this setting does not redirect a direct `RequiresPlugin` dependency. A failure during startup is reported without switching to a second implementation mid-session.
 
 ### Control ordering
 
@@ -288,7 +288,7 @@ Availability callbacks run on every menu opening. Keep them quick and free of si
 | `editing.extrude`, `editing.parallel` | Start on an edge, move the pointer and click to apply. Shift adds two corners when extruding. Parallel creates an independent untagged way. |
 | `editing.angles` | Toggle 45-degree snapping relative to the previous segment in standard drawing. Hold Alt or Shift to bypass. The `editing.drawing` menu also offers this command while drawing. |
 | `editing.arc`, `editing.distribute` | For an arc select a three-vertex open way or three nodes in start, middle, end order. Distribute spaces nodes evenly on a straight line between endpoints. |
-| `editing.duplicate` | Create an offset copy without changing the geometry clipboard. |
+| `editing.duplicate` | Ctrl+Shift+D creates an offset copy without changing the geometry clipboard. |
 | `tags.copy`, `tags.paste` | The Tags plugin uses the system clipboard and `TagText` format. Paste merges keys across the selection and asks before overwriting conflicting values. |
 | `editing.replaceGeometry` (Ctrl+Alt+G) | Select an original way, then an independent replacement of the same open or closed kind. The first way retains its ID and compatible memberships. Conflicting tags or lost shared or tagged nodes block replacement. |
 | `editing.replaceMembership` (Ctrl+Alt+R) | Select a member, then its replacement of the same kind. Retain both features and update the roles in all supported loaded parents. |
@@ -426,7 +426,7 @@ The selection inspector (`atlas.inspector`) hosts `Inspector`, `InspectorActions
 
 ### Add validation rules
 
-The editor owns the bottom-left button (`validation.review`), left dock (`validation.panel`), commands `validation.toggle` and `validation.scan`, background scans and incremental issue list. A plugin can supply checks independently of the bundled Validation plugin. Register in `Configure` and use a unique rule ID.
+The optional Validation panel plugin (`validation.panel`) owns the bottom-left button (`validation.review`), left dock (`validation.panel`), commands `validation.toggle` and `validation.scan`, background scans and incremental issue list. A plugin can supply checks independently of the bundled Validation plugin. Register in `Configure` and use a unique rule ID.
 
 ```csharp
 plugin.ValidationRule("example.bench-material", (doc, feature) =>
@@ -439,7 +439,7 @@ Return findings for the checked object. Use a consistent category and severity f
 
 Treat the document and features as read-only. Edit checks run on the UI thread and must be fast. Full scans run on a worker with a separate indexed document. For settings or batch-local caches, use `plugin.ValidationRule(id, editor => doc => new ValidationBatch(check))`. Capture immutable settings in the outer function on the UI thread. Build caches in the inner function for that document revision. Use `IncludeAffected` to include additional keys such as nearby ways. Call its callback with each extra key. Use `Watch` for objects that may need rechecking on later downloads even when they have no findings.
 
-A later registration with the same ID replaces the earlier one. Use `plugin.RemoveValidationRule("validation.osm")` after the bundled provider to suppress its checks, or disable **OSM validation rules** in Settings. Neither approach removes the panel or other providers.
+A later registration with the same ID replaces the earlier one. Use `plugin.RemoveValidationRule("validation.osm")` after the bundled provider to suppress its checks, or disable **OSM validation rules** in Settings. Disable **Validation panel** separately to remove its UI and background work. A different presenter can check `editor.HasValidationRules` after initialization and call `editor.CaptureValidationRules()` on the UI thread. Invoke each factory on the document thread, skip batches marked `Failed` and call `batch.Fail(error)` if a rule throws. This reports the exception to the provider.
 
 ### Customize names and areas
 
@@ -519,7 +519,7 @@ Add `using System.Linq;` for the query. VectorMap calls the generator concurrent
 
 ### Handle repeated failures
 
-The editor records callback failures in `editor.PluginFaults`. After three failures in a session it skips that callback. Other callbacks can continue. A suspended command wrapper blocks its command until retry. Inspect **Settings → Plugins** and choose **Retry callbacks** or call `editor.RetryPlugin(pluginId)` to clear the counters and refresh the map. This covers commands, middleware, input, editor events, change listeners, map source updates, layers, overlays, rules and geometry generators. Handle exceptions in your own tasks and Avalonia handlers. Startup failures and GPU pass errors have separate cleanup rules.
+The editor records callback failures in `editor.PluginFaults`. After three failures in a session it skips that callback. Other callbacks can continue. A suspended command wrapper blocks its command until retry. Inspect **Settings → Plugins** and choose **Retry callbacks** or call `editor.RetryPlugin(pluginId)` to clear the counters and refresh the map. This covers commands, middleware, input, editor events, change listeners, map source updates, layers, overlays, rules and geometry generators. Handle exceptions in your own tasks and Avalonia handlers. A failed edit buffer blocks edits until it succeeds. A pass that fails to initialize or draw pauses immediately. Retry releases its resources and creates a fresh pass on the next frame. Startup and shader compilation errors use separate recovery paths.
 
 ## Work with the editor
 
@@ -554,7 +554,7 @@ Use the [Editor](src/Desktop/UI/Editor.cs) passed to your callback. It is an Ava
 
 ### Find an object on the map
 
-A **node** is one location. A **way** is an ordered list of node IDs, such as the outline of a building. A **relation** groups objects by role. VectorMap registers `vector.areas` through `RelationGeometry` to index multipolygons and boundaries. Cell workers resolve their styles, tessellate closed rings with even-odd parity and prepare upload data alongside ways. The `fill` pass draws area ribbons below roads and nodes. The `vector.relations` GPU pass at order 350 draws routes above roads and nodes. Use `RemoveRenderPass("vector.relations")` to hide them. Use `doc.Index.Pick` with `areaInset: RenderMetrics.AreaInset(camera.Zoom) / camera.Scale` for both ways and relations. Editing highlights the same band on hover and selection. VectorMap selects [repeating area patterns](#add-a-ribbon-pattern) through `vector.default`. Boundaries and `area=no` relations stay outline-only. In `vector.default`, bare multipolygon ways inherit the parent outline style, even when only some members are loaded. Clicking a complete boundary selects its relation. Alt-click targets the member way. A relation can be selected without a shape. Editing contributes `editing.members` and `editing.parents` to the inspector, `editing.relations` to View and `editing.membership` to the feature menu. Tags edits relation tags.
+A **node** is one location. A **way** is an ordered list of node IDs, such as the outline of a building. A **relation** groups objects by role. VectorMap registers `vector.areas` through `RelationGeometry` to index multipolygons and boundaries. Cell workers resolve their styles, tessellate closed rings with even-odd parity and prepare upload data alongside ways. The `fill` pass draws area ribbons below roads and nodes. The `vector.relations` GPU pass at order 350 draws routes above roads and nodes. Use `RemoveRenderPass("vector.relations")` to hide them. Use `doc.Index.Pick` with `areaInset: (style?.Inset(camera.Zoom) ?? 0) / camera.Scale` for both ways and relations. Editing highlights the same band on hover and selection. VectorMap selects [repeating area patterns](#add-a-ribbon-pattern) through `vector.default`. Boundaries and `area=no` relations stay outline-only. In `vector.default`, bare multipolygon ways inherit the parent outline style, even when only some members are loaded. Clicking a complete boundary selects its relation. Alt-click targets the member way. A relation can be selected without a shape. Relations contributes `relations.members` and `relations.parents` to the inspector, `relations.browse` to View and `relations.membership` to the feature menu. Tags edits relation tags.
 
 A **key** combines kind and ID. A **feature** contains the data for that key. A **shape** adds the points and bounds used for drawing. A way can exist in `Doc` without a shape if some nodes are missing.
 
@@ -599,7 +599,7 @@ Before editing, check `editor.IsBusy` and call `editor.ApplyPendingEdits()`. Sto
 | Undo or redo | In the editor, use `editor.Run("Undo")` or `editor.Run("Redo")` when registered. For a standalone document use `doc.History(false)` to undo or `doc.History(true)` to redo. If a newly loaded parent still references an object the step would remove, either call throws `InvalidOperationException` and leaves the document and both stacks unchanged. |
 | Restore saved objects | `doc.Revert(keys, plugin.Id)` records a new undo step. It can also restore missing members. Refresh the editor afterward. |
 
-To match area hover and selection, use `editor.Doc.Index.Pick(world, radius, areaInset: RenderMetrics.AreaInset(editor.Camera.Zoom) / editor.Camera.Scale)`. This includes points inside an area within the given world distance of its boundary. Pass `double.PositiveInfinity` for the whole interior. With area picking enabled, nodes and line features take priority. The highest matching area priority wins, including over lower-priority edges. Within each priority the nearest edge wins, followed by the band with the smallest bounding box. Use `Shape.Inside(point, ring)` to test a closed ring directly.
+To match area hover and selection, declare `OptionalCapability("atlas.area-style", ">=1.0.0 <2.0.0")` and capture `var inset = editor.BindCapability<IAreaStyle, double, double>(pluginId, "atlas.area-style", "Inset", (style, zoom) => style.Inset(zoom), 0);` at Ready. VectorMap supplies this capability. Use `editor.Doc.Index.Pick(world, radius, areaInset: inset(editor.Camera.Zoom) / editor.Camera.Scale)`. This includes points inside an area within the given world distance of its boundary. Pass `double.PositiveInfinity` for the whole interior. With area picking enabled, nodes and line features take priority. The highest matching area priority wins, including over lower-priority edges. Within each priority the nearest edge wins, followed by the band with the smallest bounding box. Use `Shape.Inside(point, ring)` to test a closed ring directly.
 
 For nodes, the fourth `Shape` constructor argument is `WayUses`. It counts visits by loaded ways, ignoring the final duplicate that closes a ring. Zero means a standalone point. One means a vertex shown on hover. Higher counts set `Shape.Shared`. Use `Shape.HoverOnly` to identify ordinary vertices and nodes shared only by distinct area boundaries. A line joining an area or a way revisiting a node keeps the junction visible. The default vertex layer uses `Camera.EditingZoom` and the Nodes setting.
 
@@ -693,9 +693,13 @@ using Avalonia.Interactivity;
 
 public sealed class InspectNode : IAtlasPlugin, IEditorTool
 {
+    System.Func<SnapQuery, SnapHit?> find = _ => null;
+
     public void Configure(PluginBuilder plugin)
     {
         var id = plugin.Id + ".inspect";
+        plugin.On(EditorEvent.Ready, e => find = e.BindCapability<ISnappingService, SnapQuery, SnapHit?>(
+            plugin.Id, "atlas.snapping", "Find", (provider, q) => provider.Find(e.Doc, q), null));
         plugin.Tool(id, this);
         plugin.Add(id, UiSlot.Tools,
             e => Ui.Btn("Inspect node", () => e.ActivateTool(id), "home"));
@@ -707,10 +711,9 @@ public sealed class InspectNode : IAtlasPlugin, IEditorTool
             !press.GetCurrentPoint(editor.Surface).Properties.IsLeftButtonPressed) return;
         args.Handled = true;
         if (!editor.ApplyPendingEdits()) return;
-        var service = editor.GetCapability<ISnappingService>("example.inspect", "atlas.snapping");
-        if (service == null) return;
-        var hit = service.SnapAt(editor.Mouse, press.KeyModifiers);
-        editor.Select(hit?.Data.Key);
+        var query = new SnapQuery(editor.Camera.World(editor.Mouse), 10 / editor.Camera.Scale, press.KeyModifiers, NodesOnly: true);
+        var hit = find(query);
+        editor.Select(hit?.Key);
     }
 }
 ```
@@ -721,7 +724,18 @@ Implement optional `Activate`, `Cancel` and `Deactivate` methods for setup and c
 
 For temporary geometry, return a `(Cell, Mesh)` from `IPendingOperation.PreviewMesh`. VectorMap draws fills, strokes and points alongside saved geometry. Use `editor.Map.BuildMesh(cell, shapes)` to include active styles and extra layers. For example, a measurement tool can build a line using `Mesh.Build(cell, [shape], editor.StyleResolver())`. Supply a new mesh when the geometry changes and call `editor.Map.RequestNextFrameRendering()`. Reuse the mesh between changes. Return null to clear it. Labels and picking stay outside this preview.
 
+## Selection commands
+
+To extend the standard geometry editor, reference its assembly and declare `RequiresPlugin("editing", ">=1.0.0")`. [GeometryTools](src/Desktop/Plugins/Bundled/GeometryTools/GeometryToolsPlugin.cs) shows how to register independent commands. Derive your edit from `SelectionEdit`. Register a `SelectionCommands<T>` handler with `Add` or `AddAsync`. Supply a cheap eligibility check over `MenuSelection`. Stage changes with `Put` and `Remove`, and set `Focus` to the resulting keys. The command rechecks the document revision, selection, mode and pending edits before applying one undo step. Use `unchanged` for short feedback in the existing selection counter. For topological junctions use `doc.IsJunction(node)` to count distinct ways. `Shape.Shared` also includes repeated visits by a single way.
+
+For interactive edits, resolve `editor.RequireService<ISelectionEditor>("editing")` after startup. Use `Current` to inspect the selection and `Feedback` for short messages. Transform listens to `SelectionDrag` to start a tool and calls `BeginMotion` for the drag preview. Unsubscribe when the editor closes. Use `editor.FinishTool(preserveSelection: true)` to return to Select without changing the inspector.
+
 ## Run background work
+
+For a new document, call `await editor.LoadDocumentAsync((doc, token) => doc.Merge(Osm.Open(path)), token)` on the UI thread and pass the returned document to `Replace` after checking for unsaved work. The callback runs on a worker. Mark UI-independent geometry, relation and priority rules with `workerSafe: true` to apply them during initial indexing. If a provider requires UI access, the editor applies the rules during replacement instead.
+
+Use `map.ChangedSince(previousRevision, bounds)` to check a cached region, then advance your recorded revision. A reset or expired history forces a refresh. `LabelLayout.Update(map, measure)` does this automatically. Supply `LabelSpacing` to control guard distance, coverage and collision spacing.
+
 
 ```csharp
 plugin.CommandAsync(plugin.Id + ".count", async (editor, token) =>
@@ -764,7 +778,7 @@ A service is an object that one plugin shares with another in the same window. A
 
 Look up services in `Starting` or later. A required dependency starts first. With optional cycles, wait until `Ready` if you need both plugins to finish initialization. Unsubscribe from service events in `Closed`.
 
-- The default `ISnappingService` implementation comes from Editing and observes snapping preferences and bypass keys.
+- The Snapping plugin supplies `ISnappingService`. Editing uses the selected provider when placing and dragging vertices. Without a provider, placement is free. `SnapQuery` uses world coordinates and a world radius. Exclude the moving node or extending way using `Moving` and `Extending`. Return a `SnapHit` with an existing node and segment zero, or a projected position on a way with the index of the second vertex. Implement `CreateSettings` to place a control in Editing settings. Editing owns all document changes.
 - `IPresetSource` comes from Presets. Read its nullable `Catalog` and subscribe to `Changed` for updates. Tags sets `PickerAnchor` while the Feature type button is attached. Without an anchor the dropdown opens at the map surface.
 
 ### Keep form input safe
@@ -815,21 +829,18 @@ plugin.MapStyle("review.ferries", 100, (shape, style) =>
         : style);
 ```
 
-If you just need to adjust labels or geometry, you can reuse the existing rendering passes. This example removes label candidates while keeping the default fills and strokes.
+Use a style rule to suppress label candidates. An observer can collect statistics without wrapping the mesh builder.
 
 ```csharp
-plugin.On(EditorEvent.Starting, editor =>
-{
-    var build = editor.Map.BuildMesh;
-    editor.Map.BuildMesh = (cell, shapes) =>
-    {
-        var mesh = build(cell, shapes);
-        return mesh with { Labels = [] };
-    };
-});
+plugin.MapStyle("review.hide-text", 100, (_, style) => style with { Label = null });
+long triangles = 0;
+plugin.MeshObserver("review.stats", (_, mesh) =>
+    System.Threading.Interlocked.Add(ref triangles, mesh.Fills.Length / 3));
 ```
 
-Capture the previous function before assigning your own. Calling `editor.Map.BuildMesh` inside its replacement would call the replacement again. The editor builds many cells at once on worker threads. Only use the supplied data and thread-safe state. For style changes after startup, call `editor.Doc.Index.InvalidateAll()` and then `editor.Map.Rebuild(editor.Doc.Index)` on the UI thread.
+Use `plugin.MeshBuilder("review.geometry", (cell, shapes) => Mesh.Build(cell, shapes, style))` to replace geometry generation. Capture the style resolver on the UI thread before rendering. The host resolves contributions after initialization. Use `plugin.MeshBuilder("review.geometry", editor => { var paint = editor.StyleResolver(); return (cell, shapes) => Mesh.Build(cell, shapes, paint); })` to capture services before Ready. Builders can run concurrently on workers and synchronously for previews. Keep previews cheap. The last distinct builder takes precedence, with earlier IDs available on failure. Reusing an ID replaces it. Use `RemoveMeshBuilder(id)` to suppress one. Repeated failures suspend a builder until retry. Observers run on workers after successful cell builds, never for previews. Cancellation skips pending observers. The editor drains running callbacks before plugin teardown. Rebuilds requested during startup are dispatched after Ready. Treat the mesh as immutable and keep UI access out of both callbacks. Use `RemoveMeshObserver(id)` to suppress an earlier observer. The scheduler prioritizes visible cells, coalesces edits and publishes completed cells incrementally. On failure it preserves the last successful cell. Use **Retry callbacks** in plugin settings to retry suspended work.
+
+For style changes after startup, call `editor.Doc.Index.InvalidateAll()` and then `editor.Map.Rebuild(editor.Doc.Index)` on the UI thread. Set `FeatureStyle.BandPadding` in world units for open or inverted area ribbons. `new LabelLayout(eligible)` accepts a predicate on label and zoom. The default permits all candidates. Display supplies the standard text and zoom limits.
 
 To temporarily replace map features with an overlay, keep the handle returned by `editor.Doc.Index.HideShapes(keys)`. Call `editor.Map.Rebuild(editor.Doc.Index)` after hiding and again after disposing the handle. Only affected cells need rebuilding. Their `CellShapes` snapshots omit the keys until all handles covering them are disposed. Picking and document data stay available. Include any dependent ways and relations you want to replace. Overlays reading the index directly can check `editor.Doc.Index.IsHidden(key)` before drawing.
 
@@ -894,11 +905,11 @@ plugin.Overlay("review.marker", 350, (e, dc) =>
 
 Lower orders draw first. The defaults are `editing.selection` at 175, `vector.icons` at 185, `display.labels` at 200, `editing.draft` at 400 and `navigation.scale` at 500. Node pins and labels draw above hover and selection highlights. Reuse an ID to replace a layer or call `plugin.RemoveOverlay(id)`.
 
-To measure overlay cost, set `ATLASFORGE_BENCHMARK_OSM` to the absolute path of an uncompressed OSM XML extract with a `bounds` element. Run the Release DLL from a writable scratch directory with `--smoke --benchmark --profile-overlays`. The default zoom is 17.6. Add `--wide` for 15.5 or `--detail` for 18.4. The diagnostic writes `preview.png` and appends timings to `results.txt`.
+To measure overlay cost, set `ATLASFORGE_BENCHMARK_OSM` to the absolute path of an uncompressed OSM XML extract with a `bounds` element. Build `tests/AtlasForge.Diagnostics` in Release. Run `bin/diagnostics/Release/net10.0/AtlasForge.Diagnostics.dll` from a writable scratch directory with `--smoke --benchmark --profile-overlays`. The default zoom is 17.6. Add `--wide` for 15.5 or `--detail` for 18.4. The diagnostic writes `preview.png` and appends timings to `results.txt`.
 
 Recording times cover each drawing callback on the UI thread. To include the cost of rendering its commands, repeat the same pan with `--skip-overlay=vector.icons` or another overlay ID and compare frame intervals. Repeat the flag to skip several overlays. This diagnostic keeps GL passes and plugin settings unchanged. Use `--smoke --benchmark` without profiling for a final comparison through the normal overlay dispatcher.
 
-Add `--sweep` to pan 240 logical pixels to either side over four cycles. This exercises repeated placement and node updates over 240 intervals. Add `--long-pan` alongside `--sweep` for 20 cycles (1,200 intervals) to catch delayed collections. The log includes approximate process allocations, allocations on the frame callback thread, collection counts for generations 0/1/2 and peak and total GC pause times. For a dense synthetic scene, unset `ATLASFORGE_BENCHMARK_OSM` and use `--smoke --benchmark --stress --dense --sweep` to include 3,600 named points. Each benchmark overwrites `intervals.csv` with one frame interval in milliseconds per line in capture order. The first-frame log reports time from `Main` to the first nonempty GL frame and cumulative process allocations and GC pauses up to that point. The pan counters start at that same frame. Compare mesh readiness and the first ten intervals as well as the later maximum and counts above 16.67 and 33.33 ms.
+Add `--sweep` to pan 240 logical pixels to either side over four cycles. This exercises repeated placement and node updates over 240 intervals. Add `--long-pan` alongside `--sweep` for 20 cycles (1,200 intervals) to catch delayed collections. The log includes approximate process allocations, allocations on the frame callback thread, collection counts for generations 0/1/2 and peak and total GC pause times. For a dense synthetic scene, unset `ATLASFORGE_BENCHMARK_OSM` and use `--smoke --benchmark --stress --dense --sweep` to include 3,600 named points. Each benchmark overwrites `intervals.csv` with one frame interval in milliseconds per line in capture order. The first-frame log reports time from `Main` to the first nonempty GL frame. Pan counters start once the full scene is ready. Compare mesh readiness and the first ten intervals as well as the later maximum and counts above 16.67 and 33.33 ms.
 
 Pass an optional `pick` callback to `Overlay` or `RegisterOverlay` to make a decoration selectable. Return a feature key only where the decoration is visible. Return null to let lower layers respond. Replacing, removing or disposing the overlay also removes its hit test. Tools can call `editor.PickOverlay(position)` to query in reverse drawing order, optionally filtering by `Kind`. Editing checks overlays before geometry in Select mode and keeps snapping independent.
 
@@ -928,7 +939,7 @@ plugin.MapStyle("review.roads", 100, (shape, style) =>
         : style);
 ```
 
-Rules run concurrently on mesh workers. Keep them free of UI access. Colors are RGB integers. Use `Fill` for areas, `Point` and `Size` for nodes, and `Label` and `Priority` for text. Set `Label` to null to hide it. Use `RemoveMapStyle(id)` to remove a rule. If you supply your own mesh builder, capture `var style = editor.StyleResolver();` once and call `Mesh.Build(cell, shapes, style)`. Without VectorMap, a renderer can install its own `BuildMesh` callback.
+Rules run concurrently on mesh workers. Keep them free of UI access. Colors are RGB integers. Use `Fill` for areas, `Point` and `Size` for nodes, and `Label` and `Priority` for text. Set `Label` to null to hide it. Use `RemoveMapStyle(id)` to remove a rule. If you supply your own mesh builder, capture `var style = editor.StyleResolver();` once and call `Mesh.Build(cell, shapes, style)`. Without VectorMap, a renderer can register its own `MeshBuilder`.
 
 ### Add a ribbon pattern
 
@@ -952,8 +963,8 @@ For stitched multipolygons the rule receives a shape with the relation's tags, t
 
 See [the source interfaces](src/Desktop/Plugins/MapSources.cs) and [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs). Register an implementation using `plugin.DataSource(source)` or `plugin.TileSource(tiles)` in `Configure`. Each has one active provider per window. The last registration of each type is the initial choice. Users can switch providers from View. Use `LoadAfter("live")` to replace the defaults. `GetServices<IDataSource>()` lists providers by plugin ID.
 
-- For explicit OSM requests use `MapRequests.Shared.Fetch(worldBounds, token)` or `FetchObject(key, token)` on a worker, then call `editor.MergeAsync(items, token)` on the UI thread. Capture the document lifetime before starting. Both operations share request spacing and server cooldowns across windows. Only opt into `subdivide: true` to retry oversized regions as smaller requests, as Live does for tiles.
-- Live provides the optional `atlas.feature-loading` capability at version 1.0.0. Declare `OptionalCapability("atlas.feature-loading", ">=1.0.0 <2.0.0")` and resolve `editor.GetCapability<IFeatureLoader>(plugin.Id, "atlas.feature-loading")`. On a connected map with the active source online, call `await loader.LoadAsync(key, editor.DocumentLifetime)` on the UI thread for a published object. For example, a bookmark plugin can load a saved way by ID before selecting it. The provider merges available geometry without replacing local data. Check for missing dependencies before fitting the view. Live uses the same queue and cooldown as map downloads.
+- For explicit OSM requests use `MapRequests.Shared.Fetch(worldBounds, token)` or `FetchObject(key, token)` on a worker, then call `editor.MergeAsync(items, token)` on the UI thread. Capture the document lifetime before starting. Both operations share request spacing and server cooldowns across windows. Cancellation leaves accepted batches visible. Only opt into `maxSubdivisionDepth: 2` to retry oversized regions as smaller requests, as Live does for tiles.
+- Live provides the optional `atlas.feature-loading` capability at version 1.0.0. Declare `OptionalCapability("atlas.feature-loading", ">=1.0.0 <2.0.0")` and resolve `editor.GetCapability<IFeatureLoader>(plugin.Id, "atlas.feature-loading")`. To follow the source selected in View, use `editor.DataSourceId is { } id ? editor.GetService<IFeatureLoader>(id) : null` and resolve again after `SourceChanged`. Relations uses this lookup for missing relation members and refreshes links as local or live availability changes. On a connected map with the active source online, call `await loader.LoadAsync(key, editor.DocumentLifetime)` on the UI thread for a published object. For example, a bookmark plugin can load a saved way by ID before selecting it. The provider merges available geometry without replacing local data. Check for missing dependencies before fitting the view. Live uses the same queue and cooldown as map downloads.
 - `IDataSource` receives view updates. Set `editor.IsLocal = false` when starting a connected map. Respect `IsLocal` and `Online` before requesting data. Use `MergeAsync` on the UI thread, cancel outstanding requests in `Reset` on document replacement, and release timers and network resources in `Closed`.
 - `IDataSource.CaptureCoverage()` returns a snapshot predicate for projected positions with fully loaded data. Capture on the UI thread and make the predicate safe to call from a worker without I/O. Return null if unknown. For example, a statistics plugin can omit unobserved cells when calculating feature density.
 - Independent layers manage their own network settings. Live data pauses editable OSM requests. Overview tiles and Satellite continue to load in their respective zoom ranges. Use `Network.Create(maxConnectionsPerServer)` for a provider-specific connection limit and bound concurrent requests separately for HTTP/2.
@@ -1060,7 +1071,7 @@ Each bundled folder contains a project and a [manifest](src/Desktop/Plugins/Bund
 dotnet build src/Desktop/Plugins/Bundled/Editing/Editing.csproj -c Release
 ```
 
-The result is `src/Desktop/Plugins/Bundled/Editing/bin/Release/net10.0/AtlasForge.Bundled.Editing.dll`. The application build copies all fourteen DLLs to `Bundled/` beside the executable. Publish keeps this directory external even with `PublishSingleFile=true`. Distribute the directory with the executable. The app recognizes installed bundled files from a fixed list. Additional plugins belong in the user import flow.
+The result is `src/Desktop/Plugins/Bundled/Editing/bin/Release/net10.0/AtlasForge.Bundled.Editing.dll`. The application build copies the bundled DLLs to `Bundled/` beside the executable. Publish keeps this directory external even with `PublishSingleFile=true`. Distribute the directory with the executable. The app recognizes installed bundled files from a fixed list. Additional plugins belong in the user import flow.
 
 A bundled plugin can also be installed as an import in a host without that bundled copy. To run a fork alongside an installed copy, give the fork a distinct manifest ID and assembly name. Disable the original when both would handle the same events. Rebuild old plugins against `AtlasForge.PluginApi` and add a manifest. Replace direct collection writes with transactions, history stack reads with counts and assignments to Doc with Replace. Use ActivateTool for tool changes.
 
@@ -1073,7 +1084,17 @@ Use `plugin.EmbeddedShader(GetType().Assembly, "line")` with resources named `At
 | Live | `live` | — |
 | Navigation | `navigation` | `live` |
 | Search | `search` | `live` |
-| Editing | `editing` | `atlas.feature-loading` (Live) |
+| Editing | `editing` | `atlas.snapping`, `atlas.area-style` |
+| Transform (requires `editing`) | `transform` | — |
+| Refinement (requires `editing`) | `refinement` | — |
+| Clipboard (requires `editing`) | `clipboard` | — |
+| AreaTools (requires `editing`) | `area.tools` | — |
+| GeometryTools (requires `editing`) | `geometry.tools` | — |
+| Topology (requires `editing`) | `topology` | — |
+| Relations | `relations` | Active map source's `IFeatureLoader` |
+| Validation | `validation` | `presets` |
+| ValidationPanel | `validation.panel` | Registered validation rules |
+| Snapping | `snapping` | — |
 | Buildings (requires `editing`) | `buildings` | `presets` |
 | Tags | `tags` | `presets` |
 | Presets | `presets` | — |
@@ -1095,7 +1116,16 @@ The editor supplies the window, map surface, document, selection, settings shell
 | [Navigation](src/Desktop/Plugins/Bundled/Navigation/NavigationPlugin.cs) | Pan, zoom, world view and overview gestures |
 | [Search](src/Desktop/Plugins/Bundled/Search/SearchPlugin.cs) | [Local tag search](README.md#search-loaded-data) and selection via `search.local` (Ctrl+F, `search.local.button` in ViewMenu). The `search.local.history` preference stores the draft, options and 20 recent queries. Photon autocomplete, recent places and fitting worldwide results via `search.open` (Ctrl+Shift+F) |
 | [Buildings](src/Desktop/Plugins/Bundled/Buildings/BuildingsPlugin.cs) | Building mode, drawing defaults, alignment, rectangle unions and configurations |
-| [Editing](src/Desktop/Plugins/Bundled/Editing/EditingPlugin.cs) | Drawing, snapping, dragging, deletion, undo and redo |
+| [Editing](src/Desktop/Plugins/Bundled/Editing/EditingPlugin.cs) | Drawing, node dragging, selection, previews, deletion, undo and redo |
+| [Transform](src/Desktop/Plugins/Bundled/Transform/TransformPlugin.cs) | Move selections, rotate, reflect, nudge and scale |
+| [Refinement](src/Desktop/Plugins/Bundled/Refinement/RefinementPlugin.cs) | Refine ways and adjust segments |
+| [Clipboard](src/Desktop/Plugins/Bundled/Clipboard/ClipboardPlugin.cs) | Copy, paste and duplicate geometry |
+| [Reshape tools](src/Desktop/Plugins/Bundled/GeometryTools/GeometryToolsPlugin.cs) | Square, straighten, circularize, distribute and draw arcs |
+| [Area tools](src/Desktop/Plugins/Bundled/AreaTools/AreaToolsPlugin.cs) | Split, clip, subtract, intersect and update multipolygons |
+| [Topology](src/Desktop/Plugins/Bundled/Topology/TopologyPlugin.cs) | Joins, splits, intersections, disconnect, reverse and replace membership |
+| [Relations](src/Desktop/Plugins/Bundled/Relations/RelationsPlugin.cs) | Browse relations, edit members and navigate missing references |
+| [Snapping](src/Desktop/Plugins/Bundled/Snapping/SnappingPlugin.cs) | Node and segment targeting for drawing and dragging |
+| [ValidationPanel](src/Desktop/Plugins/Bundled/ValidationPanel/ValidationPanel.cs) | Issue list, incremental checks and full scans |
 | [Tags](src/Desktop/Plugins/Bundled/Tags/TagsPlugin.cs) | Single-feature tag form (tags), group editor (tags.multiple), validation, connected ways and pending edits |
 | [Presets](src/Desktop/Plugins/Bundled/Presets/PresetsPlugin.cs) | Catalog, preset picker, updates and notifications to the tag form |
 | [Vector map](src/Desktop/Plugins/Bundled/VectorMap/VectorMapPlugin.cs) | Building priority, polygon and stroke shaders, visible chunks, vertex buffers and draw calls |
@@ -1103,25 +1133,38 @@ The editor supplies the window, map surface, document, selection, settings shell
 | [Imagery](src/Desktop/Plugins/Bundled/Imagery/ImageryPlugin.cs) | Satellite textures, shaders, alignment, controls, credits and cleanup |
 | [Shortcuts](src/Desktop/Plugins/Bundled/Shortcuts/ShortcutsPlugin.cs) | Shortcut preferences, key editor and gesture list |
 
-<a id="verify-all-eleven-plugins-against-the-packaged-sdk"></a>
+### Measure performance
 
-<a id="verify-all-twelve-plugins-against-the-packaged-sdk"></a>
+Build `tests/AtlasForge.Diagnostics` in Release. From a scratch directory such as `bin/verify-ui`, run the following workloads separately. Each appends to `results.txt`.
 
-### Verify all fourteen plugins against the packaged SDK
+```sh
+dotnet ../diagnostics/Release/net10.0/AtlasForge.Diagnostics.dll --test --scale
+dotnet ../diagnostics/Release/net10.0/AtlasForge.Diagnostics.dll --smoke --benchmark --dense
+dotnet ../diagnostics/Release/net10.0/AtlasForge.Diagnostics.dll --smoke --benchmark --large-area --sweep
+```
+
+Forced collections in the scale and workflow runs estimate managed retention. The scale run separates feature storage from document and index overhead. The workflow reports mesh array sizes and document liveness after replacement. GPU memory and native allocations are outside these figures.
+
+The headless run measures generation and indexing up to one million nodes, selection analysis, staging a 10,000-way join, committing and undo. Use `--smoke --workflow` for a separate 1,000-way menu paint and join through the first updated map frame. Benchmark logs separate first draw, viewport completion, full-scene sampling and UI timer gaps. The GPU runs exercise dense geometry and a 1,600-edge polygon around the viewport. Unset `ATLASFORGE_BENCHMARK_OSM` to use synthetic data. Compare repeated runs on the same GPU and viewport.
+
+### Verify bundled plugins against the packaged SDK
 
 Build the Release app and [pack the SDK](#build-without-a-source-checkout) first. From the repository root run the following commands. The public build uses a separate output directory. Tags and Validation retain their optional references to the Presets project. The host API comes from NuGet.
 
 ```sh
 dotnet msbuild tests/PublicPlugins.proj -m:1 -warnaserror
+dotnet build tests/AtlasForge.Diagnostics -c Release -m:1 -warnaserror
 ```
 
-From a writable scratch directory such as `bin/verify-ui`, run the following command on a desktop with a GPU. Only use DLLs you built and trust. This test explicitly approves the fourteen DLLs from `bin/public-plugins` in a temporary profile.
+From a writable scratch directory such as `bin/verify-ui`, run the following command on a desktop with a GPU. Only use DLLs you built and trust. This test explicitly approves the bundled DLLs from `bin/public-plugins` in a temporary profile.
 
 ```sh
-dotnet ../Release/net10.0/AtlasForge.dll --smoke --presets --detail --imports --sdk-plugins
+dotnet ../diagnostics/Release/net10.0/AtlasForge.Diagnostics.dll --smoke --presets --detail --imports --sdk-plugins
 ```
 
-Check the end of `results.txt` for `All 14 plugins ran and stopped as imports.` Omit `--sdk-plugins` to test the DLLs shipped with the app.
+Check the end of `results.txt` for the number of plugins that ran and stopped as imports. Omit `--sdk-plugins` to test the DLLs shipped with the app.
+
+Run `dotnet ../diagnostics/Release/net10.0/AtlasForge.Diagnostics.dll --smoke --examples` from the same directory to load only [NodeHalo](tests/SdkExamples/NodeHalo/NodeHalo.cs), [CenterNode](tests/SdkExamples/CenterNode/CenterNode.cs) and [PixelGrid](tests/SdkExamples/PixelGrid/PixelGrid.cs). These examples reference the packaged SDK directly. The check verifies a selectable overlay, a single undoable edit and a grid drawn by a custom GL pass.
 
 ## Replace a built-in action
 

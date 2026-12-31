@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
 
@@ -8,12 +10,14 @@ internal sealed class PluginSettingsPage
 {
     readonly Editor editor;
     readonly PluginStore store;
-    readonly StackPanel list = Col(8);
+    readonly StackPanel list = Col(3);
     readonly StackPanel review = Col(6);
     readonly TextBox link = Field("https://host/owner/repo.git");
     readonly TextBlock feedback = Note("");
     readonly StackPanel actions;
+    readonly Grid gitImport;
     readonly List<PluginRow> rows = [];
+    readonly List<(string Capability, Grid Row, ComboBox Picker)> selectors = [];
     bool updating;
 
     record PluginRow(
@@ -31,11 +35,34 @@ internal sealed class PluginSettingsPage
         this.editor = editor;
         store = editor.store;
         feedback.Text = store.Warning ?? "";
+        feedback.IsVisible = feedback.Text.Length > 0;
         feedback.Foreground = Warn;
-        actions = Row(
+        gitImport = Columns("*,Auto", link, Btn("Import", async () => await ImportAsync(true), accent: true));
+        gitImport.ColumnSpacing = 8;
+        gitImport.IsVisible = false;
+        ToolTip.SetTip(link, "HTTPS repository with one DLL or .afplugin package at its root");
+        actions = Col(
             8,
-            Btn("Import Git repo", async () => await ImportAsync(true), "plus"),
-            Btn("Choose plugin", async () => await ImportAsync(false), "open")
+            Row(
+                8,
+                Btn(
+                    "Import file",
+                    async () => await ImportAsync(false),
+                    "open",
+                    "Choose a DLL or .afplugin package"
+                ),
+                Btn(
+                    "Import from Git",
+                    () =>
+                    {
+                        gitImport.IsVisible = !gitImport.IsVisible;
+                        if (gitImport.IsVisible)
+                            link.Focus();
+                    },
+                    "plus"
+                )
+            ),
+            gitImport
         );
         review.DetachedFromVisualTree += (_, _) =>
         {
@@ -54,21 +81,13 @@ internal sealed class PluginSettingsPage
     public Control Build()
     {
         Refresh();
-        return Col(
-            12,
-            Section("Import a plugin"),
-            Note(
-                "Choose a compiled plugin or enter an HTTPS Git repository with one DLL or .afplugin archive at its root. Imports start disabled."
-            ),
-            link,
-            actions,
-            feedback,
-            Note(
-                "Only enable plugins you trust. Plugins run with full access to your account and files. Faulty shaders can stall the GPU. Restart AtlasForge to apply changes."
-            ),
-            review,
-            list
-        );
+        return Col(10, actions, feedback, review, list);
+    }
+
+    void Feedback(string? message)
+    {
+        feedback.Text = message ?? "";
+        feedback.IsVisible = !string.IsNullOrEmpty(message);
     }
 
     static void Reveal(Control control) =>
@@ -81,11 +100,21 @@ internal sealed class PluginSettingsPage
     {
         review.Children.Clear();
         rows.Clear();
+        selectors.Clear();
         list.Children.Clear();
         AddProviderSelectors();
-        foreach (var group in store.Entries.GroupBy(e => e.Bundled))
+        foreach (
+            var group in store
+                .Entries.OrderBy(e => e.Bundled)
+                .ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
+                .GroupBy(e => e.Bundled)
+        )
         {
             list.Children.Add(Section(group.Key ? "Bundled" : "Imported"));
+            if (!group.Key)
+                list.Children.Add(
+                    Note("Only enable plugins you trust. They can access your files and stall the GPU.")
+                );
             foreach (var entry in group)
                 AddPluginRow(entry);
         }
@@ -98,6 +127,8 @@ internal sealed class PluginSettingsPage
         try
         {
             var plan = new PluginPlan(store.Entries);
+            foreach (var (capability, row, picker) in selectors)
+                UpdateProvider(plan, capability, row, picker);
             foreach (var row in rows)
                 UpdateRow(row, plan);
         }
@@ -109,7 +140,7 @@ internal sealed class PluginSettingsPage
 
     void Change(PluginEntry entry, bool enable)
     {
-        feedback.Text = "";
+        Feedback(null);
         review.Children.Clear();
         IReadOnlyList<PluginEntry> changes;
         try
@@ -118,7 +149,7 @@ internal sealed class PluginSettingsPage
         }
         catch (InvalidOperationException ex)
         {
-            feedback.Text = ex.Message;
+            Feedback(ex.Message);
             Reveal(feedback);
             UpdateAll();
             return;
@@ -131,7 +162,7 @@ internal sealed class PluginSettingsPage
 
     void Save(IReadOnlyList<PluginEntry> changes, bool enable)
     {
-        feedback.Text = store.SetEnabled(changes, enable) ?? "";
+        Feedback(store.SetEnabled(changes, enable));
         review.Children.Clear();
         list.IsEnabled = actions.IsEnabled = true;
         UpdateAll();
@@ -185,59 +216,121 @@ internal sealed class PluginSettingsPage
     void AddProviderSelectors()
     {
         foreach (
-            var capability in store.Entries.SelectMany(e => e.Manifest.Capabilities.Keys).Distinct().Order()
+            var capability in store
+                .Entries.SelectMany(e => e.Manifest.Capabilities.Keys)
+                .Concat(store.Preferences.Select(p => p.Capability))
+                .Distinct()
+                .Order()
         )
         {
-            var providers = store
-                .Entries.Where(e => e.Manifest.Capabilities.ContainsKey(capability))
-                .ToArray();
-            list.Children.Add(Note("Provider for " + capability));
-            var picker = new ComboBox
-            {
-                ItemsSource = new[] { "Automatic" }
-                    .Concat(
-                        providers.Select(e => $"{e.Name} ({e.Id}) · {e.Manifest.Capabilities[capability]}")
-                    )
-                    .ToList(),
-                SelectedIndex = Array.FindIndex(providers, e => e.Preferred.Contains(capability)) + 1,
-            };
+            var name = capability.StartsWith("atlas.", StringComparison.Ordinal)
+                ? System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(
+                    capability[6..].Replace('-', ' ')
+                )
+                : capability;
+            var picker = new ComboBox { MaxWidth = 270 };
             picker.SelectionChanged += (_, _) =>
             {
-                if (updating || picker.SelectedIndex < 0)
+                if (updating || picker.SelectedItem is not ComboBoxItem { IsEnabled: true } choice)
                     return;
-                feedback.Text = store.SelectProvider(
-                    capability,
-                    picker.SelectedIndex == 0 ? null : providers[picker.SelectedIndex - 1]
-                ) ?? "";
+                Feedback(store.SelectProvider(capability, choice.Tag as PluginEntry));
                 UpdateAll();
             };
-            list.Children.Add(picker);
+            ToolTip.SetTip(picker, capability);
+            Avalonia.Automation.AutomationProperties.SetName(picker, name + " provider");
+            var row = Columns("*,Auto", T(name + " provider"), picker);
+            selectors.Add((capability, row, picker));
+            list.Children.Add(row);
         }
+    }
+
+    void UpdateProvider(PluginPlan plan, string capability, Grid row, ComboBox picker)
+    {
+        var preferredId = store.Preferences.FirstOrDefault(p => p.Capability == capability).Id;
+        var providers = plan.Choices(capability).ToArray();
+        row.IsVisible = providers.Length > 1 || preferredId != null;
+        if (!row.IsVisible)
+            return;
+        var choices = new List<ComboBoxItem> { new() { Content = "Automatic" } };
+        var selected = 0;
+        foreach (var provider in providers)
+        {
+            if (provider.Id == preferredId)
+                selected = choices.Count;
+            var label = providers.Any(p => p != provider && p.Name == provider.Name)
+                ? $"{provider.Name} ({provider.Id})"
+                : provider.Name;
+            choices.Add(new() { Content = label, Tag = provider });
+        }
+        if (preferredId != null && selected == 0)
+        {
+            var entry = store.Entries.FirstOrDefault(e => e.Id == preferredId);
+            var status =
+                entry != null && plan.Errors.ContainsKey(entry)
+                    ? "blocked · Automatic"
+                    : "unavailable · Automatic";
+            selected = choices.Count;
+            choices.Add(new() { Content = $"{entry?.Name ?? preferredId} ({status})", IsEnabled = false });
+        }
+        picker.ItemsSource = choices;
+        picker.SelectedIndex = selected;
     }
 
     void AddPluginRow(PluginEntry entry)
     {
-        var toggle = new CheckBox { Content = entry.Name, IsChecked = entry.Enabled };
+        var toggle = new CheckBox
+        {
+            IsChecked = entry.Enabled,
+            MinWidth = 0,
+            Width = 20,
+        };
+        Avalonia.Automation.AutomationProperties.SetName(toggle, entry.Name);
         var state = T("", 12, Muted);
         var manifest = entry.Manifest;
-        list.Children.Add(Columns("*,Auto", toggle, state));
-        list.Children.Add(
+        var details = Col(4);
+        details.IsVisible = false;
+        details.Margin = new(32, 0, 4, 10);
+        var arrow = Icon("chevron", Text);
+        var rotation = new RotateTransform(-90);
+        arrow.RenderTransform = rotation;
+        var more = Btn(
+            "",
+            () =>
+            {
+                details.IsVisible = !details.IsVisible;
+                rotation.Angle = details.IsVisible ? 0 : -90;
+            },
+            tip: $"Details for {entry.Name}",
+            flat: true
+        );
+        more.Content = Columns("*,Auto,Auto", T(entry.Name), state, arrow);
+        more.HorizontalAlignment = HorizontalAlignment.Stretch;
+        more.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        more.Resources["ButtonBackgroundPointerOver"] = Raised;
+        state.Margin = new(8, 0, 8, 0);
+        Avalonia.Automation.AutomationProperties.SetName(more, $"Details for {entry.Name}");
+        if (manifest.Description != "")
+        {
+            ToolTip.SetTip(toggle, manifest.Description);
+            details.Children.Add(Note(manifest.Description));
+        }
+        list.Children.Add(Columns("Auto,*", toggle, more));
+        list.Children.Add(details);
+        details.Children.Add(
             Note($"{entry.Id} · v{manifest.Version}" + (manifest.Author == "" ? "" : " · " + manifest.Author))
         );
         if (manifest.Api != "*")
-            list.Children.Add(Note($"Requires SDK {manifest.Api} · installed {PluginHost.ApiVersion}"));
+            details.Children.Add(Note($"Requires SDK {manifest.Api} · installed {PluginHost.ApiVersion}"));
         var contracts = editor
             .plugins.ServiceTypes.Where(type => editor.plugins.Provides(entry.Id, type))
             .Select(type => type.Name)
             .ToArray();
         if (contracts.Length > 0)
-            list.Children.Add(Note("Services · " + string.Join(", ", contracts)));
-        if (manifest.Description != "")
-            list.Children.Add(Note(manifest.Description));
+            details.Children.Add(Note("Services · " + string.Join(", ", contracts)));
         var requiredBy = Note("");
-        list.Children.Add(requiredBy);
+        details.Children.Add(requiredBy);
         var info = Note("");
-        list.Children.Add(info);
+        details.Children.Add(info);
         var failure = Note("");
         failure.Foreground = Warn;
         list.Children.Add(failure);
@@ -262,8 +355,9 @@ internal sealed class PluginSettingsPage
         var entry = row.Entry;
         var dependents = store
             .Entries.Where(e =>
-                e.Manifest.Dependencies.Any(d =>
-                    PluginPlan.Resolve(store.Entries, d, true) == entry && !d.Optional
+                e.Enabled
+                && e.Manifest.Dependencies.Any(d =>
+                    !d.Optional && (plan.Provider(d) ?? PluginPlan.Resolve(store.Entries, d, true)) == entry
                 )
             )
             .Select(e => e.Name)
@@ -278,11 +372,17 @@ internal sealed class PluginSettingsPage
             entry.Manifest.Dependencies.Select(dep => DescribeDependency(dep, plan))
         );
         row.Info.IsVisible = row.Info.Text != "";
-        row.Failure.Text = issue ?? entry.Error ?? "";
-        row.Retry.IsVisible = entry.Faults.Any();
-        foreach (var fault in entry.Faults)
-            row.Failure.Text +=
-                $"\n{fault.Contribution} ({fault.Count}{(fault.Suspended ? ", suspended" : "")}) {fault.Message}";
+        var faults = entry.Faults.ToArray();
+        row.Retry.IsVisible = faults.Length != 0;
+        var failure = issue ?? entry.Error;
+        var messages = new List<string>();
+        if (failure != null && !faults.Any(f => f.Message == failure))
+            messages.Add(failure);
+        foreach (var fault in faults)
+            messages.Add(
+                $"{fault.Contribution} ({fault.Count}{(fault.Suspended ? ", suspended" : "")}) {fault.Message}"
+            );
+        row.Failure.Text = string.Join("\n", messages);
         row.Failure.IsVisible = row.Failure.Text != "";
     }
 
@@ -294,14 +394,16 @@ internal sealed class PluginSettingsPage
             return "Failed";
         if (entry.Enabled != entry.Active)
             return entry.Enabled ? "On next start" : "Off next start";
-        return entry.Active ? "Active" : "Off";
+        return "";
     }
 
     string DescribeDependency(Dependency dep, PluginPlan plan)
     {
-        var provider = PluginPlan.Resolve(store.Entries, dep, true);
+        var provider = plan.Provider(dep) ?? PluginPlan.Resolve(store.Entries, dep, true);
         var status = ProviderStatus(dep, provider, plan);
-        return $"{(dep.Optional ? "Optional" : "Requires")} · {dep.Id} {dep.Range} · {provider?.Id} {status}";
+        var label = provider?.Name ?? dep.Id;
+        var contract = dep.Capability ? dep.Id + " " : "";
+        return $"{(dep.Optional ? "Optional" : "Requires")} · {label} · {contract}{dep.Range} · {status}";
     }
 
     static string ProviderStatus(Dependency dep, PluginEntry? provider, PluginPlan plan)
@@ -322,7 +424,7 @@ internal sealed class PluginSettingsPage
     async Task ImportAsync(bool git)
     {
         list.IsEnabled = actions.IsEnabled = false;
-        feedback.Text = "Importing…";
+        Feedback("Importing…");
         try
         {
             PluginEntry item;
@@ -344,19 +446,21 @@ internal sealed class PluginSettingsPage
                     );
                 if (files.Count == 0)
                 {
-                    feedback.Text = "";
+                    Feedback(null);
                     return;
                 }
                 using var stream = await files[0].OpenReadAsync();
                 item = await Task.Run(() => store.Install(stream));
             }
             store.Entries.Add(item);
-            feedback.Text = item.Name + " imported. Enable it below if you trust its source.";
+            Feedback(item.Name + " imported and disabled.");
+            gitImport.IsVisible = false;
+            link.Text = "";
             Refresh();
         }
         catch (Exception ex)
         {
-            feedback.Text = "Import failed · " + ex.Message;
+            Feedback("Import failed · " + ex.Message);
         }
         finally
         {

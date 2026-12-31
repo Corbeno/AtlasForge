@@ -7,6 +7,45 @@ namespace AtlasForge;
 
 partial class Editor
 {
+    readonly HashSet<Task> imports = [];
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<Document, object> indexed = new();
+
+    /// <summary>Call on the UI thread to populate a new document on a worker. Await before Replace.
+    /// Active rules are applied during indexing when all classification providers support worker execution.
+    /// The loader must not access controls or the editor's current document.</summary>
+    public async Task<Document> LoadDocumentAsync(
+        Action<Document, CancellationToken> load,
+        CancellationToken token = default
+    )
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(DocumentLifetime, token);
+        var doc = new Document();
+        var prepared = runtimeReady && plugins.CanIndexOnWorker;
+        if (prepared)
+        {
+            plugins.BindRules(doc);
+            indexed.Add(doc, doc);
+        }
+        var task = Task.Run(() => load(doc, linked.Token), linked.Token);
+        imports.Add(task);
+        try
+        {
+            await task;
+            linked.Token.ThrowIfCancellationRequested();
+            return doc;
+        }
+        finally
+        {
+            imports.Remove(task);
+        }
+    }
+
+    async Task FinishImports()
+    {
+        // LoadDocumentAsync delivers failures to the caller. Only wait for resource ownership here.
+        await Task.WhenAll(imports).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
     /// <summary>Shows a confirmation dialog owned by this editor.</summary>
     /// <param name="title">Window title and heading.</param>
     /// <param name="message">What the user needs to know before deciding.</param>
@@ -81,7 +120,11 @@ partial class Editor
         Doc.Changed -= DocumentUpdated;
         plugins.EndLifetime(true);
         Doc = doc;
-        plugins.BindRules(Doc);
+        if (!indexed.Remove(doc))
+        {
+            plugins.BindRules(Doc);
+            Doc.Index.InvalidateAll();
+        }
         lastDetail = null;
         Selection = [];
         Doc.Changed += DocumentUpdated;

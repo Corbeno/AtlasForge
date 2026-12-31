@@ -20,7 +20,10 @@ public sealed class UiIcon
     /// <summary>Use a shared icon by file name without the extension.</summary>
     public static implicit operator UiIcon(string id) => new(id);
 
-    internal StreamGeometry Geometry() => Data == null ? IconAssets.Geometry(Id) : StreamGeometry.Parse(Data);
+    StreamGeometry? geometry;
+
+    internal StreamGeometry Geometry() =>
+        geometry ??= Data == null ? IconAssets.Geometry(Id) : StreamGeometry.Parse(Data);
 }
 
 internal static class IconAssets

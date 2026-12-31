@@ -51,8 +51,6 @@ public sealed partial class MapRenderer : OpenGlControlBase
 
     /// <summary>Set up passes before the map is shown. Use PluginBuilder for plugin registrations.</summary>
     public RenderPipeline Pipeline { get; set; } = new();
-    readonly Dictionary<Cell, long> ticket = new();
-    long serial;
     GL gl = null!;
     bool ready;
     bool gles;
@@ -62,9 +60,27 @@ public sealed partial class MapRenderer : OpenGlControlBase
     readonly Dictionary<string, ShaderSource> inlineFallbacks = new();
     readonly List<ActivePass> passes = new();
 
-    sealed record ActivePass(RenderStep Step, IRenderPass Pass, uint Vao)
+    sealed class ActivePass(RenderStep step)
     {
+        public RenderStep Step => step;
+        public IRenderPass? Pass;
+        public uint Vao;
         public bool Failed;
+    }
+
+    void CreatePass(ActivePass p)
+    {
+        try
+        {
+            p.Pass = p.Step.Create() ?? throw new InvalidOperationException("Missing render pass instance");
+            p.Vao = gl.GenVertexArray();
+            p.Failed = false;
+        }
+        catch (Exception ex)
+        {
+            p.Failed = true;
+            Report(p.Step.OnFailure ?? p.Step.Failed, ex);
+        }
     }
 
     /// <summary>Create the drawing passes and programs for a new OpenGL context.</summary>
@@ -79,16 +95,12 @@ public sealed partial class MapRenderer : OpenGlControlBase
             Log?.Invoke($"{Device} / {version}");
             foreach (var step in Pipeline.Passes.Values.OrderBy(step => step.Order))
             {
-                try
-                {
-                    var pass = step.Create()
-                        ?? throw new InvalidOperationException("Missing render pass instance");
-                    passes.Add(new(step, pass, gl.GenVertexArray()));
-                }
-                catch (Exception ex)
-                {
-                    Report(step.Failed, ex);
-                }
+                var p = new ActivePass(step);
+                passes.Add(p);
+                if (step.Paused?.Invoke() == true)
+                    p.Failed = true;
+                else
+                    CreatePass(p);
             }
             ReplacePrograms();
 #if DEBUG
@@ -185,21 +197,7 @@ public sealed partial class MapRenderer : OpenGlControlBase
 #endif
         ready = false;
         foreach (var p in passes)
-        {
-            try
-            {
-                if (lost)
-                    p.Pass.ContextLost();
-                else
-                    p.Pass.Release(gl);
-            }
-            catch (Exception ex)
-            {
-                Report(p.Step.Failed, ex);
-            }
-            if (!lost)
-                gl.DeleteVertexArray(p.Vao);
-        }
+            ReleasePass(p, lost);
         passes.Clear();
         if (!lost)
             foreach (var program in programs.Values)
@@ -259,7 +257,12 @@ public sealed partial class MapRenderer : OpenGlControlBase
         var frame = new RenderFrame(gl, this, (uint)fb, w, h, gles, programs);
         foreach (var p in passes)
         {
-            if (p.Failed || !p.Step.Shaders.All(programs.ContainsKey))
+            if (p.Failed && p.Step.Paused?.Invoke() == false)
+            {
+                ReleasePass(p, false);
+                CreatePass(p);
+            }
+            if (p.Failed || p.Pass == null || !p.Step.Shaders.All(programs.ContainsKey))
                 continue;
             BindTarget(fb, w, h, p.Vao);
             try
@@ -269,7 +272,7 @@ public sealed partial class MapRenderer : OpenGlControlBase
             catch (Exception ex)
             {
                 p.Failed = true;
-                Report(p.Step.Failed, ex);
+                Report(p.Step.OnFailure ?? p.Step.Failed, ex);
             }
         }
         BindTarget(fb, w, h, 0);
@@ -280,6 +283,25 @@ public sealed partial class MapRenderer : OpenGlControlBase
             gl.Finish();
             inspect(w, h, (uint)gl.GetError(), () => Capture(w, h));
         }
+    }
+
+    void ReleasePass(ActivePass p, bool lost)
+    {
+        try
+        {
+            if (lost)
+                p.Pass?.ContextLost();
+            else
+                p.Pass?.Release(gl);
+        }
+        catch (Exception ex)
+        {
+            Report(p.Step.Failed, ex);
+        }
+        if (!lost && p.Vao != 0)
+            gl.DeleteVertexArray(p.Vao);
+        p.Vao = 0;
+        p.Pass = null;
     }
 
     unsafe byte[] Capture(int width, int height)

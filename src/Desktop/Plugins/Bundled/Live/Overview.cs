@@ -7,16 +7,15 @@ namespace AtlasForge.Rendering;
 /// <summary>Manages the low-zoom raster map. The Live plugin owns this instance.</summary>
 public sealed class Overview : IDisposable
 {
+    internal const int TileCacheSize = 192;
+    const int TileScheduleMs = 105;
     readonly Camera camera;
     readonly Action redraw;
     readonly Action<string> log;
     readonly Dictionary<Raster, RasterCache.Image> images = new();
     readonly Dictionary<Raster, CancellationTokenSource> requests = new();
     readonly HashSet<Raster> missed = new();
-    readonly DispatcherTimer timer = new()
-    {
-        Interval = TimeSpan.FromMilliseconds(RenderMetrics.TileScheduleMs),
-    };
+    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(TileScheduleMs) };
     readonly List<Raster> visible = new();
     bool active;
     internal bool Online { get; private set; }
@@ -96,7 +95,7 @@ public sealed class Overview : IDisposable
         Func<Raster, bool> noStore
     )
     {
-        var excess = cached.Count - Math.Max(RenderMetrics.TileCacheSize, visible.Count);
+        var excess = cached.Count - Math.Max(TileCacheSize, visible.Count);
         foreach (var key in cached)
             if (noStore(key) && !visible.Contains(key))
             {
@@ -157,7 +156,7 @@ public sealed class Overview : IDisposable
             images[key] = result;
             if (result.Expires <= DateTimeOffset.UtcNow)
                 missed.Add(key);
-            if (images.Count > Math.Max(RenderMetrics.TileCacheSize, visible.Count))
+            if (images.Count > Math.Max(TileCacheSize, visible.Count))
                 TrimCache();
             if (network && failures > 0 && DateTimeOffset.UtcNow >= retry)
             {

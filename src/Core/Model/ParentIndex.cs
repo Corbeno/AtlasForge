@@ -47,6 +47,8 @@ internal sealed class ParentIndex
             target.Add(entry.Single);
     }
 
+    internal bool HasParents(Key key) => entries.ContainsKey(key);
+
     internal IEnumerable<Key> Users(Key k)
     {
         if (!entries.TryGetValue(k, out var entry))
@@ -59,6 +61,17 @@ internal sealed class ParentIndex
     }
 
     internal int WayUses(long id) => entries.GetValueOrDefault(Key.N(id)).Visits;
+
+    internal bool IsJunction(Key key)
+    {
+        if (entries.GetValueOrDefault(key).Shared is not { } shared)
+            return false;
+        int ways = 0;
+        foreach (var parent in shared)
+            if (parent.Type == Kind.Way && ++ways == 2)
+                return true;
+        return false;
+    }
 
     internal bool HoverOnly(Key key, int uses, Document document)
     {

@@ -31,9 +31,9 @@ public static class Cartography
             : MapColors.Point;
         var size =
             s.IsArea ? 10
-            : vertex ? (s.Shared ? RenderMetrics.SharedVertexWidth : RenderMetrics.VertexWidth)
-            : f.Tags.ContainsKey("amenity") || f.Tags.ContainsKey("shop") ? RenderMetrics.AmenityWidth
-            : RenderMetrics.PointWidth;
+            : vertex ? (s.Shared ? VectorMetrics.SharedVertexWidth : VectorMetrics.VertexWidth)
+            : f.Tags.ContainsKey("amenity") || f.Tags.ContainsKey("shop") ? VectorMetrics.AmenityWidth
+            : VectorMetrics.PointWidth;
         return new(
             s.Points.Length > 1 ? For(f, s.IsArea) : default,
             s.IsArea ? Land(f) : 0,
@@ -46,6 +46,7 @@ public static class Cartography
         )
         {
             Pattern = s.IsArea ? MapPatterns.For(f) : null,
+            BandPadding = VectorMetrics.BandPadding,
             Marker =
                 s.IsArea ? LabelMarker.Overlay
                 : f.Key.Type == Kind.Node ? LabelMarker.Existing
@@ -71,9 +72,9 @@ public static class Cartography
         PenStyle Major(uint color) =>
             new(
                 color,
-                link ? RenderMetrics.LinkWidth : RenderMetrics.MajorWidth,
+                link ? VectorMetrics.LinkWidth : VectorMetrics.MajorWidth,
                 MapColors.MajorCasing,
-                link ? RenderMetrics.LinkCasing : RenderMetrics.MajorCasing,
+                link ? VectorMetrics.LinkCasing : VectorMetrics.MajorCasing,
                 0,
                 true
             );

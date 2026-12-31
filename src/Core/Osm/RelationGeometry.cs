@@ -178,7 +178,19 @@ public static partial class Osm
 
         bool Walk(int index, long first)
         {
-            var points = new List<Point> { Position(first) };
+            var initial = parts[index];
+            if (initial.Nodes.Span[0] == initial.Nodes.Span[^1])
+            {
+                if (initial.Nodes.Length < 4)
+                    return false;
+                used[index] = true;
+                var ring = new Point[initial.Nodes.Length];
+                for (int i = 0; i < ring.Length; i++)
+                    ring[i] = Position(initial.Nodes.Span[i]);
+                rings.Add((ring, initial.Role));
+                return true;
+            }
+            var points = new List<Point>(initial.Nodes.Length) { Position(first) };
             var role = "";
             long current = first;
             while (!used[index])
@@ -222,38 +234,42 @@ public static partial class Osm
     // Use a spatial index so disjoint islands do not require pairwise topology tests.
     static string[]? RingRoles(IReadOnlyList<Point[]> rings)
     {
-        var index = new STRtree<Polygon>();
-        var polygons = new List<Polygon>();
-        foreach (var points in rings)
+        if (rings.Count == 0)
+            return [];
+        var index = new STRtree<int>();
+        var polygons = new Polygon[rings.Count];
+        for (int i = 0; i < rings.Count; i++)
         {
-            var polygon = new Polygon(new LinearRing(points.Select(p => new Coordinate(p.X, p.Y)).ToArray()));
+            var polygon = new Polygon(
+                new LinearRing(Array.ConvertAll(rings[i], p => new Coordinate(p.X, p.Y)))
+            );
             if (!polygon.IsValid)
                 return null;
-            polygons.Add(polygon);
-            index.Insert(polygon.EnvelopeInternal, polygon);
+            if (rings.Count == 1)
+                return ["outer"];
+            polygons[i] = polygon;
+            index.Insert(polygon.EnvelopeInternal, i);
         }
-        var roles = new List<string>();
-        foreach (var polygon in polygons)
+        // One relationship matrix answers both containment directions.
+        var depths = new int[rings.Count];
+        for (int i = 0; i < polygons.Length; i++)
         {
-            var depth = 0;
-            foreach (var other in index.Query(polygon.EnvelopeInternal))
+            foreach (var j in index.Query(polygons[i].EnvelopeInternal))
             {
-                if (ReferenceEquals(other, polygon))
+                if (j <= i)
                     continue;
-                var matrix = other.Relate(polygon);
+                var matrix = polygons[i].Relate(polygons[j]);
                 var contact = matrix.Get(Location.Boundary, Location.Boundary);
                 if (contact == Dimension.Curve)
                     return null;
                 if (matrix.IsContains())
-                    depth++;
-                else if (
-                    !matrix.IsWithin()
-                    && matrix.Get(Location.Interior, Location.Interior) == Dimension.Surface
-                )
+                    depths[j]++;
+                else if (matrix.IsWithin())
+                    depths[i]++;
+                else if (matrix.Get(Location.Interior, Location.Interior) == Dimension.Surface)
                     return null;
             }
-            roles.Add(depth % 2 == 0 ? "outer" : "inner");
         }
-        return roles.ToArray();
+        return Array.ConvertAll(depths, depth => depth % 2 == 0 ? "outer" : "inner");
     }
 }

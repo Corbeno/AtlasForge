@@ -69,7 +69,12 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
         );
         p.On(EditorEvent.DocumentReplaced, _ => drawn = null);
         p.On(EditorEvent.InspectorClearing, _ => Picker?.Hide());
-        p.On(EditorEvent.Closed, _ => Picker?.Hide());
+        p.On(EditorEvent.Closed, _ =>
+        {
+            Picker?.Hide();
+            initialCatalog = null;
+            Catalog = null;
+        });
         p.FeatureMenu(
             bindings.Preset.Id,
             "Edit preset",
@@ -79,7 +84,7 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
             section: "inspect"
         );
         p.Settings("presets", "Presets", _ => PresetSettings(), 20, "tag");
-        p.On(EditorEvent.Opened, _ => PublishCatalog());
+        p.On(EditorEvent.Opened, _ => Published = PublishCatalog());
     }
 
     static Key? NewlyDrawn(DocumentChange change)
@@ -127,7 +132,8 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
     }
 
     /// <summary>First background load of the tagging data. Starts while the editor is initializing.</summary>
-    internal Task<PresetCatalog> initialCatalog = null!;
+    Task<PresetCatalog>? initialCatalog;
+    internal Task Published { get; private set; } = Task.CompletedTask;
 
     /// <summary>Shows the installed preset version or the current loading state.</summary>
     readonly TextBlock schemaVersion = T("Loading iD presets…", UiMetrics.SmallFont, Muted, true);
@@ -136,16 +142,24 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
     Button schemaButton = null!;
 
     /// <summary>Publish the background load after opening and report failures in the editor.</summary>
-    async void PublishCatalog()
+    async Task PublishCatalog()
     {
         try
         {
-            UseCatalog(await initialCatalog);
+            var value = await initialCatalog!;
+            if (initialCatalog != null)
+                UseCatalog(value);
         }
         catch (Exception e)
         {
+            if (initialCatalog == null)
+                return;
             schemaVersion.Text = "Presets unavailable";
             ToolTip.SetTip(schemaVersion, e.Message);
+        }
+        finally
+        {
+            initialCatalog = null;
         }
     }
 

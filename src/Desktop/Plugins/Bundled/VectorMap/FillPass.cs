@@ -162,7 +162,7 @@ internal sealed class FillPass(Func<bool> background, VisibleChunks visible) : V
         gl.Uniform1(gl.GetUniformLocation(program, "tile"), 1);
         gl.Uniform1(
             gl.GetUniformLocation(program, "inset"),
-            (float)(RenderMetrics.AreaInset(Camera.Zoom) / Camera.Scale)
+            (float)(VectorMetrics.AreaInset(Camera.Zoom) / Camera.Scale)
         );
         gl.Uniform1(gl.GetUniformLocation(program, "edges"), 0);
         return loc;

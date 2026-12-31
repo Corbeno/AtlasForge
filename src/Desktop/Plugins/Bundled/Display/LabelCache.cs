@@ -10,7 +10,14 @@ namespace AtlasForge;
 // Keep placement and its measurements together. Only Prepare runs on mesh workers.
 internal sealed class LabelCache(Control surface, IBrush ink) : IDisposable
 {
-    LabelLayout labels = new();
+    internal const double LabelZoom = 15;
+
+    internal static bool Eligible(Label label, double zoom) =>
+        label.Text.Length <= 42 && zoom >= LabelZoom + label.Priority * 1.2;
+
+    static readonly LabelSpacing spacing = new(190, 270, 480, 480, 32, 50);
+    const int LayoutLimit = 1000;
+    LabelLayout labels = new(Eligible, spacing);
     readonly Dictionary<string, TextLayout> layouts = [];
 
     // Keep cheap measurements for the last placement, including rejected names.
@@ -24,7 +31,7 @@ internal sealed class LabelCache(Control surface, IBrush ink) : IDisposable
 
     // Only the initial view needs a cold start. Publish a snapshot, never a control
     // or any part of the mutable camera, to the mesh workers.
-    sealed record InitialView(Rect Bounds, double Zoom, Typeface Font, CancellationToken Lifetime)
+    sealed record InitialView(Rect Bounds, double Zoom, Typeface Font, CancellationToken Lifetime, int Cells)
     {
         public readonly ConcurrentDictionary<string, Size> Sizes = new();
     }
@@ -54,11 +61,7 @@ internal sealed class LabelCache(Control surface, IBrush ink) : IDisposable
         {
             if (view.Lifetime.IsCancellationRequested || !ReferenceEquals(view, Volatile.Read(ref initial)))
                 return;
-            if (
-                label.Text.Length > RenderMetrics.LabelMaxChars
-                || !view.Bounds.Contains(label.Position)
-                || view.Zoom < RenderMetrics.LabelZoom + label.Priority * RenderMetrics.LabelPriorityStep
-            )
+            if (!view.Bounds.Contains(label.Position) || !Eligible(label, view.Zoom))
                 continue;
             view.Sizes.GetOrAdd(
                 label.Text,
@@ -74,17 +77,17 @@ internal sealed class LabelCache(Control surface, IBrush ink) : IDisposable
 
     public void Dispose() => ClearLayouts();
 
-    internal void Reset(Camera camera, bool names, CancellationToken lifetime)
+    internal void Reset(Camera camera, bool names, CancellationToken lifetime, int cells)
     {
         ClearLayouts();
         // Retained feature IDs and accepted placements belong to the previous document.
-        labels = new();
-        if (names && camera.Zoom >= RenderMetrics.LabelZoom)
+        labels = new(Eligible, spacing);
+        if (names && cells > 0 && camera.Zoom >= LabelZoom)
         {
-            var padding = (RenderMetrics.LabelGuard + RenderMetrics.LabelCoverage) / camera.Scale;
+            var padding = (spacing.Guard + spacing.Coverage) / camera.Scale;
             Volatile.Write(
                 ref initial,
-                new InitialView(camera.View.Inflate(padding), camera.Zoom, Font, lifetime)
+                new InitialView(camera.View.Inflate(padding), camera.Zoom, Font, lifetime, cells)
             );
         }
     }
@@ -107,7 +110,7 @@ internal sealed class LabelCache(Control surface, IBrush ink) : IDisposable
     {
         if (layouts.TryGetValue(name, out var text))
             return text;
-        if (layouts.Count >= RenderMetrics.LabelCacheLimit)
+        if (layouts.Count >= LayoutLimit)
         {
             layouts.Remove(insertionOrder.Dequeue(), out var oldest);
             oldest!.Dispose();
@@ -137,10 +140,19 @@ internal sealed class LabelCache(Control surface, IBrush ink) : IDisposable
     internal List<Label> Place(Camera camera, MapRenderer map)
     {
         int updates = labels.Updates;
-        labels.Update(camera, map.Revision, map.Scene.Values, Measure);
+        labels.Update(map, Measure);
         if (labels.Updates != updates)
         {
-            if (map.Scene.Count != 0)
+            // A first batch can contain only a few cells. Let the remaining
+            // workers prepare their own labels while this view is still useful.
+            if (
+                Volatile.Read(ref initial) is { } view
+                && (
+                    map.Scene.Count >= view.Cells
+                    || camera.Zoom != view.Zoom
+                    || !view.Bounds.Contains(camera.View)
+                )
+            )
                 Volatile.Write(ref initial, null);
             (sizes, nextSizes) = (nextSizes, sizes);
             nextSizes.Clear();

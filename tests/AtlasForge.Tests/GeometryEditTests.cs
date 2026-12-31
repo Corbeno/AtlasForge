@@ -179,18 +179,41 @@ public class GeometryEditTests
     public void DragTargetsExcludeOwnWaysAndPreferNodesOverCloserEdges()
     {
         var doc = Map();
-        Assert.Null(SnapTarget.Find(doc, new(15, 10), 2, Key.N(1)));
-        Assert.Null(SnapTarget.Find(doc, new(10, 10), 2, Key.N(1)));
-        Assert.Null(SnapTarget.Find(doc, new(20, 11), 2, Key.N(1)));
-        Assert.Null(SnapTarget.Find(doc, new(20, 20), 2, extending: Other));
-        var corner = SnapTarget.Find(doc, new(20, 29), 2, Key.N(1));
-        Assert.Equal(Key.N(4), corner?.Shape.Data.Key);
-        var edge = SnapTarget.Find(doc, new(21, 20), 2, Key.N(1))!;
+        var service = new SnappingPlugin();
+        SnapTarget? Drag(Point point)
+        {
+            var query = new SnapQuery(point, 2, Moving: Key.N(1));
+            return SnapTarget.Resolve(doc, query, service.Find(doc, query));
+        }
+        Assert.Null(Drag(new(15, 10)));
+        Assert.Null(Drag(new(10, 10)));
+        Assert.Null(Drag(new(20, 11)));
+        Assert.Null(service.Find(doc, new(new(20, 20), 2, Extending: Other)));
+        Assert.Null(service.Find(doc, new(new(20, 20), 2, NodesOnly: true)));
+        Assert.Null(service.Find(doc, new(new(20, 20), 2, Avalonia.Input.KeyModifiers.Alt)));
+        Assert.Equal(Key.N(4), Drag(new(20, 29))?.Shape.Data.Key);
+        var edge = Drag(new(21, 20))!;
         Assert.Equal(new Point(20, 20), edge.Position);
         Assert.Equal(new long[] { 2, 1, 4 }, edge.Insert(doc.Items[Key.N(1)]).Nodes);
         Assert.True(edge.MatchesEdge(doc));
         doc.Commit([doc.Items[Key.N(4)] with { Position = new(21, 30) }]);
         Assert.False(edge.MatchesEdge(doc));
+    }
+
+    [Fact]
+    public void EditingUsesReplacementSnapAndValidatesTargetsBeforeInserting()
+    {
+        var doc = Map();
+        var query = new SnapQuery(new(20, 29), 2);
+        var custom = new SnapHit(Other, new(20, 28), 1);
+        var hit = SnapTarget.Resolve(doc, query, custom)!;
+        Assert.Equal(new Point(20, 28), hit.Position);
+        Assert.Equal(new long[] { 2, -100, 4 }, hit.Insert(new(Key.N(-100), 0, hit.Position, [])).Nodes);
+        Assert.Null(SnapTarget.Resolve(doc, query, null));
+        Assert.Null(SnapTarget.Resolve(doc, query with { Extending = Other }, custom));
+        Assert.Null(SnapTarget.Resolve(doc, query with { Moving = Key.N(4) }, custom));
+        Assert.Null(SnapTarget.Resolve(doc, query, new(Other, new(21, 29), 1)));
+        Assert.Null(SnapTarget.Resolve(doc, query, new(Other, new(20, 29), 2)));
     }
 
     [Fact]
@@ -200,10 +223,13 @@ public class GeometryEditTests
         var far = doc.Node(new(20, 25));
         var near = doc.Node(new(20, 15));
         var way = doc.Way([far.Key.Id, near.Key.Id], false);
-        var changes = SnapTarget.InsertDraft([
-            (far, SnapTarget.Find(doc, far.Position, 2)!),
-            (near, SnapTarget.Find(doc, near.Position, 2)!),
-        ]);
+        var service = new SnappingPlugin();
+        SnapTarget Find(Feature node)
+        {
+            var query = new SnapQuery(node.Position, 2);
+            return SnapTarget.Resolve(doc, query, service.Find(doc, query))!;
+        }
+        var changes = SnapTarget.InsertDraft([(far, Find(far)), (near, Find(near))]);
         Assert.Equal(2, doc.Items[Other].Nodes.Length);
         doc.Commit([far, near, way, .. changes]);
         Assert.Equal(new long[] { 2, near.Key.Id, far.Key.Id, 4 }, doc.Items[Other].Nodes);
@@ -233,9 +259,11 @@ public class GeometryEditTests
             new(Other, 1, default, [5, 6, 7, 8, 5], new() { { "building", "yes" }, { "height", "9" } }),
         ]);
         Key[] keys = [Key.N(9), Line, Other];
-        new FeatureEdit(doc, keys, true).Combine();
+        var menu = new MenuSelection(doc, keys);
+        Assert.Equal(2, menu.Areas);
+        Assert.Equal(1, menu.Nodes);
         Assert.False(doc.Dirty);
-        var edit = new FeatureEdit(doc, keys);
+        var edit = new TopologyEdit(doc, keys);
         edit.Combine();
         edit.Apply();
         Assert.Equal(Line, Assert.Single(edit.Focus));
@@ -259,8 +287,8 @@ public class GeometryEditTests
     {
         var doc = Map();
         doc.Merge([new(Key.N(5), 1, new(10, 12), [], new() { { "name", "Trail" } })]);
-        Assert.Throws<InvalidOperationException>(() => new FeatureEdit(doc, [Line, Key.N(2)]).Combine());
-        var edit = new FeatureEdit(doc, [Key.N(5), Line, Key.N(1)]);
+        Assert.Throws<InvalidOperationException>(() => new TopologyEdit(doc, [Line, Key.N(2)]).Combine());
+        var edit = new TopologyEdit(doc, [Key.N(5), Line, Key.N(1)]);
         edit.Combine();
         edit.Apply();
         Assert.Null(doc.Find(Key.N(5)));
@@ -279,10 +307,10 @@ public class GeometryEditTests
             new(Key.N(6), 1, new(11, 12), [], new() { { "highway", "crossing" }, { "name", "West" } }),
         ]);
         Key[] selection = [Line, Key.N(5), Key.N(6)];
-        var preview = new FeatureEdit(doc, selection, true);
-        preview.Combine();
-        Assert.True(preview.HasChanges);
-        var edit = new FeatureEdit(doc, selection);
+        var menu = new MenuSelection(doc, selection);
+        Assert.True(menu.Complete);
+        Assert.Equal(2, menu.Nodes);
+        var edit = new TopologyEdit(doc, selection);
         var message = Assert.Throws<InvalidOperationException>(edit.Combine).Message;
         Assert.Contains("highway — “path”, “crossing”", message);
         Assert.Contains("name — “East”, “West”", message);
@@ -324,7 +352,7 @@ public class GeometryEditTests
 
     static void Square(Document doc, Key key)
     {
-        var edit = new FeatureEdit(doc, [key]);
+        var edit = new GeometryEdit(doc, [key]);
         edit.Reshape(ReshapeMode.Square);
         edit.Apply();
     }
@@ -438,7 +466,7 @@ public class GeometryEditTests
                 Tags = new Dictionary<string, string>() { { "building", "yes" } },
             },
         ]);
-        var edit = new FeatureEdit(doc, [Line, Key.N(2), Key.N(4)]);
+        var edit = new TopologyEdit(doc, [Line, Key.N(2), Key.N(4)]);
         edit.Split();
         edit.Apply();
         var relation = Assert.Single(doc.Items.Values, f => f.Key.Type == Kind.Relation);
@@ -464,7 +492,7 @@ public class GeometryEditTests
             new(Line, 3, default, [1, 2], new() { ["oneway"] = "yes" }),
             new(Other, 4, default, [3, 2], new() { ["oneway"] = "-1" }),
         ]);
-        var edit = new FeatureEdit(doc, [Line, Other]);
+        var edit = new TopologyEdit(doc, [Line, Other]);
         edit.Combine();
         edit.Apply();
         Assert.Equal(new long[] { 1, 2, 3 }, doc.Items[Line].Nodes);
@@ -490,7 +518,7 @@ public class GeometryEditTests
             new(Key.N(6), 1, new(21, 13), [], null),
             new(Key.N(7), 1, new(20, 15), [], null),
         ]);
-        var edit = new FeatureEdit(doc, [Other, Line]);
+        var edit = new TopologyEdit(doc, [Other, Line]);
         edit.Combine();
         edit.Apply();
         var relation = doc.Items[Assert.Single(doc.Users(Line))];
@@ -505,7 +533,7 @@ public class GeometryEditTests
     {
         var doc = Map();
         doc.Commit([doc.Items[Line] with { Nodes = [1, 3, 4, 1] }]);
-        var edit = new FeatureEdit(doc, [Line]);
+        var edit = new GeometryEdit(doc, [Line]);
         edit.Reshape(ReshapeMode.Circularize);
         edit.Apply();
         var way = doc.Items[Line];
@@ -517,16 +545,54 @@ public class GeometryEditTests
     }
 
     [Fact]
+    public void CombiningFromTheMiddleKeepsDirectionAndRejectsBranches()
+    {
+        var doc = new Document();
+        var middle = new Key(Kind.Way, 20);
+        var branch = new Key(Kind.Way, 30);
+        doc.Merge(Enumerable.Range(1, 5).Select(i => new Feature(Key.N(i), 1, new(i, 10), [])));
+        doc.Merge([
+            new(Line, 1, default, [2, 1]),
+            new(middle, 1, default, [2, 3]),
+            new(Other, 1, default, [4, 3]),
+            new(branch, 1, default, [2, 5]),
+        ]);
+        Assert.Throws<InvalidOperationException>(() =>
+            new TopologyEdit(doc, [middle, Other, Line, branch]).Combine()
+        );
+        var join = new TopologyEdit(doc, [middle, Other, Line]);
+        join.Combine();
+        join.Apply();
+        Assert.Equal(new long[] { 1, 2, 3, 4 }, doc.Items[middle].Nodes);
+        Assert.Equal(new long[] { 2, 5 }, doc.Items[branch].Nodes);
+        doc.History(false);
+        Assert.Equal(new long[] { 4, 3 }, doc.Items[Other].Nodes);
+    }
+
+    [Fact]
+    public void DeleteSeveralVerticesOfOneWayInOneUndoStep()
+    {
+        var doc = Map();
+        doc.Commit([doc.Items[Line] with { Nodes = [1, 2, 3, 4] }]);
+        var edit = new FeatureEdit(doc, [Key.N(1), Key.N(3)]);
+        edit.Delete();
+        edit.Apply();
+        Assert.Equal(new long[] { 2, 4 }, doc.Items[Line].Nodes);
+        doc.History(false);
+        Assert.Equal(new long[] { 1, 2, 3, 4 }, doc.Items[Line].Nodes);
+    }
+
+    [Fact]
     public void SplitAndRecombineKeepTagsAndHistory()
     {
         var doc = Map();
-        var split = new FeatureEdit(doc, [Key.N(2)]);
+        var split = new TopologyEdit(doc, [Key.N(2)]);
         split.Split();
         split.Apply();
         Assert.Equal(2, split.Focus.Count);
         Assert.Equal("path", doc.Items[split.Focus[1]].Get("highway"));
         Assert.Equal(3, doc.Users(Key.N(2)).Count());
-        var join = new FeatureEdit(doc, split.Focus);
+        var join = new TopologyEdit(doc, split.Focus);
         join.Combine();
         join.Apply();
         Assert.Equal(new long[] { 1, 2, 3 }, doc.Items[Line].Nodes);
@@ -545,7 +611,7 @@ public class GeometryEditTests
     public void DisconnectedVertexGetsIndependentPositionAndUndoRestoresSharing()
     {
         var doc = Map();
-        var edit = new FeatureEdit(doc, [Key.N(2), Other]);
+        var edit = new TopologyEdit(doc, [Key.N(2), Other]);
         edit.Disconnect();
         edit.Apply();
         Assert.True(doc.Items[Other].Nodes[0] < 0);
@@ -575,26 +641,59 @@ public class GeometryEditTests
     [Fact]
     public void PasteDuplicatesSharedNodesOnlyOnceAndDropsPublishedRevisions()
     {
-        var doc = Map();
-        var edit = new FeatureEdit(doc, []);
+        var doc = new Document();
         var revision = new OsmRevision("Mapper", DateTimeOffset.UnixEpoch, 123);
-        var source = doc.Items.Values.Select(f => f with { Revision = revision }).ToArray();
-        edit.Paste(source, [Line, Other], new(500, 500));
-        edit.Apply();
+        doc.Merge(Map().Items.Values.Select(f => f with { Revision = revision }));
+        var copy = GeometryCopy.Capture(doc, [Line, Other]);
+        var pasted = copy.Paste(doc, new(500, 500), "clipboard");
         Assert.All(doc.Items.Values.Where(f => f.Key.Id < 0), f => Assert.Null(f.Revision));
-        var shared = doc.Items[edit.Focus[0]].Nodes[1];
+        var shared = doc.Items[pasted[0]].Nodes[1];
         Assert.True(shared < 0);
-        Assert.Equal(shared, doc.Items[edit.Focus[1]].Nodes[0]);
+        Assert.Equal(shared, doc.Items[pasted[1]].Nodes[0]);
         Assert.Equal(6, doc.Changes);
         doc.History(false);
         Assert.Equal(6, doc.Items.Count);
     }
 
     [Fact]
+    public void ClipboardKeepsOriginalGeometryAcrossDocumentsAndPastesOnlySelectedRoots()
+    {
+        var source = Map();
+        var copy = GeometryCopy.Capture(source, [Key.N(2), Line]);
+        source.Commit([source.Items[Key.N(2)] with { Position = new(400, 400) }]);
+        var target = new Document();
+        DocumentChange? change = null;
+        target.Changed += value => change = value;
+        var pasted = copy.Paste(target, copy.Center, "clipboard");
+
+        Assert.Equal("clipboard", change?.Origin);
+        Assert.Equal(2, pasted.Length);
+        Assert.Equal(4, target.Items.Count);
+        Assert.Equal(new Point(20, 11), target.Items[pasted[0]].Position);
+        Assert.Equal(pasted[0].Id, target.Items[pasted[1]].Nodes[1]);
+        Assert.Equal("path", target.Items[pasted[1]].Get("highway"));
+        target.History(false);
+        Assert.Empty(target.Items);
+    }
+
+    [Fact]
+    public void ClipboardRejectsPartialAndOutOfBoundsGeometryWithoutEditing()
+    {
+        var source = Map();
+        var partial = new Document();
+        partial.Merge([source.Items[Line]]);
+        Assert.Throws<InvalidOperationException>(() => GeometryCopy.Capture(partial, [Line]));
+        var copy = GeometryCopy.Capture(source, [Line]);
+        Assert.Throws<InvalidOperationException>(() => copy.Paste(partial, new(double.NaN, 10), "clipboard"));
+        Assert.Single(partial.Items);
+        Assert.False(partial.Dirty);
+    }
+
+    [Fact]
     public void StraightenUpdatesSharedWayAndUndoRestoresCoordinates()
     {
         var doc = Map();
-        var edit = new FeatureEdit(doc, [Line]);
+        var edit = new GeometryEdit(doc, [Line]);
         edit.Reshape(ReshapeMode.Straighten);
         edit.Apply();
         Assert.Equal(new Point(20, 10), doc.Index.Shapes[Other].Points[0]);
@@ -616,7 +715,7 @@ public class GeometryEditTests
                 Tags = new Dictionary<string, string>() { { "name", "B" } },
             },
         ]);
-        Assert.Throws<InvalidOperationException>(() => new FeatureEdit(doc, [Key.N(1), Key.N(3)]).Combine());
+        Assert.Throws<InvalidOperationException>(() => new TopologyEdit(doc, [Key.N(1), Key.N(3)]).Combine());
         Assert.Equal(1, doc.UndoCount);
         Assert.Equal(6, doc.Items.Count);
     }

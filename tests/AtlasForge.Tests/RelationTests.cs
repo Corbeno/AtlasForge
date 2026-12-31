@@ -3,6 +3,58 @@ namespace AtlasForge.Tests;
 public class RelationTests
 {
     [Fact]
+    public void RelationInspectorAndBrowseCommandWorkWithoutGeometryEditing()
+    {
+        var entries = BundledPlugins.Create();
+        foreach (var entry in entries)
+            entry.Enabled = entry.Id == "relations";
+        var registry = new PluginRegistry();
+        registry.Start(entries, Path.GetTempPath());
+        Assert.True(registry.HasCommand("relations.membership"));
+        Assert.Contains(registry.Resolve(p => p.Overlays), item => item.Id == "relations.preview");
+    }
+
+    [Fact]
+    public void MemberFitUsesTheUnobstructedViewportAndKeepsDistantPartsVisible()
+    {
+        var camera = new Camera { Size = new Size(1200, 800) };
+        var viewport = new Rect(0, 0, 800, 800);
+        Point[] points = [new(100, 100), new(200, 200)];
+        Assert.True(camera.Fit(points, viewport, Camera.EditingZoom, MapDefaults.MaxFitZoom, 0.75));
+        Assert.True((camera.Screen(new(150, 150)) - viewport.Center).ToVector().Length < 0.001);
+        Point[] distant = [new(1000, 1000), new(20000, 20000)];
+        Assert.True(camera.Fit(distant, viewport, Camera.EditingZoom, MapDefaults.MaxFitZoom, 0.75));
+        Assert.Contains(distant, p => viewport.Contains(camera.Screen(p)));
+        var center = camera.Center;
+        Assert.False(camera.Fit([], viewport, Camera.EditingZoom, MapDefaults.MaxFitZoom, 0.75));
+        Assert.Equal(center, camera.Center);
+    }
+
+    [Fact]
+    public void RepeatedVisitsAndRelationMembershipDoNotMakeAJunction()
+    {
+        var doc = new Document();
+        var vertex = Key.N(2);
+        doc.Merge([
+            new(Key.N(1), 1, new(10, 10), []),
+            new(vertex, 1, new(20, 20), []),
+            new(Key.N(3), 1, new(30, 10), []),
+            new(Key.N(4), 1, new(10, 30), []),
+            new(Key.N(5), 1, new(25, 25), []),
+            new(A, 1, default, [1, 2, 3, 4, 2, 5]),
+            new(Group, 1, default, [], new() { ["type"] = "route" }, [new(vertex, "stop")]),
+        ]);
+        Assert.True(doc.Index.Shapes[vertex].Shared);
+        Assert.False(doc.IsJunction(vertex));
+        Assert.False(new MenuSelection(doc, [vertex]).HasJunction);
+        doc.Commit([new(B, 1, default, [1, 2])]);
+        Assert.True(doc.IsJunction(vertex));
+        Assert.True(new MenuSelection(doc, [vertex]).HasJunction);
+        doc.History(false);
+        Assert.False(doc.IsJunction(vertex));
+    }
+
+    [Fact]
     public void RouteGeometryTracksMembershipVisibilityAndMovedNodes()
     {
         var doc = Areas();
@@ -187,7 +239,7 @@ public class RelationTests
     {
         var doc = Areas();
         var before = doc.Items.Values.ToArray();
-        var edit = new FeatureEdit(doc, [A, B]);
+        var edit = new TopologyEdit(doc, [A, B]);
         edit.Combine();
         edit.Apply();
         var key = Assert.Single(edit.Focus);
@@ -275,11 +327,13 @@ public class RelationTests
             route,
             new(parent, 1, default, [], new() { ["type"] = "route_master" }, [new(Group, "")]),
         ]);
-        var updated = EditingPlugin.AddMembers(doc, route, [A, B], "backward");
+        var updated = RelationBrowser.AddMembers(doc, route, [A, B], "backward");
         doc.Commit([updated]);
         Assert.Equal([B, A, B], updated.Members.Select(m => m.Ref));
         Assert.Equal([B, A], Osm.Parts(doc, [parent]).Select(f => f.Key));
-        Assert.Throws<InvalidOperationException>(() => EditingPlugin.AddMembers(doc, updated, [parent], ""));
+        Assert.Throws<InvalidOperationException>(() =>
+            RelationBrowser.AddMembers(doc, updated, [parent], "")
+        );
         doc.History(false);
         Assert.Single(doc.Items[Group].Members);
     }
@@ -309,15 +363,15 @@ public class RelationTests
             [],
             new() { ["type"] = "multipolygon", ["name"] = "Park" }
         );
-        var added = EditingPlugin.AddMembers(doc, relation, [B, A], "");
+        var added = RelationBrowser.AddMembers(doc, relation, [B, A], "");
         Assert.Equal([new Member(B, "inner"), new Member(A, "outer")], added.Members.ToArray());
         var wrong = added with { Members = added.Members.SetItem(0, new(B, "outer")) };
         Assert.Empty(Osm.RelationRings(doc, wrong));
-        var repaired = EditingPlugin.InferRoles(doc, wrong)!;
+        var repaired = Osm.InferMultipolygonRoles(doc, wrong)!;
         Assert.Equal(added.Members.ToArray(), repaired.Members.ToArray());
         Assert.Equal("Park", repaired.Get("name"));
         Assert.Equal(2, Osm.RelationRings(doc, repaired).Length);
-        Assert.Throws<InvalidOperationException>(() => EditingPlugin.AddMembers(doc, added, [A], "outer"));
+        Assert.Throws<InvalidOperationException>(() => RelationBrowser.AddMembers(doc, added, [A], "outer"));
     }
 
     [Fact]
@@ -325,7 +379,7 @@ public class RelationTests
     {
         var doc = Areas();
         doc.Commit([doc.Items[B] with { Nodes = [2, 5, 6, 2] }]);
-        var edit = new FeatureEdit(doc, [A, B]);
+        var edit = new TopologyEdit(doc, [A, B]);
         edit.Combine();
         edit.Apply();
         var relation = doc.Items[Assert.Single(edit.Focus)];

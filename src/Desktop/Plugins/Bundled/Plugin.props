@@ -24,6 +24,6 @@
         />
         <EmbeddedResource Include="Icons/*.svg" LogicalName="AtlasForge.Icons.%(Filename)%(Extension)" />
         <InternalsVisibleTo Include="AtlasForge.Tests" />
-        <InternalsVisibleTo Include="AtlasForge" />
+        <InternalsVisibleTo Include="AtlasForge.Diagnostics" />
     </ItemGroup>
 </Project>

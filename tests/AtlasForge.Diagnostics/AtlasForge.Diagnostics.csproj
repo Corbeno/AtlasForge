@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <IsPackable>false</IsPackable>
+        <BaseOutputPath>../../bin/diagnostics/</BaseOutputPath>
+    </PropertyGroup>
+    <ItemGroup>
+        <Compile Include="../../src/Desktop/App.cs;../../src/Desktop/Imports.cs" />
+        <ProjectReference Include="../../src/Desktop/AtlasForge.PluginApi.csproj" />
+        <ProjectReference Include="../../src/Desktop/Plugins/Bundled/*/*.csproj" Private="false" />
+        <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
+        <PackageReference Include="Avalonia.Fonts.Inter" Version="$(AvaloniaVersion)" />
+    </ItemGroup>
+    <Import Project="../../BundledPlugins.targets" />
+</Project>

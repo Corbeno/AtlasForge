@@ -3,11 +3,30 @@ using Avalonia;
 
 namespace AtlasForge.Rendering;
 
+/// <summary>Logical pixel distances used for candidate coverage and label collisions.</summary>
+public sealed record LabelSpacing(
+    int Guard,
+    int Coverage,
+    int RepeatDistance,
+    int MaxWidth,
+    int Padding,
+    int Height
+);
+
 // Layout in map coordinates with a padded guard band. Panning inside it only translates text.
 // Preserve accepted object IDs when replacing a chunk, so arrivals don't displace visible names.
 /// <summary>Places readable names without overlaps. Reuse one layout across frames to keep labels stable.</summary>
-public class LabelLayout
+/// <param name="eligible">Choose labels to place at the current zoom. Null allows all text. Existing markers always reserve space.</param>
+/// <param name="spacing">Placement policy in logical pixels.</param>
+public class LabelLayout(Func<Label, double, bool>? eligible = null, LabelSpacing? spacing = null)
 {
+    readonly LabelSpacing policy = spacing ?? new(190, 270, 480, 480, 32, 50);
+    int GridSize =>
+        Math.Max(
+            512,
+            Math.Max(policy.RepeatDistance, Math.Max(policy.Height, policy.MaxWidth + policy.Padding))
+        );
+
     /// <summary>Labels chosen by the last update. The next update can replace the contents.</summary>
     public readonly List<Label> Accepted = new();
     readonly List<(Label Label, bool Retained)> candidates = new();
@@ -17,12 +36,12 @@ public class LabelLayout
 
     // The repeat-distance grid is much too coarse for thousands of small point markers.
     const int Subdivisions = 16;
-    const int MarkerBin = RenderMetrics.LabelGrid / Subdivisions;
+    double MarkerBin => (double)GridSize / Subdivisions;
     readonly Dictionary<(int, int), int> markerHeads = [];
     readonly List<(Rect Box, int Next)> markers = [];
     double maxRadius;
 
-    static int MarkerCell(double coordinate) => (int)Math.Floor(coordinate / MarkerBin);
+    int MarkerCell(double coordinate) => (int)Math.Floor(coordinate / MarkerBin);
 
     void ReservePoint(Point anchor, double radius)
     {
@@ -55,7 +74,7 @@ public class LabelLayout
         return false;
     }
 
-    static int Bin(double coordinate) => (int)Math.Floor(coordinate / RenderMetrics.LabelGrid);
+    int Bin(double coordinate) => (int)Math.Floor(coordinate / GridSize);
 
     void Reserve(Rect box, string? text)
     {
@@ -70,6 +89,17 @@ public class LabelLayout
 
     /// <summary>Number of times the layout was recalculated, excluding cached results.</summary>
     public int Updates { get; private set; }
+
+    /// <summary>Refresh only if a changed mesh intersects the last candidate region or the view leaves its guard band.</summary>
+    public void Update(MapRenderer map, Func<string, Size> measure)
+    {
+        if (
+            zoom == map.Camera.Zoom
+            && !map.ChangedSince(revision, safe.Inflate(policy.Coverage / map.Camera.Scale))
+        )
+            revision = map.Revision;
+        Update(map.Camera, map.Revision, map.Scene.Values, measure);
+    }
 
     /// <summary>Refresh the chosen labels if the view or geometry changed.</summary>
     /// <param name="camera">Current view and scale.</param>
@@ -94,8 +124,8 @@ public class LabelLayout
                 retained.Add(l.Key);
         zoom = camera.Zoom;
         revision = sceneRevision;
-        safe = view.Inflate(RenderMetrics.LabelGuard / scale);
-        var coverage = safe.Inflate(RenderMetrics.LabelCoverage / scale);
+        safe = view.Inflate(policy.Guard / scale);
+        var coverage = safe.Inflate(policy.Coverage / scale);
         candidates.Clear();
         grid.Clear();
         reservations.Clear();
@@ -114,10 +144,7 @@ public class LabelLayout
                 // Protect named markers even when their own text loses a collision.
                 if (l.Marker == LabelMarker.Existing)
                     ReservePoint(l.Position * scale, l.MarkerRadius);
-                if (
-                    l.Text.Length <= RenderMetrics.LabelMaxChars
-                    && zoom >= RenderMetrics.LabelZoom + l.Priority * RenderMetrics.LabelPriorityStep
-                )
+                if (eligible == null || eligible(l, zoom))
                     candidates.Add((l, retained.Contains(l.Key)));
             }
         }
@@ -151,8 +178,8 @@ public class LabelLayout
         int y = Bin(p.Y);
         if (HitsPoint(background, x, y) || hasMarker && HitsPoint(marker, x, y))
             return;
-        var width = Math.Min(text.Width, RenderMetrics.LabelMaxWidth) + RenderMetrics.LabelPadding;
-        var height = Math.Max(background.Height, RenderMetrics.LabelHeight);
+        var width = Math.Min(text.Width, policy.MaxWidth) + policy.Padding;
+        var height = Math.Max(background.Height, policy.Height);
         var rect = new Rect(p.X - width / 2, p.Y - height / 2, width, height);
         for (int i = x - 1; i <= x + 1; i++)
         for (int j = y - 1; j <= y + 1; j++)
@@ -164,8 +191,7 @@ public class LabelLayout
                 var (other, name, _) = reservations[index];
                 var overlaps = other.Intersects(name is null ? background : rect);
                 var repeated =
-                    name == label.Text
-                    && (other.Center - p).ToVector().Length < RenderMetrics.LabelRepeatDistance;
+                    name == label.Text && (other.Center - p).ToVector().Length < policy.RepeatDistance;
                 if (overlaps || repeated || hasMarker && other.Intersects(marker))
                     return;
             }

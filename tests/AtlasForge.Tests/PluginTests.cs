@@ -80,7 +80,8 @@ public class PluginTests : IDisposable
     {
         var store = new PluginStore(temp.FullName, includeBundled: false);
         var expected = BundledPlugins.Create().Select(e => e.Id).Order().ToArray();
-        Assert.Equal(14, expected.Length);
+        Assert.NotEmpty(expected);
+        Assert.Equal(BundledPlugins.Names.Length, expected.Length);
         foreach (var path in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Bundled"), "*.dll"))
         {
             using var file = File.OpenRead(path);

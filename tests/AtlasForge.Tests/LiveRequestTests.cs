@@ -181,7 +181,7 @@ public class LiveRequestTests
         using var client = new HttpClient(server);
         var requests = new MapRequests(client, TimeProvider.System);
         var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
-            requests.Fetch(default, default, subdivide: true)
+            requests.Fetch(default, default, maxSubdivisionDepth: 2)
         );
         Assert.Contains("Invalid coordinates", error.Message);
         Assert.Equal(1, server.Calls);

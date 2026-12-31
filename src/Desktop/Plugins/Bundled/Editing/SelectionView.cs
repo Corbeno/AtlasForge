@@ -22,6 +22,7 @@ internal sealed class SelectionView
 
     RenderTargetBitmap? image;
     double pixelScale;
+    double mapScale;
     Size size;
     Rect region;
     readonly List<Shape> visible = [];
@@ -52,13 +53,14 @@ internal sealed class SelectionView
         }
 
         var origin = camera.Screen(region.TopLeft);
-        if (image == null || scaling != pixelScale)
+        if (image == null || scaling != pixelScale || camera.Scale != mapScale)
         {
             image?.Dispose();
             image = null;
             var pixels = PixelSize.FromSize(region.Size * camera.Scale, scaling);
             image = new RenderTargetBitmap(pixels, new Vector(96, 96) * scaling);
             pixelScale = scaling;
+            mapScale = camera.Scale;
             using var buffer = image.CreateDrawingContext();
             using var translate = buffer.PushTransform(Matrix.CreateTranslation(-origin.X, -origin.Y));
             draw(buffer);
