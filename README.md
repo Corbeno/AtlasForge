@@ -1,5 +1,3 @@
-# AtlasForge 0.6.0
-
 > [!WARNING]
 > **AtlastForge is still in heavy development** Expect things to change, or break!
 > Feel free to open an issue if you have any feedback. Good or bad!
