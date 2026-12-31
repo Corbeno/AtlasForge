@@ -9,8 +9,7 @@ public sealed partial class EditingPlugin
 
     static IBrush Ink(string hex) => new SolidColorBrush(Color.Parse("#" + hex));
 
-    readonly Pen selectedFill = new(Ink("3060E2BF"), lineJoin: PenLineJoin.Round);
-    readonly Pen hoverFill = new(Ink("28FFFFFF"), lineJoin: PenLineJoin.Round);
+    readonly Pen motionFill = new(Ink("3060E2BF"), lineJoin: PenLineJoin.Round);
     readonly Pen selected = new(accent, 3);
     readonly Pen hover = new(Brushes.White, 2);
     readonly Pen guide = new(accent, 2, DashStyle.Dash);
@@ -28,24 +27,29 @@ public sealed partial class EditingPlugin
         var cam = editor.Camera;
         if (cam.Overview)
             return;
-        // The geometry clip keeps only the inner half of the stroke.
-        selectedFill.Thickness = hoverFill.Thickness = 2 * RenderMetrics.AreaInset(cam.Zoom);
         if (motion != null)
         {
             if (previewSnap is { } snap)
                 DrawFeatureParts(dc, snap.Shape.Data.Key);
+            // The moving mesh is hidden, so draw its center line and area ribbon explicitly.
+            motionFill.Thickness = 2 * RenderMetrics.AreaInset(cam.Zoom);
             foreach (var way in motion.Ways)
-                DrawOutline(dc, way, true);
+            {
+                var path = WayPath(way, way.IsArea);
+                if (way.IsArea)
+                {
+                    using var clip = dc.PushGeometryClip(path);
+                    dc.DrawGeometry(null, motionFill, path);
+                }
+                dc.DrawGeometry(null, selected, path);
+            }
             var view = cam.View.Inflate(7 / cam.Scale);
             foreach (var point in motion.Positions.Values)
                 if (view.Contains(point))
                     DrawVertex(dc, cam.Screen(point), true);
             return;
         }
-        if (
-            editor.Hover is { } hoverShape
-            && (hoverShape.Data.Key.Type != Kind.Relation || !editor.Selection.Contains(hoverShape.Data.Key))
-        )
+        if (editor.Hover is { } hoverShape)
             DrawFeatureParts(dc, hoverShape.Data.Key);
         var parts = VisibleSelection();
         if (parts.Count > BulkSelectionThreshold)
@@ -57,60 +61,14 @@ public sealed partial class EditingPlugin
         DrawHoverHandles(dc);
     }
 
-    void DrawRelationBand(DrawingContext dc, Key key, Pen pen)
-    {
-        if (
-            key.Type != Kind.Relation
-            || editor.Doc.Index.RelationShapes.GetValueOrDefault(key)
-                is not MultipartShape { IsArea: true } geometry
-        )
-            return;
-        if (!geometry.Paths.IsEmpty)
-        {
-            // Fill all strips together so overlapping joins receive the wash once.
-            var band = new StreamGeometry();
-            using (var g = band.Open())
-            {
-                g.SetFillRule(FillRule.NonZero);
-                foreach (var points in geometry.Paths)
-                    AddOpenBand(g, points.AsSpan(), pen.Thickness / 2);
-            }
-            dc.DrawGeometry(pen.Brush, null, band);
-        }
-        if (geometry.Rings.IsEmpty)
-            return;
-        var path = new StreamGeometry();
-        using (var g = path.Open())
-        {
-            g.SetFillRule(FillRule.EvenOdd);
-            if (geometry.Inverted)
-            {
-                var box = new Rect(editor.Camera.Size).Inflate(pen.Thickness + 1);
-                g.BeginFigure(box.TopLeft, true);
-                g.LineTo(box.TopRight);
-                g.LineTo(box.BottomRight);
-                g.LineTo(box.BottomLeft);
-                g.EndFigure(true);
-            }
-            foreach (var ring in geometry.Rings)
-            {
-                g.BeginFigure(editor.Camera.Screen(ring[0]), true);
-                for (int i = 1; i < ring.Length - 1; i++)
-                    g.LineTo(editor.Camera.Screen(ring[i]));
-                g.EndFigure(true);
-            }
-        }
-        DrawInnerBand(dc, path, pen);
-    }
-
     // Each directed edge contributes its right-hand strip and the outside arc at a bend.
-    void AddOpenBand(StreamGeometryContext g, ReadOnlySpan<Point> points, double width)
+    static void AddOpenBand(StreamGeometryContext g, ReadOnlySpan<Point> points, double width)
     {
-        var a = editor.Camera.Screen(points[0]);
+        var a = points[0];
         Vector previous = default;
         for (int i = 1; i < points.Length; i++)
         {
-            var b = editor.Camera.Screen(points[i]);
+            var b = points[i];
             var d = (b - a).ToVector();
             var length = d.Length;
             if (length == 0)
@@ -128,12 +86,6 @@ public sealed partial class EditingPlugin
         }
     }
 
-    static void DrawInnerBand(DrawingContext dc, StreamGeometry path, Pen pen)
-    {
-        using var clip = dc.PushGeometryClip(path);
-        dc.DrawGeometry(null, pen, path);
-    }
-
     void DrawFeatureParts(DrawingContext dc, Key key)
     {
         var doc = editor.Doc;
@@ -143,11 +95,16 @@ public sealed partial class EditingPlugin
                 DrawOutline(dc, target, false);
             return;
         }
-        DrawRelationBand(dc, key, hoverFill);
+        var area = SelectionView.Area(doc, key);
+        if (area != null)
+        {
+            DrawWayHighlight(dc, area, false);
+            return;
+        }
         var view = editor.Camera.View.Inflate(SelectionPadding / editor.Camera.Scale);
         foreach (var item in Osm.Parts(doc, [key]))
             if (doc.Index.Shapes.TryGetValue(item.Key, out var shape) && view.Intersects(shape.Box))
-                DrawOutline(dc, shape, false, false);
+                DrawOutline(dc, shape, false);
     }
 
     IReadOnlyList<Shape> VisibleSelection()
@@ -160,10 +117,11 @@ public sealed partial class EditingPlugin
 
     void DrawDetailedSelection(DrawingContext dc, IReadOnlyList<Shape> parts)
     {
-        foreach (var key in editor.Selection)
-            DrawRelationBand(dc, key, selectedFill);
         foreach (var shape in parts)
-            DrawOutline(dc, shape, true, editor.Selection.Contains(shape.Data.Key));
+            if (selectionView.IsAreaMember(shape))
+                DrawDirections(dc, shape);
+            else
+                DrawOutline(dc, shape, true);
         foreach (var shape in parts)
             if (shape.Data.Key.Type == Kind.Way)
                 DrawHandles(dc, shape);
@@ -177,7 +135,7 @@ public sealed partial class EditingPlugin
         if (editor.Hover is { } hit && editor.Selection.Contains(hit.Data.Key))
         {
             if (hit.Data.Key.Type == Kind.Relation)
-                DrawRelationBand(dc, hit.Data.Key, selectedFill);
+                DrawMemberDetails(dc, hit.Data.Key, true);
             else if (hit.Data.Key.Type == Kind.Way)
             {
                 DrawDirections(dc, hit);
@@ -201,7 +159,7 @@ public sealed partial class EditingPlugin
                     if (dots.Add(((int)(p.X / BulkPointSpacing), (int)(p.Y / BulkPointSpacing))))
                         DrawPointHighlight(target, shape, p, true, batch);
                 }
-                else if (!AddFootprint(batch, shape))
+                else if (!selectionView.IsAreaMember(shape) && !AddFootprint(batch, shape))
                     DrawOutline(target, shape, true, detail: false);
             }
         }
@@ -218,7 +176,12 @@ public sealed partial class EditingPlugin
             || vertexDisplay?.ShowHoverHandles == false
         )
             return;
-        if (target.Data.Key.Type == Kind.Way)
+        if (target.Data.Key.Type == Kind.Relation)
+        {
+            if (!editor.Selection.Contains(target.Data.Key))
+                DrawMemberDetails(dc, target.Data.Key, false);
+        }
+        else if (target.Data.Key.Type == Kind.Way)
         {
             if (!editor.Selection.Contains(target.Data.Key))
                 DrawHandles(dc, target);
@@ -233,6 +196,23 @@ public sealed partial class EditingPlugin
                     DrawHandles(dc, way);
     }
 
+    void DrawMemberDetails(DrawingContext dc, Key relation, bool focused)
+    {
+        var view = editor.Camera.View.Inflate(8 / editor.Camera.Scale);
+        foreach (var member in Osm.Parts(editor.Doc, [relation]))
+            if (
+                member.Key.Type == Kind.Way
+                && editor.Doc.Index.Shapes.TryGetValue(member.Key, out var way)
+                && view.Intersects(way.Box)
+                && (focused || !editor.Selection.Contains(member.Key))
+            )
+            {
+                if (focused)
+                    DrawDirections(dc, way);
+                DrawHandles(dc, way);
+            }
+    }
+
     void DrawVertex(DrawingContext dc, Point pt, bool active = false) =>
         dc.DrawEllipse(active ? accent : Theme.Text, dot, pt, active ? 5 : 4, active ? 5 : 4);
 
@@ -243,7 +223,7 @@ public sealed partial class EditingPlugin
                 : s.Points[i]
         );
 
-    void DrawOutline(DrawingContext dc, Shape s, bool focused, bool showBand = true, bool detail = true)
+    void DrawOutline(DrawingContext dc, Shape s, bool focused, bool detail = true)
     {
         if (s.Points.Length == 1)
         {
@@ -251,19 +231,9 @@ public sealed partial class EditingPlugin
             DrawPointHighlight(dc, s, p, focused);
             return;
         }
-        if (showBand && (motion == null || !focused))
-        {
-            DrawWayHighlight(dc, s, focused);
-            if (focused && detail)
-                DrawDirections(dc, s);
-            return;
-        }
-        var path = WayPath(s, showBand && s.IsArea);
-        // Relations have their own directional ribbon, including around holes.
-        // Motion temporarily hides the mesh and needs a visible center line.
-        if (showBand && s.IsArea)
-            DrawInnerBand(dc, path, selectedFill);
-        dc.DrawGeometry(null, focused ? selected : hover, path);
+        DrawWayHighlight(dc, s, focused);
+        if (focused && detail && s.Data.Key.Type == Kind.Way)
+            DrawDirections(dc, s);
     }
 
     StreamGeometry WayPath(Shape s, bool filled)

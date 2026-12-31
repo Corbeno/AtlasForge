@@ -129,6 +129,37 @@ public class SelectionViewTests
     }
 
     [Fact]
+    public void MultipolygonUsesOneOutlineAndKeepsMemberHandles()
+    {
+        doc.SetFeatureRules(null, null, Cartography.Priority, f => RelationLayer.Geometry(doc, f));
+        var way = new Feature(new(Kind.Way, 1), 1, default, [1, 2, 3]);
+        var closing = new Feature(new(Kind.Way, 2), 1, default, [3, 1]);
+        var area = new Feature(
+            new(Kind.Relation, 1),
+            1,
+            default,
+            [],
+            new() { ["type"] = "multipolygon" },
+            [new(way.Key, "outer"), new(closing.Key, "outer")]
+        );
+        var region = new Rect(0, 0, 1000, 100);
+        doc.Merge([a, b, new(Key.N(3), 1, new(400, 80), []), way, area]);
+        Key[] keys = [area.Key];
+        MultipartShape Outline()
+        {
+            var parts = view.Update(doc, keys, region);
+            Assert.True(view.IsAreaMember(doc.Index.Shapes[way.Key]));
+            return Assert.IsType<MultipartShape>(Assert.Single(parts, p => !view.IsAreaMember(p)));
+        }
+        Assert.Single(Outline().Paths);
+        doc.Merge([closing]);
+        Assert.Single(Outline().Rings);
+        Assert.True(view.IsAreaMember(doc.Index.Shapes[closing.Key]));
+        view.Update(doc, [area.Key, way.Key], region);
+        Assert.False(view.IsAreaMember(doc.Index.Shapes[way.Key]));
+    }
+
+    [Fact]
     public void LargeSelectionRetainsNodesAtViewEdges()
     {
         var nodes = Enumerable

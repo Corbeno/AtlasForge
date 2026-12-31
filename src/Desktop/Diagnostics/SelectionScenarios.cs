@@ -20,21 +20,28 @@ partial class SmokeEditor
         return layer;
     }
 
-    unsafe void CheckCourtyardRibbon()
+    unsafe void CheckCourtyardHighlights(bool selected, bool hovered)
     {
         using var image = new RenderTargetBitmap(new(600, 550));
         image.Render(SelectionLayer());
-        bool Painted(int x)
-        {
-            uint pixel = 0;
-            image.CopyPixels(new PixelRect(x, 450, 1, 1), (IntPtr)(&pixel), 4, 4);
-            return pixel != 0;
-        }
-        Test(!Painted(440) && Painted(458), "Outer ribbon faces into the building");
+        var pixels = new uint[120 * 20];
+        fixed (uint* ptr = pixels)
+            image.CopyPixels(new PixelRect(440, 440, 120, 20), (IntPtr)ptr, pixels.Length * 4, 120 * 4);
+        uint Alpha(int x) => pixels[2 * 120 + x - 440] >> 24;
+        Test((Alpha(458) > 0) == hovered, "Outer glow faces into the building");
         Test(
-            Painted(472) && !Painted(488) && !Painted(512) && Painted(528),
-            "Inner ribbon leaves the courtyard clear"
+            (Alpha(472) > 0 && Alpha(528) > 0) == hovered && Alpha(500) == 0,
+            "Inner glow follows the courtyard"
         );
+        Test(Alpha(480) == 0 && Alpha(520) == 0, "Leave the courtyard stroke visible");
+        bool HasDash(int x) =>
+            Enumerable
+                .Range(0, 20)
+                .Any(y =>
+                    Math.Abs(y - 10) > 4
+                    && Enumerable.Range(x, 10).Any(column => (pixels[y * 120 + column - 440] >> 24) == 255)
+                );
+        Test(HasDash(482) == selected && HasDash(508) == selected, "Offset selection inside the courtyard");
     }
 
     void CheckPointHighlights()
@@ -123,6 +130,7 @@ partial class SmokeEditor
             var (kind, zoom) in new[]
             {
                 ("primary", originalZoom),
+                ("route", originalZoom),
                 ("cycleway", originalZoom),
                 ("sidewalk", originalZoom),
                 ("building", 19d),
@@ -144,6 +152,7 @@ partial class SmokeEditor
                 Tags = kind switch
                 {
                     "building" => new Dictionary<string, string> { ["building"] = "yes" },
+                    "route" => new Dictionary<string, string> { ["highway"] = "primary" },
                     "sidewalk" => new Dictionary<string, string>
                     {
                         ["highway"] = "footway",
@@ -152,13 +161,28 @@ partial class SmokeEditor
                     _ => new Dictionary<string, string> { ["highway"] = kind },
                 },
             };
-            Commit([.. nodes, way], way.Key);
+            var target = way;
+            if (kind == "route")
+            {
+                target = new Feature(
+                    new(Kind.Relation, -810000003),
+                    0,
+                    default,
+                    [],
+                    new() { ["type"] = "route", ["route"] = "road" },
+                    [new(way.Key, "")]
+                );
+                Commit([.. nodes, way, target], target.Key);
+            }
+            else
+                Commit([.. nodes, way], way.Key);
+            var hit = Doc.Index.Shapes[way.Key] with { Data = target };
             foreach (var selected in new[] { false, true })
             {
-                Select(selected ? way.Key : null);
+                Select(selected ? target.Key : null);
                 foreach (var hovered in new[] { false, true })
                 {
-                    Hover = hovered ? Doc.Index.Shapes[way.Key] : null;
+                    Hover = hovered ? hit : null;
                     image.Render(layer);
                     var pixels = new uint[40 * 48];
                     fixed (uint* ptr = pixels)
@@ -171,7 +195,7 @@ partial class SmokeEditor
                     bool Painted(int from, int to) =>
                         pixels.AsSpan((24 + from) * 40, (to - from) * 40).ContainsAnyExcept(0u);
                     int radius =
-                        kind == "primary" ? 5
+                        kind is "primary" or "route" ? 5
                         : area ? 1
                         : 2;
                     Test(!Painted(-radius, radius), $"{kind} overlay leaves the stroke and dashes clear");
@@ -247,12 +271,15 @@ partial class SmokeEditor
         Select(null);
         HoverAt(new(465, 450));
         Test(Hover?.Data.Key == relation, "Hover inside the multipolygon ribbon");
-        CheckCourtyardRibbon();
+        CheckCourtyardHighlights(false, true);
         Test(!Doc.Index.Shapes[hole.Key].IsArea && Pick(new(500, 450)) != relation, "Courtyard stays open");
         var boundary = new Point(480, 450);
         Click(new(465, 450));
         Test(Selected == relation, "Select the relation from its ribbon");
-        CheckCourtyardRibbon();
+        Hover = Doc.Index.RelationShapes[relation];
+        CheckCourtyardHighlights(true, true);
+        Hover = null;
+        CheckCourtyardHighlights(true, false);
         Test(Pick(new(480, 430)) != relation, "Member vertices remain editable");
         Test(Pick(boundary) == relation, "Multipolygon outline is selectable");
         Select(null);

@@ -11,6 +11,12 @@ internal static class HighlightClip
     {
         var path = new StreamGeometry();
         using var g = path.Open();
+        Append(g, points, area, bounds);
+        return path;
+    }
+
+    internal static void Append(StreamGeometryContext g, ReadOnlySpan<Point> points, bool area, Rect bounds)
+    {
         if (area)
         {
             var ring = ClipRing(points, bounds);
@@ -21,7 +27,7 @@ internal static class HighlightClip
                     g.LineTo(ring[i]);
                 g.EndFigure(true);
             }
-            return path;
+            return;
         }
 
         bool drawing = false;
@@ -40,7 +46,6 @@ internal static class HighlightClip
         }
         if (drawing)
             g.EndFigure(false);
-        return path;
     }
 
     // Intersect the segment's parameter range with both coordinate slabs.
