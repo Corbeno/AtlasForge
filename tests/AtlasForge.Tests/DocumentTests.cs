@@ -288,6 +288,66 @@ public class DocumentTests
     }
 
     [Fact]
+    public void SingleTagSnapshotsAreImmutableAndCaseSensitive()
+    {
+        var tags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["building"] = "yes" };
+        var first = a with { Tags = tags };
+        var second = b with { Tags = new Dictionary<string, string> { ["building"] = "yes" } };
+        Assert.Same(first.Tags, second.Tags);
+        tags["building"] = "Yes";
+        var edited = first with { Tags = tags };
+        Assert.Equal("yes", first.Get("building"));
+        Assert.Equal("Yes", edited.Get("building"));
+        tags.Clear();
+        tags.Add("Building", "Yes");
+        var renamed = edited with { Tags = tags };
+        Assert.Equal("", renamed.Get("building"));
+        Assert.Equal("Yes", renamed.Get("Building"));
+    }
+
+    [Fact]
+    public void RelationMembershipSurvivesDetachingARepeatedWay()
+    {
+        var loop = way with { Nodes = [1, 2, 1, 2] };
+        var group = new Feature(
+            new(Kind.Relation, 7),
+            1,
+            default,
+            [],
+            new() { ["type"] = "site" },
+            [new(a.Key, "entrance"), new(a.Key, "label")]
+        );
+        doc.Merge([group, loop, a, b]);
+        Assert.Equal(2, doc.Index.Shapes[a.Key].WayUses);
+        doc.Commit([], loop);
+        Assert.Equal(group.Key, Assert.Single(doc.Users(a.Key)));
+        Assert.Equal(0, doc.Index.Shapes[a.Key].WayUses);
+        doc.History(false);
+        Assert.Equal(2, doc.Index.Shapes[a.Key].WayUses);
+        doc.Commit([], group);
+        Assert.Equal(loop.Key, Assert.Single(doc.Users(a.Key)));
+        Assert.Equal(2, doc.Index.Shapes[a.Key].WayUses);
+    }
+
+    [Fact]
+    public void RepeatedReferencesStayDistinctFromSharedParentsAcrossUndo()
+    {
+        var loop = way with { Nodes = [1, 2, 1, 2] };
+        var other = way with { Key = new(Kind.Way, 4) };
+        doc.Merge([a, b, loop]);
+        Assert.Equal(loop.Key, Assert.Single(doc.Users(a.Key)));
+        Assert.False(doc.Index.Shapes[a.Key].HoverOnly);
+        doc.Merge([other]);
+        Assert.Equal([loop.Key, other.Key], doc.Users(a.Key).OrderBy(k => k.Id));
+        doc.Commit([], loop);
+        Assert.Equal(other.Key, Assert.Single(doc.Users(a.Key)));
+        Assert.True(doc.Index.Shapes[a.Key].HoverOnly);
+        doc.History(false);
+        Assert.Equal([loop.Key, other.Key], doc.Users(a.Key).OrderBy(k => k.Id));
+        Assert.False(doc.Index.Shapes[a.Key].HoverOnly);
+    }
+
+    [Fact]
     public void SharedVertexTagsHighlightEachParentOnceWithoutMovement()
     {
         var other = way with { Key = new(Kind.Way, 4), Nodes = [2, 1, 2] };

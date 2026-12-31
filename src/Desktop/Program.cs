@@ -12,6 +12,7 @@ namespace AtlasForge;
 static class Program
 {
     public static string[] Args = [];
+    internal static long Started { get; private set; }
 
     public static void Log(string msg)
     {
@@ -48,6 +49,7 @@ static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        Started = Stopwatch.GetTimestamp();
         Args = args;
         PluginHost.Initialize(args, Log);
         if (!args.Contains("--imports") && args.Any(a => a is "--smoke" or "--test" or "--test-updater"))

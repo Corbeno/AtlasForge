@@ -90,10 +90,69 @@ public sealed partial class EditingPlugin
         dc.DrawGeometry(null, selectionDash, border);
     }
 
-    void DrawWayHighlight(DrawingContext dc, Shape shape, StreamGeometry path, bool focused)
+    const int PanPadding = 512;
+    const int HighlightCapacity = 32;
+    readonly Dictionary<Shape, WayHighlight> highlights = new(ReferenceEqualityComparer.Instance);
+
+    // Panning translates the geometry. Zoom, style and edited shapes need new offsets.
+    sealed class WayHighlight(StreamGeometry path, Camera camera, double clearance, Rect region)
+    {
+        public readonly StreamGeometry Path = path;
+        public readonly Point Origin = camera.World(default);
+        public readonly double Scale = camera.Scale;
+        public readonly double Clearance = clearance;
+        public Avalonia.Media.Geometry? Border;
+        public Avalonia.Media.Geometry? Mask;
+        public readonly Rect Region = region;
+    }
+
+    WayHighlight GetHighlight(Shape shape, double clearance)
+    {
+        var cam = editor.Camera;
+        // A snap target can share vertices with a moving feature. Never reuse
+        // a projected preview as the document's permanent geometry.
+        bool moving = motion != null && motion.Ways.Contains(shape);
+        if (
+            !moving
+            && highlights.TryGetValue(shape, out var cached)
+            && cached.Scale == cam.Scale
+            && cached.Clearance == clearance
+            && cached.Region.Contains(new Rect((cam.World(default) - cached.Origin) * cached.Scale, cam.Size))
+        )
+            return cached;
+
+        var region = new Rect(cam.Size).Inflate(PanPadding);
+        var bounds = region.Inflate(clearance + RenderMetrics.AreaInset(cam.Zoom) + 16);
+        bool clip =
+            moving || !bounds.Contains(new Rect(cam.Screen(shape.Box.TopLeft), shape.Box.Size * cam.Scale));
+        StreamGeometry path;
+        if (clip)
+        {
+            var points = new Point[shape.Points.Length];
+            for (int i = 0; i < points.Length; i++)
+                points[i] = ProjectVertex(shape, i);
+            path = HighlightClip.Path(points, shape.IsArea, bounds);
+        }
+        else
+            path = WayPath(shape, shape.IsArea);
+        var entry = new WayHighlight(path, cam, clearance, region);
+        if (!moving && (clip || shape.Points.Length >= 32))
+        {
+            if (highlights.Count >= HighlightCapacity)
+                highlights.Clear();
+            highlights[shape] = entry;
+        }
+        return entry;
+    }
+
+    void DrawWayHighlight(DrawingContext dc, Shape shape, bool focused)
     {
         var area = shape.IsArea;
         var clearance = HighlightClearance(shape);
+        var entry = GetHighlight(shape, clearance);
+        var path = entry.Path;
+        var offset = (entry.Origin - editor.Camera.World(default)) * entry.Scale;
+        using var translate = dc.PushTransform(Matrix.CreateTranslation(offset.X, offset.Y));
         Avalonia.Media.Geometry Outline(double radius)
         {
             envelope.Thickness = radius * 2;
@@ -102,20 +161,22 @@ public sealed partial class EditingPlugin
 
         if (focused)
         {
-            var border = Outline(clearance + (area ? AreaGap : 6));
-            if (area)
-                border = new CombinedGeometry(GeometryCombineMode.Union, path, border);
-            DrawBorder(dc, border);
+            if (entry.Border == null)
+            {
+                var border = Outline(clearance + (area ? AreaGap : 6));
+                entry.Border = area ? new CombinedGeometry(GeometryCombineMode.Union, path, border) : border;
+            }
+            DrawBorder(dc, entry.Border);
             return;
         }
 
         // Feather only the overlay. Keep all passes off the original stroke and its dash gaps.
-        var mask = new CombinedGeometry(
+        entry.Mask ??= new CombinedGeometry(
             GeometryCombineMode.Exclude,
-            new RectangleGeometry(new Rect(editor.Camera.Size)),
+            new RectangleGeometry(entry.Region.Inflate(2)),
             Outline(clearance)
         );
-        using var clip = dc.PushGeometryClip(mask);
+        using var clip = dc.PushGeometryClip(entry.Mask);
         if (!area)
         {
             // Keep a bright core outside the casing before fading on both sides.
@@ -198,6 +259,7 @@ public sealed partial class EditingPlugin
 
     void DrawDirections(DrawingContext dc, Shape way)
     {
+        var view = new Rect(editor.Camera.Size).Inflate(8);
         var arrows = new StreamGeometry();
         using (var g = arrows.Open())
         {
@@ -209,8 +271,10 @@ public sealed partial class EditingPlugin
                 a = b;
                 if (delta.Length < 32)
                     continue;
-                var axis = delta / delta.Length;
                 var middle = b - delta / 2;
+                if (!view.Contains(middle))
+                    continue;
+                var axis = delta / delta.Length;
                 var side = new Vector(-axis.Y, axis.X) * 3.5;
                 g.BeginFigure(middle + axis * 5, true);
                 g.LineTo(middle - axis * 3.5 + side);

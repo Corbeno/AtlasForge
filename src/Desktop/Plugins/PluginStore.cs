@@ -59,13 +59,15 @@ internal sealed class PluginEntry(string id, string name, Func<IAtlasPlugin> cre
         failures.Clear();
     }
 
-    internal bool Attempt(string key, Action action)
+    internal bool Attempt(string key, Action action) => Attempt(key, static run => run(), action);
+
+    internal bool Attempt<T>(string key, Action<T> action, T argument)
     {
         if (Suspended(key))
             return false;
         try
         {
-            action();
+            action(argument);
             return true;
         }
         catch (Exception ex)

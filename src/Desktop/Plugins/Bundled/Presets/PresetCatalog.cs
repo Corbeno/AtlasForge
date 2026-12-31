@@ -17,14 +17,26 @@ public static class SchemaJson
         x.Prop(name) is { ValueKind: JsonValueKind.String } v ? v.GetString()! : fallback;
 
     /// <summary>Read an array of strings.</summary>
-    public static string[] Strings(this JsonElement x, string name) =>
-        x.Prop(name) is { ValueKind: JsonValueKind.Array } v
-            ? v.EnumerateArray().Select(i => i.GetString()!).ToArray()
-            : [];
+    public static string[] Strings(this JsonElement x, string name)
+    {
+        if (x.Prop(name) is not { ValueKind: JsonValueKind.Array } values)
+            return [];
+        var result = new string[values.GetArrayLength()];
+        int i = 0;
+        foreach (var value in values.EnumerateArray())
+            result[i++] = value.GetString()!;
+        return result;
+    }
 
     /// <summary>Read an object of OSM key-value pairs.</summary>
-    public static Tags TagSet(this JsonElement x, string name) =>
-        x.GetProperty(name).EnumerateObject().ToDictionary(i => i.Name, i => i.Value.GetString()!);
+    public static Tags TagSet(this JsonElement x, string name)
+    {
+        var values = x.GetProperty(name);
+        var tags = new Tags(values.GetPropertyCount());
+        foreach (var entry in values.EnumerateObject())
+            tags.Add(entry.Name, entry.Value.GetString()!);
+        return tags;
+    }
 
     /// <summary>Geographic applicability from the schema.</summary>
     public static string Region(this JsonElement x)
@@ -42,17 +54,21 @@ public static class SchemaJson
     /// <summary>Normalize text for search.</summary>
     public static string Fold(string s)
     {
-        var b = new StringBuilder(s.Length);
-        foreach (char c in s.Normalize(NormalizationForm.FormD))
+        var normalized = s.Normalize(NormalizationForm.FormD);
+        Span<char> buffer =
+            normalized.Length <= 512 ? stackalloc char[normalized.Length] : new char[normalized.Length];
+        int length = 0;
+        foreach (char c in normalized)
             if (char.IsLetterOrDigit(c))
-                b.Append(char.ToLowerInvariant(c));
+                buffer[length++] = char.ToLowerInvariant(c);
             else if (
                 CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark
-                && b.Length > 0
-                && b[^1] != ' '
+                && length > 0
+                && buffer[length - 1] != ' '
             )
-                b.Append(' ');
-        return b.ToString().TrimEnd();
+                buffer[length++] = ' ';
+        var result = buffer[..length].TrimEnd(' ');
+        return result.SequenceEqual(s) ? s : new string(result);
     }
 }
 

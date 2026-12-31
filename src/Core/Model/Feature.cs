@@ -113,7 +113,28 @@ public sealed record Feature
     public IReadOnlyDictionary<string, string> Tags
     {
         get;
-        init => field = value.ToFrozenDictionary(StringComparer.Ordinal);
+        init => field = Freeze(value);
+    }
+
+    // Imports often repeat the same single tag on consecutive ways. Keep at most
+    // one small immutable snapshot per reader thread, never the caller's dictionary.
+    [ThreadStatic]
+    static FrozenDictionary<string, string>? lastTag;
+
+    static FrozenDictionary<string, string> Freeze(IReadOnlyDictionary<string, string> tags)
+    {
+        if (tags is not Dictionary<string, string> { Count: 1 } single)
+            return tags.ToFrozenDictionary(StringComparer.Ordinal);
+
+        // Use the concrete dictionary enumerator to avoid boxing on every feature.
+        using var iterator = single.GetEnumerator();
+        iterator.MoveNext();
+        var (key, value) = iterator.Current;
+        if (key.Length > Osm.MaxTagLength || value is not { Length: <= Osm.MaxTagLength })
+            return single.ToFrozenDictionary(StringComparer.Ordinal);
+        if (lastTag != null && lastTag.TryGetValue(key, out var prior) && prior == value)
+            return lastTag;
+        return lastTag = single.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
     /// <summary>Export action such as create, modify or delete. Null means no queued action.</summary>

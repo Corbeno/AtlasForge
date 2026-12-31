@@ -20,6 +20,27 @@ public class GeometryEditTests
     }
 
     [Fact]
+    public void MovingAcrossCellsReplacesPickAndRenderEntriesWithoutChangingSnapshots()
+    {
+        var doc = Map();
+        var key = Key.N(1);
+        var original = doc.Index.Shapes[key];
+        var snapshot = doc.Index.CellShapes(original.Bucket);
+        var destination = new Point(320, 240);
+        doc.Commit([original.Data with { Position = destination }]);
+        var moved = doc.Index.Shapes[key];
+        Assert.Same(original, Assert.Single(snapshot, s => s.Data.Key == key));
+        Assert.DoesNotContain(doc.Index.CellShapes(original.Bucket), s => s.Data.Key == key);
+        Assert.Same(moved, Assert.Single(doc.Index.CellShapes(moved.Bucket), s => s.Data.Key == key));
+        Assert.Null(doc.Index.Pick(original.Data.Position, 1, nodesOnly: true));
+        Assert.Same(moved, doc.Index.Pick(destination, 1, nodesOnly: true));
+        Assert.Single(doc.Index.Intersecting(moved.Box.Inflate(1)), s => s.Data.Key == Line);
+        doc.History(false);
+        Assert.Null(doc.Index.Pick(destination, 1, nodesOnly: true));
+        Assert.Same(doc.Index.Shapes[key], doc.Index.Pick(original.Data.Position, 1, nodesOnly: true));
+    }
+
+    [Fact]
     public void MovingWayReplacesItsNodesAndConnectedWaysUntilCancelled()
     {
         var doc = Map();

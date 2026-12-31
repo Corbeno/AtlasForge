@@ -3,6 +3,31 @@ namespace AtlasForge.Tests;
 public class RenderingTests
 {
     [Fact]
+    public void AreaBuffersKeepCasingsAndIndependentEdgeRanges()
+    {
+        var data = new Feature(new(Kind.Way, 1), 1, default, [1, 2, 3, 1]);
+        var shape = new Shape(data, [new(0, 0), new(8, 0), new(8, 8), new(0, 0)], new(0, 0, 8, 8))
+        {
+            IsArea = true,
+        };
+        var mesh = Mesh.Build(default, [shape, shape with { AreaPriority = 1 }], _ => new FeatureStyle(
+            new PenStyle(1, 2, 3, 4),
+            5,
+            0,
+            0,
+            null,
+            0
+        ));
+        var (vertices, edges) = FillBuffers.Build(default, mesh);
+        Assert.Equal(12, mesh.AreaOutlines.Length);
+        Assert.Equal(6, vertices.Length);
+        Assert.Equal(6, edges.Length);
+        Assert.Equal(3, vertices[2].End);
+        Assert.Equal(3, vertices[3].Start);
+        Assert.Equal(6, vertices[5].End);
+    }
+
+    [Fact]
     public void EdgeBlocksSpanContoursWithoutAddingConnectingSegments()
     {
         var area = new Feature(new(Kind.Relation, 1), 1, default, []);
@@ -599,6 +624,26 @@ public class RenderingTests
             new(10, 12)
         );
         Assert.Equal(road, Assert.Single(layout.Accepted));
+    }
+
+    [Fact]
+    public void LabelPlacementChecksOlderNeighborsAndDropsStaleReservations()
+    {
+        var camera = new Camera
+        {
+            Zoom = 16,
+            Size = new(800, 600),
+            Center = new(256, 256),
+        };
+        var first = new Label(Key.N(1), new(100, 256), "Main", 0);
+        var second = new Label(Key.N(2), new(220, 256), "Oak", 0);
+        var repeat = new Label(Key.N(3), new(340, 256), "Main", 0);
+        var mesh = new Mesh(camera.View, [], [], [], [first, second, repeat]);
+        var layout = new LabelLayout();
+        layout.Update(camera, 1, [mesh], _ => new(40, 14));
+        Assert.Equal([first, second], layout.Accepted);
+        layout.Update(camera, 2, [mesh with { Labels = [repeat] }], _ => new(40, 14));
+        Assert.Equal(repeat, Assert.Single(layout.Accepted));
     }
 
     [Fact]

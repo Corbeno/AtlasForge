@@ -6,7 +6,9 @@ namespace AtlasForge;
 
 internal sealed partial class PluginRegistry
 {
-    readonly Dictionary<Type, Dictionary<string, object>> services = new();
+    readonly record struct ServiceRegistration(PluginEntry Owner, object Service);
+
+    readonly Dictionary<Type, Dictionary<string, ServiceRegistration>> services = new();
     readonly List<(int Priority, PluginEntry Owner, Action<Editor, RoutedEventArgs> Run)> inputs = [];
     readonly Dictionary<string, (PluginEntry Owner, IEditorTool Tool, ToolOptions Options)> tools = new();
     public string? DefaultTool => active.Select(a => a.Plugin.DefaultTool).LastOrDefault(id => id != null);
@@ -39,11 +41,8 @@ internal sealed partial class PluginRegistry
     {
         if (!services.TryGetValue(typeof(T), out var entries) || entries.Count == 0)
             return;
-        var id = SourceId<T>()!;
-        var source = entries[id];
-        active
-            .First(a => a.Owner.Id == id)
-            .Owner.Attempt($"source/{typeof(T).Name}/{operation}", () => run((T)source));
+        var (owner, source) = entries[SourceId<T>()!];
+        owner.Attempt($"source/{typeof(T).Name}/{operation}", run, (T)source);
     }
 
     public IEnumerable<PluginEntry> Owners => active.Select(x => x.Owner);
@@ -76,19 +75,22 @@ internal sealed partial class PluginRegistry
         Func<Avalonia.Point, Kind?, Key?> Pick
     ) ResolveOverlays(Editor editor)
     {
-        var layers = Resolve(p => p.Overlays).OrderBy(x => x.Item.Order).ToArray();
+        var layers = Resolve(p => p.Overlays)
+            .OrderBy(x => x.Item.Order)
+            .Select(x => (x.Owner, x.Item, DrawKey: "overlay/" + x.Id, PickKey: "pick/" + x.Id))
+            .ToArray();
         void Draw(Avalonia.Media.DrawingContext dc)
         {
             foreach (var layer in layers)
             {
                 try
                 {
-                    if (!layer.Owner.Suspended("overlay/" + layer.Id))
+                    if (!layer.Owner.Suspended(layer.DrawKey))
                         layer.Item.Draw(editor, dc);
                 }
                 catch (Exception ex)
                 {
-                    layer.Owner.Fault("overlay/" + layer.Id, ex);
+                    layer.Owner.Fault(layer.DrawKey, ex);
                 }
             }
         }
@@ -98,9 +100,9 @@ internal sealed partial class PluginRegistry
             for (int i = layers.Length - 1; i >= 0; i--)
             {
                 var layer = layers[i];
-                if (layer.Item.Pick is not { } pick || layer.Owner.Suspended("overlay/" + layer.Id))
+                if (layer.Item.Pick is not { } pick || layer.Owner.Suspended(layer.DrawKey))
                     continue;
-                var callback = "pick/" + layer.Id;
+                var callback = layer.PickKey;
                 if (layer.Owner.Suspended(callback))
                     continue;
                 try
@@ -288,7 +290,7 @@ internal sealed partial class PluginRegistry
         {
             if (!services.TryGetValue(type, out var providers))
                 services[type] = providers = new();
-            providers[entry.Id] = service;
+            providers[entry.Id] = new(entry, service);
         }
         foreach (var (id, tool) in builder.Tools)
             tools[id] = (entry, tool, builder.Options[id]);
@@ -411,14 +413,14 @@ internal sealed partial class PluginRegistry
     {
         if (!services.TryGetValue(typeof(T), out var values))
             return null;
-        provider ??= selectedSources.GetValueOrDefault(typeof(T));
-        return (provider == null ? values.Values.LastOrDefault() : values.GetValueOrDefault(provider)) as T;
+        provider ??= SourceId<T>();
+        return provider != null && values.TryGetValue(provider, out var entry) ? entry.Service as T : null;
     }
 
     public IReadOnlyDictionary<string, T> GetServices<T>()
         where T : class =>
         services.TryGetValue(typeof(T), out var values)
-            ? values.ToDictionary(v => v.Key, v => (T)v.Value)
+            ? values.ToDictionary(v => v.Key, v => (T)v.Value.Service)
             : new Dictionary<string, T>();
 
     public void Changed(Editor editor, DocumentChange change)
@@ -566,9 +568,9 @@ internal sealed partial class PluginRegistry
         foreach (var (owner, plugin, _) in active)
             for (int i = 0; i < plugin.Events.Count; i++)
             {
-                var (kind, run) = plugin.Events[i];
+                var (kind, run, key) = plugin.Events[i];
                 if (kind == when)
-                    owner.Attempt($"event/{kind}/{i}", () => run(editor));
+                    owner.Attempt(key, run, editor);
             }
     }
 

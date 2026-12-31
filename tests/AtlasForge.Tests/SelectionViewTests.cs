@@ -3,6 +3,74 @@ namespace AtlasForge.Tests;
 public class SelectionViewTests
 {
     [Theory]
+    [InlineData(-100, 5, 100, 5, 0, 5, 10, 5)]
+    [InlineData(5, 100, 5, -100, 5, 10, 5, 0)]
+    [InlineData(5, 5, 15, 15, 5, 5, 10, 10)]
+    [InlineData(0, 0, 0, 0, 0, 0, 0, 0)]
+    public void HighlightKeepsVisiblePartOfSegment(
+        int x1,
+        int y1,
+        int x2,
+        int y2,
+        int left,
+        int top,
+        int right,
+        int bottom
+    )
+    {
+        var a = new Point(x1, y1);
+        var b = new Point(x2, y2);
+        Assert.True(HighlightClip.ClipSegment(ref a, ref b, new Rect(0, 0, 10, 10)));
+        Assert.Equal(left, a.X, 9);
+        Assert.Equal(top, a.Y, 9);
+        Assert.Equal(right, b.X, 9);
+        Assert.Equal(bottom, b.Y, 9);
+    }
+
+    [Fact]
+    public void HighlightRejectsSegmentsAndRingsOutsideTheView()
+    {
+        var bounds = new Rect(0, 0, 10, 10);
+        var a = new Point(-10, 2);
+        var b = new Point(2, -10);
+        Assert.False(HighlightClip.ClipSegment(ref a, ref b, bounds));
+        Assert.Empty(HighlightClip.ClipRing([a, b, new(-10, -10), a], bounds));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClippedAreaKeepsBothVisibleArmsAndInteriorParity(bool reverse)
+    {
+        Point[] ring =
+        [
+            new(-10, -10),
+            new(20, -10),
+            new(20, 20),
+            new(7, 20),
+            new(7, -5),
+            new(3, -5),
+            new(3, 20),
+            new(-10, 20),
+            new(-10, -10),
+        ];
+        if (reverse)
+            Array.Reverse(ring);
+        foreach (var view in new Rect[] { new(0, 0, 10, 10), new(0, 0, 2, 2) })
+        {
+            var clipped = HighlightClip.ClipRing(ring, view);
+            Assert.NotEmpty(clipped);
+            clipped.Add(clipped[0]);
+            var result = clipped.ToArray();
+            for (double x = 0.5; x < view.Width; x++)
+            {
+                var point = new Point(x, 1);
+                Assert.Equal(Shape.Inside(point, ring), Shape.Inside(point, result));
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void BulkOutlineExpandsBothWindings(bool reverse)

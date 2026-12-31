@@ -2,6 +2,20 @@ namespace AtlasForge.Tests;
 
 public class MapViewTests
 {
+    [Theory]
+    [InlineData(0.5, 1)]
+    [InlineData(19.99, 10)]
+    [InlineData(20, 20)]
+    [InlineData(49.99, 20)]
+    [InlineData(50, 50)]
+    [InlineData(999.99, 500)]
+    [InlineData(1000, 1000)]
+    [InlineData(50_000_000, 20_000_000)]
+    public void ScaleBarUsesStandardDistances(double availableMeters, int expected)
+    {
+        Assert.Equal(expected, Scale.Distance(availableMeters));
+    }
+
     [Fact]
     public void FeatureLinksUsePublishedObjectTypeAndId()
     {

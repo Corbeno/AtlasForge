@@ -156,7 +156,7 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
         IReadOnlyList<MeshLayer>? extra = null
     )
     {
-        var builder = new MeshBuilder(cell, extra?.Count ?? 0);
+        var builder = new MeshBuilder(cell, features, extra?.Count ?? 0);
         foreach (
             var shape in features
                 .OrderBy(s => s.AreaPriority)
@@ -178,16 +178,36 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
         Rect bounds;
 
         readonly List<(int Priority, int FillEnd, int OutlineEnd, FillPattern? Pattern)> areaLayers = new();
-        readonly List<Stroke> areaOutlines = new();
-        readonly List<Fill> fills = new();
-        readonly List<(Shape, int, bool)> rings = new();
+        readonly ImmutableArray<Stroke>.Builder areaOutlines;
+        readonly ImmutableArray<Fill>.Builder fills;
+        readonly ImmutableArray<(Shape, int, bool)>.Builder rings;
         readonly List<Label> labels = new();
 
-        public MeshBuilder(Cell cell, int extraCount)
+        public MeshBuilder(Cell cell, Shape[] features, int extraCount)
         {
+            var (areas, edges) = CountSimpleAreas(features);
+            fills = ImmutableArray.CreateBuilder<Fill>(3 * (edges - 2 * areas));
+            areaOutlines = ImmutableArray.CreateBuilder<Stroke>(edges);
+            rings = ImmutableArray.CreateBuilder<(Shape, int, bool)>(areas);
+
             origin = cell.Origin;
             layers = Enumerable.Range(0, Layers + extraCount).Select(_ => new List<Stroke>()).ToArray();
             bounds = new(origin, new Size(Cell.Span, Cell.Span));
+        }
+
+        static (int Areas, int Edges) CountSimpleAreas(Shape[] features)
+        {
+            // A simple closed polygon with n edges has n - 2 triangles. The
+            // builders can grow for multipart areas, tessellation and casings.
+            int areas = 0;
+            int edges = 0;
+            foreach (var shape in features)
+                if (shape.IsArea && shape is not MultipartShape && shape.Points.Length >= 4)
+                {
+                    areas++;
+                    edges += shape.Points.Length - 1;
+                }
+            return (areas, edges);
         }
 
         public void AddFeature(Shape shape, FeatureStyle paint)
@@ -343,9 +363,20 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
         {
             a -= origin;
             b -= origin;
-            (areaStroke ? areaOutlines : layers[(int)layer]).Add(
-                new((float)a.X, (float)a.Y, (float)b.X, (float)b.Y, width, Rgb(color), dash, distance)
+            var stroke = new Stroke(
+                (float)a.X,
+                (float)a.Y,
+                (float)b.X,
+                (float)b.Y,
+                width,
+                Rgb(color),
+                dash,
+                distance
             );
+            if (areaStroke)
+                areaOutlines.Add(stroke);
+            else
+                layers[(int)layer].Add(stroke);
         }
 
         public void AddExtraLayers(Cell cell, Shape[] features, IReadOnlyList<MeshLayer> extra)
@@ -358,6 +389,11 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
                 }
         }
 
+        // Drain transfers an exactly filled buffer without copying. No immutable
+        // view of the array survives publication to the mesh.
+        static T[] Finish<T>(ImmutableArray<T>.Builder buffer) =>
+            System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsArray(buffer.DrainToImmutable())!;
+
         public Mesh Build()
         {
             var starts = new int[layers.Length + 1];
@@ -366,20 +402,20 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
             var lines = new Stroke[starts[^1]];
             for (int i = 0; i < layers.Length; i++)
                 layers[i].CopyTo(lines, starts[i]);
-            return new(bounds, fills.ToArray(), lines, starts, labels.ToArray())
+            return new(bounds, Finish(fills), lines, starts, labels.ToArray())
             {
-                FillRings = rings.ToArray(),
-                AreaOutlines = areaOutlines.ToArray(),
+                FillRings = Finish(rings),
+                AreaOutlines = Finish(areaOutlines),
                 AreaLayers = areaLayers.ToArray(),
             };
         }
     }
 
     static void Triangulate(
-        System.Collections.Immutable.ImmutableArray<Point> pts,
+        ImmutableArray<Point> pts,
         Point origin,
         uint color,
-        List<Fill> output
+        ImmutableArray<Fill>.Builder output
     )
     {
         int n = pts.Length - 1;
@@ -420,7 +456,7 @@ public record Mesh(Rect Bounds, Fill[] Fills, Stroke[] Lines, int[] Starts, Labe
         tess.AddContour(ring);
     }
 
-    static void Emit(Tess tess, WindingRule rule, uint color, List<Fill> output)
+    static void Emit(Tess tess, WindingRule rule, uint color, ImmutableArray<Fill>.Builder output)
     {
         tess.Tessellate(rule, ElementType.Polygons, 3);
         for (int i = 0; i < tess.ElementCount * 3; i++)

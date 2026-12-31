@@ -118,13 +118,18 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             editor = e;
             e.Surface.PointerExited += LeaveMap;
         });
-        p.On(EditorEvent.DocumentReplaced, _ => selectionView.Clear());
+        p.On(EditorEvent.DocumentReplaced, _ =>
+        {
+            highlights.Clear();
+            selectionView.Clear();
+        });
         p.On(EditorEvent.SelectionChanged, _ => selectionView.Clear());
         p.On(EditorEvent.Closed, e =>
         {
             if (vertexDisplay != null)
                 vertexDisplay.Changed -= selectionView.Clear;
             selectionView.Clear();
+            highlights.Clear();
             motion?.Dispose();
             motion = null;
             e.Surface.PointerExited -= LeaveMap;

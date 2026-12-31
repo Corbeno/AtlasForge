@@ -20,7 +20,8 @@ public class Document
     readonly Dictionary<Key, Feature> items = new();
     readonly Dictionary<Key, Feature> pending = new();
     readonly Dictionary<Key, Feature> removed = new();
-    readonly Dictionary<Key, HashSet<Key>> parents = new();
+
+    readonly ParentIndex parents = new();
 
     Func<Feature, bool?>? areaRule;
     Func<Feature, string?>? titleRule;
@@ -42,7 +43,7 @@ public class Document
             return false;
         // Bare rings, including the default area=yes from the drawing tool, belong to
         // the parent fill. A separately mapped feature such as a pond keeps its fill.
-        if (feature.Tags.Keys.Any(k => k != "area"))
+        if (feature.Tags.Count > 1 || (feature.Tags.Count == 1 && !feature.Tags.ContainsKey("area")))
             return true;
         return !Users(feature.Key)
             .Any(k => k.Type == Kind.Relation && Find(k)?.Get("type") is "multipolygon" or "boundary");
@@ -61,7 +62,8 @@ public class Document
     )
     {
         CheckWritable();
-        var rebuild = areaRule != null || area != null || priorityRule != null || areaPriority != null;
+        bool classify = areaRule != null || area != null;
+        bool rebuild = classify || priorityRule != null || areaPriority != null;
         var rebuildRelations = relationRule != null || relation != null;
         relationRule = relation;
         priorityRule = areaPriority;
@@ -69,8 +71,8 @@ public class Document
         titleRule = title;
         if (rebuild)
             foreach (var key in Items.Keys)
-                if (key.Type == Kind.Way || (key.Type == Kind.Node && WayUses(key.Id) > 1))
-                    Index.Update(key, this);
+                if (key.Type == Kind.Way || (classify && key.Type == Kind.Node && WayUses(key.Id) > 1))
+                    Index.Reclassify(key, this);
         if (rebuildRelations)
             foreach (var key in Items.Keys)
                 if (key.Type == Kind.Relation)
@@ -112,7 +114,7 @@ public class Document
             throw new InvalidOperationException("Schedule edits after change notification.");
     }
 
-    readonly record struct Impact(HashSet<Key> Keys, Rect? Bounds);
+    readonly record struct Impact(IReadOnlyCollection<Key> Keys, Rect? Bounds);
 
     void Publish(ChangeKind kind, IEnumerable<Edit> edits, Impact impact, string? origin = null)
     {
@@ -217,33 +219,11 @@ public class Document
 
     /// <summary>Enumerate loaded parent ways and relations that refer to this key. Copy the keys before editing.</summary>
     /// <param name="k">Key of a child, for example Key.N(nodeId). Results only include parents in the current document.</param>
-    public IEnumerable<Key> Users(Key k)
-    {
-        if (parents.TryGetValue(k, out var set))
-            foreach (var key in set)
-                yield return key;
-    }
+    public IEnumerable<Key> Users(Key k) => parents.Users(k);
 
-    readonly Dictionary<long, int> wayUses = new();
+    internal int WayUses(long id) => parents.WayUses(id);
 
-    internal int WayUses(long id) => wayUses.GetValueOrDefault(id);
-
-    internal bool HoverOnly(Key key, int uses)
-    {
-        if (uses <= 1)
-            return uses == 1;
-        int areas = 0;
-        foreach (var parent in parents[key])
-        {
-            if (parent.Type != Kind.Way)
-                continue;
-            if (!IsArea(items[parent]))
-                return false;
-            areas++;
-        }
-        // More visits than distinct areas means a boundary revisits this node.
-        return areas == uses;
-    }
+    internal bool HoverOnly(Key key, int uses) => parents.HoverOnly(key, uses, this);
 
     /// <summary>Prepare a new node at a projected map position. Commit it to add it to the document.</summary>
     /// <param name="pt">A world position such as editor.Camera.World(editor.Mouse). Coordinates are clamped to the map.</param>
@@ -260,35 +240,18 @@ public class Document
 
     void Link(Feature item, bool attach)
     {
-        void Register(Key k)
-        {
-            if (attach)
-            {
-                if (!parents.TryGetValue(k, out var set))
-                    parents[k] = set = new();
-                set.Add(item.Key);
-            }
-            else if (parents.TryGetValue(k, out var set) && set.Remove(item.Key) && set.Count == 0)
-                parents.Remove(k);
-        }
         // The closing reference is the same corner, not a second visit.
         int count = item.Nodes.Length - (item.Closed ? 1 : 0);
         for (int i = 0; i < count; i++)
         {
-            var id = item.Nodes[i];
-            var key = Key.N(id);
-            Register(key);
-            int uses = WayUses(id) + (attach ? 1 : -1);
-            if (uses == 0)
-                wayUses.Remove(id);
-            else
-                wayUses[id] = uses;
+            var key = Key.N(item.Nodes[i]);
+            parents.Update(key, item.Key, attach, vertex: true);
             if (Index.Shapes.ContainsKey(key))
                 vertexChanges.Add(key);
         }
         foreach (var m in item.Members)
         {
-            Register(m.Ref);
+            parents.Update(m.Ref, item.Key, attach);
             if (m.Ref.Type == Kind.Way && item.Get("type") is "multipolygon" or "boundary")
                 boundaryChanges.Add(m.Ref);
         }
@@ -318,12 +281,33 @@ public class Document
             Link(f, true);
             added.Add(f.Key);
         }
-        var impact = Refresh(added);
-        if (added.Count > 0)
-            Publish(ChangeKind.Merge, added.Select(key => new Edit(null, Stored(key))), impact);
+        if (added.Count == 0)
+            return;
+        bool initialImport =
+            Revision == 0 && Changed == null && added.Count == items.Count && removed.Count == 0;
+        var impact = initialImport ? IndexInitialFeatures(added) : Refresh(added);
+        Publish(ChangeKind.Merge, added.Select(key => new Edit(null, Stored(key))), impact);
     }
 
-    Impact Refresh(IEnumerable<Key> keys)
+    // A fresh import already lists every parent and vertex exactly once.
+    // Without change listeners we can skip the impact set and bounding box.
+    Impact IndexInitialFeatures(List<Key> keys)
+    {
+        boundaryChanges.Clear();
+        // Match the feature table's growth room without resizing the shape
+        // table repeatedly or doubling it on the next small download.
+        Index.ReserveShapes(items.Capacity);
+        foreach (var key in keys)
+            if (key.Type != Kind.Relation)
+                Index.Update(key, this);
+        if (relationRule != null)
+            foreach (var key in keys)
+                if (key.Type == Kind.Relation)
+                    Index.Update(key, this);
+        return new Impact(keys, null);
+    }
+
+    HashSet<Key> AffectedKeys(List<Key> keys)
     {
         var affected = new HashSet<Key>(keys);
         affected.UnionWith(boundaryChanges);
@@ -334,9 +318,10 @@ public class Document
                     if (WayUses(id) > 1 && Index.Shapes.ContainsKey(Key.N(id)))
                         vertexChanges.Add(Key.N(id));
         boundaryChanges.Clear();
-        foreach (var k in affected.ToArray())
-            if (k.Type == Kind.Node && parents.TryGetValue(k, out var ways))
-                affected.UnionWith(ways);
+        // Only ways can be added by boundaryChanges. All changed nodes are in the original list.
+        foreach (var k in keys)
+            if (k.Type == Kind.Node)
+                parents.IncludeParents(k, affected);
         foreach (var key in vertexChanges)
         {
             var shape = Index.Shapes[key];
@@ -345,6 +330,12 @@ public class Document
                 affected.Add(key);
         }
         vertexChanges.Clear();
+        return affected;
+    }
+
+    Impact Refresh(List<Key> keys)
+    {
+        var affected = AffectedKeys(keys);
         Rect? bounds = null;
         void Include(Key key)
         {
@@ -374,10 +365,8 @@ public class Document
             foreach (var key in affected)
                 if (key.Type == Kind.Relation)
                     relations.Add(key);
-                else if (parents.TryGetValue(key, out var users))
-                    foreach (var user in users)
-                        if (user.Type == Kind.Relation)
-                            relations.Add(user);
+                else
+                    parents.IncludeParents(key, relations, Kind.Relation);
             foreach (var key in relations)
                 Index.Update(key, this);
         }

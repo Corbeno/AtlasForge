@@ -35,6 +35,38 @@ public class PresetTests
     }
 
     [Fact]
+    public void BrandSearchKeepsCompactAliasesAndTagOrderBetweenEntries()
+    {
+        var parent = Catalog.Value.Presets["amenity/cafe"];
+        var builder = new BrandBuilder();
+        TagPreset Brand(string json)
+        {
+            using var data = System.Text.Json.JsonDocument.Parse(json);
+            return new TagPreset(parent, "amenity", "cafe", data.RootElement, [], builder);
+        }
+        var first = Brand(
+            """
+            {"id":"test-1","displayName":"The Shop","matchNames":["Café Bleu","Café Bleu"],
+             "tags":{"amenity":"cafe","brand":"The Shop","name:fr":"Le Coin","cuisine":"ice_cream"}}
+            """
+        );
+        var second = Brand(
+            """
+            {"id":"test-2","displayName":"Bistro","tags":{"amenity":"cafe","brand":"Bistro"}}
+            """
+        );
+        Assert.Equal(78, first.BrandRank("cafebleu", "cafebleu", ["cafebleu"]));
+        Assert.Equal(78, first.BrandRank("lecoin", "lecoin", ["lecoin"]));
+        Assert.Equal(
+            48,
+            first.BrandRank("cuisine ice cream", "cuisineicecream", ["cuisine", "ice", "cream"])
+        );
+        Assert.Equal(-1, second.BrandRank("cafebleu", "cafebleu", ["cafebleu"]));
+        Assert.Equal("cafe bleu", SchemaJson.Fold("  Café --- BLEU!"));
+        Assert.Equal(new string('a', 600), SchemaJson.Fold(new string('A', 600)));
+    }
+
+    [Fact]
     public void SearchFiltersByGeometryAndRecognizesAliases()
     {
         var catalog = Catalog.Value;

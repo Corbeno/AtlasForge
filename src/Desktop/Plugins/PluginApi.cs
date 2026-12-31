@@ -419,7 +419,7 @@ public sealed partial class PluginBuilder
     /// <summary>Remove a command from one named context menu.</summary>
     public void RemoveContextMenu(string menu, string command) => FeatureActions[(menu, command)] = null;
 
-    internal readonly List<(EditorEvent Event, Action<Editor> Run)> Events = new();
+    internal readonly List<(EditorEvent Event, Action<Editor> Run, string Key)> Events = new();
     internal readonly List<(string Action, string Gesture)> Gestures = new();
 
     /// <summary>Describe a mouse gesture for plugins that display input help.</summary>
@@ -520,7 +520,8 @@ public sealed partial class PluginBuilder
     /// <summary>Runs a callback whenever the chosen event occurs. Callbacks run in plugin order except Closed, which runs in reverse.</summary>
     /// <param name="when">The event to listen for.</param>
     /// <param name="run">Receives the editor on the UI thread. Keep frequent callbacks short.</param>
-    public void On(EditorEvent when, Action<Editor> run) => Events.Add((when, run));
+    public void On(EditorEvent when, Action<Editor> run) =>
+        Events.Add((when, run, $"event/{when}/{Events.Count}"));
 
     /// <summary>Handles map pointer events and editor key presses. Higher priorities run first. Later plugins win ties.</summary>
     /// <param name="run">Check the event type before using it. Set Handled to true to stop further plugin input handlers.</param>

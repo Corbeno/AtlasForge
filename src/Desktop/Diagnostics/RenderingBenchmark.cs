@@ -6,6 +6,31 @@ namespace AtlasForge;
 
 partial class SmokeEditor
 {
+    // Anchor the sweep at a real vertex so even a very long way stays in view.
+    // Use --select-way=<id> and/or --hover-way=<id> with an offline extract.
+    void PrepareWayInteraction()
+    {
+        foreach (var arg in Program.Args)
+        {
+            bool select = arg.StartsWith("--select-way=", StringComparison.Ordinal);
+            if (!select && !arg.StartsWith("--hover-way=", StringComparison.Ordinal))
+                continue;
+            var key = new Key(
+                Kind.Way,
+                long.Parse(arg.AsSpan(arg.IndexOf('=') + 1), CultureInfo.InvariantCulture)
+            );
+            var shape = Doc.Index.Shapes[key];
+            if (select)
+                Select(key);
+            else
+                Hover = shape;
+            Camera.Center = shape.Points[shape.Points.Length / 2];
+            Camera.Zoom = 21;
+            View();
+            Program.Log($"{arg} with {shape.Points.Length} vertices at zoom {Camera.Zoom}");
+        }
+    }
+
     Document LoadScene(bool online, bool stress, bool benchmark, string? extract)
     {
         var d = new Document();
@@ -150,11 +175,21 @@ partial class SmokeEditor
 
     // Keep each interval together until reporting. Sorting individual measurements
     // while collecting would lose the CPU and GC times associated with a slow frame.
-    sealed class FrameSamples(bool sweep)
+    sealed class FrameSamples(bool sweep, bool longPan, int sweepRadius)
     {
         readonly record struct Sample(double Interval, double MapMs, double CpuMs, double PauseMs);
 
-        readonly Sample[] frames = new Sample[sweep ? 240 : 100];
+        const int StepsPerCycle = 60;
+        readonly Sample[] frames = new Sample[sweep ? StepsPerCycle * (longPan ? 20 : 4) : 100];
+        readonly int[] collections = new int[GC.MaxGeneration + 1];
+        TimeSpan startup;
+        TimeSpan startupPause;
+        long startBytes;
+        long startThreadBytes;
+        long allocated;
+        long threadAllocated;
+        GCMemoryInfo info;
+
         int count;
         long last;
         long lastFrame;
@@ -167,7 +202,9 @@ partial class SmokeEditor
             lastFrame = map.FrameCount;
             long now = Stopwatch.GetTimestamp();
             var pause = GC.GetTotalPauseDuration();
-            if (last != 0)
+            if (last == 0)
+                BeginCapture(now, pause);
+            else
                 frames[count++] = new(
                     Stopwatch.GetElapsedTime(last, now).TotalMilliseconds,
                     Stopwatch.GetElapsedTime(map.FrameStart, now).TotalMilliseconds,
@@ -176,15 +213,55 @@ partial class SmokeEditor
                 );
             last = now;
             lastPause = pause;
-            return count == frames.Length;
+            if (count != frames.Length)
+                return false;
+            EndCapture();
+            return true;
+        }
+
+        void BeginCapture(long now, TimeSpan pause)
+        {
+            startup = Stopwatch.GetElapsedTime(Program.Started, now);
+            startupPause = pause;
+            for (int generation = 0; generation < collections.Length; generation++)
+                collections[generation] = GC.CollectionCount(generation);
+            startBytes = GC.GetTotalAllocatedBytes();
+            startThreadBytes = GC.GetAllocatedBytesForCurrentThread();
+        }
+
+        void EndCapture()
+        {
+            allocated = GC.GetTotalAllocatedBytes() - startBytes;
+            threadAllocated = GC.GetAllocatedBytesForCurrentThread() - startThreadBytes;
+            for (int generation = 0; generation < collections.Length; generation++)
+                collections[generation] = GC.CollectionCount(generation) - collections[generation];
+            info = GC.GetGCMemoryInfo();
         }
 
         internal Point NextPan(double scale)
         {
-            static double SweepX(int step) => Math.Sin(step * Math.PI / 30);
+            static double SweepX(int step) => Math.Sin(step * Math.PI / (StepsPerCycle / 2));
             return sweep
-                ? new Point(240 * (SweepX(count + 1) - SweepX(count)), 0) / scale
+                ? new Point(sweepRadius * (SweepX(count + 1) - SweepX(count)), 0) / scale
                 : new Point(Math.Sin(count * 0.1) * 1.5, 0.2);
+        }
+
+        void ReportMemory()
+        {
+            Program.Log(
+                $"First frame {startup.TotalMilliseconds:F1} ms from Main, GC {startupPause.TotalMilliseconds:F2} ms, allocated {startBytes:N0} bytes"
+            );
+            using var proc = Process.GetCurrentProcess();
+            Program.Log(
+                $"Server GC {System.Runtime.GCSettings.IsServerGC}, peak RSS {proc.PeakWorkingSet64 / 1048576} MiB, heap {info.HeapSizeBytes / 1048576} MiB"
+            );
+            Program.Log(
+                $"Allocated {allocated:N0} bytes ({allocated / count:N0}/frame, {threadAllocated / count:N0} on frame thread), collections {string.Join("/", collections)}"
+            );
+            if (collections[0] > 0)
+                Program.Log(
+                    $"Last GC gen {info.Generation}, promoted {info.PromotedBytes:N0} bytes, heap {info.HeapSizeBytes:N0}, compacted {info.Compacted}, concurrent {info.Concurrent}"
+                );
         }
 
         void ReportStalls(double[] intervals)
@@ -211,6 +288,7 @@ partial class SmokeEditor
             var intervals = frames.Select(f => f.Interval).ToArray();
             if (draws != null)
             {
+                ReportMemory();
                 ReportStalls(intervals);
                 Program.Log(
                     $"Center {map.Camera.Center}, draws "

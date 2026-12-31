@@ -48,6 +48,8 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
                 flat: true
             );
             schemaButton.IsEnabled = false;
+            // Parse while the shell is built. Publish only after the editor opens.
+            initialCatalog = Task.Run(PresetStore.Load);
         });
         p.RegisterShortcut(bindings.Find);
         p.RegisterShortcut(bindings.Accept);
@@ -76,7 +78,7 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
             icon: "tag"
         );
         p.Settings("presets", "Presets", _ => PresetSettings(), 20, "tag");
-        p.On(EditorEvent.Opened, _ => LoadCatalog());
+        p.On(EditorEvent.Opened, _ => PublishCatalog());
     }
 
     static Key? NewlyDrawn(DocumentChange change)
@@ -123,7 +125,7 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
         );
     }
 
-    /// <summary>First background load of the tagging data. Starts when the presets plugin opens.</summary>
+    /// <summary>First background load of the tagging data. Starts while the editor is initializing.</summary>
     internal Task<PresetCatalog> initialCatalog = null!;
 
     /// <summary>Shows the installed preset version or the current loading state.</summary>
@@ -132,12 +134,11 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
     /// <summary>Opens the update dialog once the catalog is available.</summary>
     Button schemaButton = null!;
 
-    /// <summary>Loads preset data off the UI thread and reports failures in the editor.</summary>
-    async void LoadCatalog()
+    /// <summary>Publish the background load after opening and report failures in the editor.</summary>
+    async void PublishCatalog()
     {
         try
         {
-            initialCatalog = Task.Run(PresetStore.Load);
             UseCatalog(await initialCatalog);
         }
         catch (Exception e)

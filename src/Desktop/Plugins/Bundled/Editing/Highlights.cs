@@ -36,8 +36,10 @@ public sealed partial class EditingPlugin
                 DrawFeatureParts(dc, snap.Shape.Data.Key);
             foreach (var way in motion.Ways)
                 DrawOutline(dc, way, true);
+            var view = cam.View.Inflate(7 / cam.Scale);
             foreach (var point in motion.Positions.Values)
-                DrawVertex(dc, cam.Screen(point), true);
+                if (view.Contains(point))
+                    DrawVertex(dc, cam.Screen(point), true);
             return;
         }
         if (
@@ -135,10 +137,17 @@ public sealed partial class EditingPlugin
     void DrawFeatureParts(DrawingContext dc, Key key)
     {
         var doc = editor.Doc;
+        if (key.Type != Kind.Relation)
+        {
+            if (doc.Index.Shapes.TryGetValue(key, out var target))
+                DrawOutline(dc, target, false);
+            return;
+        }
         DrawRelationBand(dc, key, hoverFill);
+        var view = editor.Camera.View.Inflate(SelectionPadding / editor.Camera.Scale);
         foreach (var item in Osm.Parts(doc, [key]))
-            if (doc.Index.Shapes.TryGetValue(item.Key, out var shape))
-                DrawOutline(dc, shape, false, key.Type != Kind.Relation);
+            if (doc.Index.Shapes.TryGetValue(item.Key, out var shape) && view.Intersects(shape.Box))
+                DrawOutline(dc, shape, false, false);
     }
 
     IReadOnlyList<Shape> VisibleSelection()
@@ -242,34 +251,42 @@ public sealed partial class EditingPlugin
             DrawPointHighlight(dc, s, p, focused);
             return;
         }
+        if (showBand && (motion == null || !focused))
+        {
+            DrawWayHighlight(dc, s, focused);
+            if (focused && detail)
+                DrawDirections(dc, s);
+            return;
+        }
+        var path = WayPath(s, showBand && s.IsArea);
+        // Relations have their own directional ribbon, including around holes.
+        // Motion temporarily hides the mesh and needs a visible center line.
+        if (showBand && s.IsArea)
+            DrawInnerBand(dc, path, selectedFill);
+        dc.DrawGeometry(null, focused ? selected : hover, path);
+    }
+
+    StreamGeometry WayPath(Shape s, bool filled)
+    {
         var path = new StreamGeometry();
         using (var g = path.Open())
         {
-            g.BeginFigure(ProjectVertex(s, 0), showBand && s.IsArea);
+            g.BeginFigure(ProjectVertex(s, 0), filled);
             for (int i = 1; i < s.Points.Length; i++)
                 g.LineTo(ProjectVertex(s, i));
             g.EndFigure(s.Data.Closed);
         }
-        // Relations have their own directional ribbon, including around holes.
-        // Motion temporarily hides the mesh and needs a visible center line.
-        if (!showBand || (motion != null && focused))
-        {
-            if (showBand && s.IsArea)
-                DrawInnerBand(dc, path, selectedFill);
-            dc.DrawGeometry(null, focused ? selected : hover, path);
-            return;
-        }
-        DrawWayHighlight(dc, s, path, focused);
-        if (focused && detail)
-            DrawDirections(dc, s);
+        return path;
     }
 
     void DrawHandles(DrawingContext dc, Shape way)
     {
         int count = way.Points.Length - (way.Data.Closed ? 1 : 0);
+        var view = editor.Camera.View.Inflate(7 / editor.Camera.Scale);
         for (int i = 0; i < count; i++)
             if (
-                editor.Hover?.Data.Key != Key.N(way.Data.Nodes[i])
+                view.Contains(way.Points[i])
+                && editor.Hover?.Data.Key != Key.N(way.Data.Nodes[i])
                 && Drag?.Key.Id != way.Data.Nodes[i]
                 && !editor.Selection.Contains(Key.N(way.Data.Nodes[i]))
             )
@@ -289,13 +306,24 @@ public sealed partial class EditingPlugin
         }
         if (Draft.Count > 0)
         {
-            var points = Draft.Select(n => cam.Screen(n.Position)).ToArray();
-            for (int i = 1; i < points.Length; i++)
-                dc.DrawLine(selected, points[i - 1], points[i]);
-            foreach (var p in points)
-                dc.DrawEllipse(accent, dot, p, 5, 5);
+            var view = new Rect(cam.Size).Inflate(7);
+            var first = cam.Screen(Draft[0].Position);
+            var last = first;
+            for (int i = 1; i < Draft.Count; i++)
+            {
+                var a = last;
+                var b = last = cam.Screen(Draft[i].Position);
+                if (HighlightClip.ClipSegment(ref a, ref b, view))
+                    dc.DrawLine(selected, a, b);
+            }
+            foreach (var node in Draft)
+            {
+                var p = cam.Screen(node.Position);
+                if (view.Contains(p))
+                    dc.DrawEllipse(accent, dot, p, 5, 5);
+            }
             var end = cam.Screen(DraftPosition(previewSnap));
-            dc.DrawLine(guide, points[^1], end);
+            DrawGuide(last, end);
             if (DrawingArea)
             {
                 if (AreaDrawing is { } policy && Draft.Count >= 2)
@@ -303,11 +331,17 @@ public sealed partial class EditingPlugin
                     var projected = new Feature(default, 0, cam.World(end), []);
                     if (policy.ClosingCorner([.. Draft, projected]) is { } extra)
                     {
-                        dc.DrawLine(guide, end, cam.Screen(extra));
+                        DrawGuide(end, cam.Screen(extra));
                         end = cam.Screen(extra);
                     }
                 }
-                dc.DrawLine(guide, end, points[0]);
+                DrawGuide(end, first);
+            }
+
+            void DrawGuide(Point a, Point b)
+            {
+                if (HighlightClip.ClipSegment(ref a, ref b, view))
+                    dc.DrawLine(guide, a, b);
             }
         }
     }

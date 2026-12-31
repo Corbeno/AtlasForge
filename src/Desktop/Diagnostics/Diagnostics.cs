@@ -86,12 +86,18 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
             throw new ArgumentException("Use an offline extract for repeatable benchmarks.");
         var extract = benchmark ? Environment.GetEnvironmentVariable("ATLASFORGE_BENCHMARK_OSM") : null;
         var draws = benchmark ? MeasurePasses() : null;
-        var samples = new FrameSamples(sweep);
+        bool longPan = sweep && Program.Args.Contains("--long-pan");
+        bool dragPan = sweep && Program.Args.Contains("--drag-pan");
+        var samples = new FrameSamples(sweep, longPan, dragPan ? 600 : 240);
+        Point? dragPosition = null;
+        Point initialCenter = default;
         Opened += (_, _) =>
         {
             var d = LoadScene(online, stress, benchmark, extract);
             var sw = Stopwatch.StartNew();
             Replace(d, online ? "Live map" : "Benchmark", online);
+            if (benchmark)
+                PrepareWayInteraction();
             if (Program.Args.Contains("--imagery"))
             {
                 Required<ImageryPlugin>().backgrounds.Select(ImageryPlugin.BackgroundMap.Satellite);
@@ -122,7 +128,7 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
                         $"Smoke timed out after loading {Downloads.Loaded.Count} tiles. {Downloads.Error}"
                     );
                 },
-                TimeSpan.FromSeconds(35)
+                TimeSpan.FromSeconds(longPan ? 120 : 35)
             );
         };
         Map.FrameTest = (w, h, error, capture) =>
@@ -157,6 +163,22 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
                 var delta = samples.NextPan(Camera.Scale);
                 Dispatcher.UIThread.Post(() =>
                 {
+                    if (dragPan)
+                    {
+                        if (dragPosition == null)
+                        {
+                            initialCenter = Camera.Center;
+                            dragPosition = Camera.Screen(initialCenter);
+                            PressAt(dragPosition.Value, right: true);
+                        }
+                        dragPosition -= delta * Camera.Scale;
+                        DragTo(dragPosition.Value, right: true);
+                        Test(
+                            (Camera.Screen(initialCenter) - dragPosition.Value).ToVector().Length < 0.01,
+                            "Camera follows right-button drag"
+                        );
+                        return;
+                    }
                     if (!Required<ImageryPlugin>().showImagery)
                         Camera.Center += delta;
                     View();
@@ -169,6 +191,12 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
             Map.FrameTest = null;
             Dispatcher.UIThread.Post(() =>
             {
+                if (dragPosition is { } end)
+                {
+                    ReleaseAt(end, right: true);
+                    Test((Camera.Center - initialCenter).ToVector().Length < 0.001, "Pan returns to origin");
+                    Program.Log("Right-button pan completed and returned to origin.");
+                }
                 var bitmap = new WriteableBitmap(
                     new PixelSize(w, h),
                     new Vector(96, 96),

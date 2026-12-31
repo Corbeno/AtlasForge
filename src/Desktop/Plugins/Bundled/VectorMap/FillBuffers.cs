@@ -27,17 +27,15 @@ internal readonly record struct FillBuffers(FillVertex[] Vertices, Vector4[] Edg
     internal static FillBuffers Build(Cell cell, Mesh mesh)
     {
         var vertices = new FillVertex[mesh.Fills.Length];
-        var edges = new List<Vector4>();
+        var edges = new Vector4[EdgeCapacity(mesh)];
+        int next = 0;
         int vertex = 0;
         foreach (var (area, end, open) in mesh.FillRings)
         {
             if (vertex == end)
                 continue;
-            int start = edges.Count;
-            ReadOnlySpan<ImmutableArray<Point>> contours = area is MultipartShape parts
-                ? (open ? parts.Paths : parts.Rings).AsSpan()
-                : [area.Points];
-            AppendEdges(edges, cell.Origin, contours);
+            int start = next;
+            next += WriteEdges(edges.AsSpan(start), cell.Origin, area, open);
 
             // Only a bounded interior can be small enough to skip the distance test.
             float span =
@@ -45,21 +43,50 @@ internal readonly record struct FillBuffers(FillVertex[] Vertices, Vector4[] Edg
                     ? float.MaxValue
                     : (float)Math.Min(area.Box.Width, area.Box.Height);
             for (; vertex < end; vertex++)
-                vertices[vertex] = new(mesh.Fills[vertex], start, edges.Count, span, open ? 1 : 0);
+                vertices[vertex] = new(mesh.Fills[vertex], start, next, span, open ? 1 : 0);
         }
         for (; vertex < vertices.Length; vertex++)
             vertices[vertex] = new(mesh.Fills[vertex], 0, 0, 0, 0);
-        return new(vertices, edges.ToArray());
+        return new(vertices, edges);
+    }
+
+    // Each long contour group needs one bounding box per block in addition to its edges.
+    static int EdgeCapacity(Mesh mesh)
+    {
+        int slots = 0;
+        int previous = 0;
+        foreach (var (area, end, open) in mesh.FillRings)
+        {
+            if (previous == end)
+                continue;
+            int count = SegmentCount(area, open);
+            slots += count;
+            if (count > BlockSize)
+                slots += (count + BlockSize - 1) / BlockSize;
+            previous = end;
+        }
+        return slots;
+    }
+
+    static int SegmentCount(Shape area, bool open)
+    {
+        if (area is not MultipartShape parts)
+            return area.Points.Length - 1;
+        int count = 0;
+        foreach (var points in open ? parts.Paths : parts.Rings)
+            count += points.Length - 1;
+        return count;
     }
 
     // A block may span several contours. Only the original segments are edges,
     // never the gaps between contours or the diagonals of the tessellation.
-    static void AppendEdges(List<Vector4> edges, Point origin, ReadOnlySpan<ImmutableArray<Point>> contours)
+    static int WriteEdges(Span<Vector4> edges, Point origin, Shape area, bool open)
     {
-        int count = 0;
-        foreach (var points in contours)
-            count += points.Length - 1;
-
+        ReadOnlySpan<ImmutableArray<Point>> contours = area is MultipartShape parts
+            ? (open ? parts.Paths : parts.Rings).AsSpan()
+            : [area.Points];
+        bool useBlocks = SegmentCount(area, open) > BlockSize;
+        int next = 0;
         Vector2 Local(Point p) => new((float)(p.X - origin.X), (float)(p.Y - origin.Y));
         int box = -1;
         Vector2 low = default;
@@ -70,21 +97,21 @@ internal readonly record struct FillBuffers(FillVertex[] Vertices, Vector4[] Edg
             for (int i = 1; i < points.Length; i++)
             {
                 var b = Local(points[i]);
-                if (count > BlockSize)
+                if (useBlocks)
                 {
-                    if (box < 0 || edges.Count - box > BlockSize)
+                    if (box < 0 || next - box > BlockSize)
                     {
-                        box = edges.Count;
-                        edges.Add(default);
+                        box = next++;
                         low = high = a;
                     }
                     low = Vector2.Min(low, Vector2.Min(a, b));
                     high = Vector2.Max(high, Vector2.Max(a, b));
                     edges[box] = new(low, high.X, high.Y);
                 }
-                edges.Add(new(a, b.X, b.Y));
+                edges[next++] = new(a, b.X, b.Y);
                 a = b;
             }
         }
+        return next;
     }
 }

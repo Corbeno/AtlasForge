@@ -12,7 +12,8 @@ public class LabelLayout
     public readonly List<Label> Accepted = new();
     readonly List<(Label Label, bool Retained)> candidates = new();
     readonly HashSet<Key> retained = new();
-    readonly Dictionary<(int, int), List<(Rect Box, Label? Label)>> grid = new();
+    readonly Dictionary<(int, int), int> grid = new();
+    readonly List<(Rect Box, string? Text, int Next)> reservations = [];
 
     // The repeat-distance grid is much too coarse for thousands of small point markers.
     const int Subdivisions = 16;
@@ -56,12 +57,11 @@ public class LabelLayout
 
     static int Bin(double coordinate) => (int)Math.Floor(coordinate / RenderMetrics.LabelGrid);
 
-    void Reserve(Rect box, Label? label)
+    void Reserve(Rect box, string? text)
     {
         var bin = (Bin(box.Center.X), Bin(box.Center.Y));
-        if (!grid.TryGetValue(bin, out var bucket))
-            grid[bin] = bucket = new();
-        bucket.Add((box, label));
+        reservations.Add((box, text, grid.GetValueOrDefault(bin, -1)));
+        grid[bin] = reservations.Count - 1;
     }
 
     Rect safe;
@@ -98,6 +98,7 @@ public class LabelLayout
         var coverage = safe.Inflate(RenderMetrics.LabelCoverage / scale);
         candidates.Clear();
         grid.Clear();
+        reservations.Clear();
         markers.Clear();
         markerHeads.Clear();
         maxRadius = 0;
@@ -133,48 +134,45 @@ public class LabelLayout
                 return n != 0 ? n : a.Key.Id.CompareTo(b.Key.Id);
             }
         );
-        foreach (var (l, _) in candidates)
+        foreach (var (label, _) in candidates)
+            Place(label, scale, measure(label.Text));
+    }
+
+    void Place(Label label, double scale, Size text)
+    {
+        // Use fixed global bins only to find neighbors. The decision uses actual map distances.
+        var anchor = label.Position * scale;
+        var background = label.Background(anchor, text);
+        // A conditional symbol and its text must both fit before reserving either.
+        var hasMarker = label.Marker == LabelMarker.Overlay;
+        var marker = new Rect(anchor, default(Size)).Inflate(label.MarkerRadius);
+        var p = background.Center;
+        int x = Bin(p.X);
+        int y = Bin(p.Y);
+        if (HitsPoint(background, x, y) || hasMarker && HitsPoint(marker, x, y))
+            return;
+        var width = Math.Min(text.Width, RenderMetrics.LabelMaxWidth) + RenderMetrics.LabelPadding;
+        var height = Math.Max(background.Height, RenderMetrics.LabelHeight);
+        var rect = new Rect(p.X - width / 2, p.Y - height / 2, width, height);
+        for (int i = x - 1; i <= x + 1; i++)
+        for (int j = y - 1; j <= y + 1; j++)
         {
-            // Use fixed global bins only to find neighbors. The decision uses actual map distances.
-            var text = measure(l.Text);
-            var anchor = l.Position * scale;
-            var background = l.Background(anchor, text);
-            // A conditional symbol and its text must both fit before reserving either.
-            var hasMarker = l.Marker == LabelMarker.Overlay;
-            var marker = new Rect(anchor, default(Size)).Inflate(l.MarkerRadius);
-            var p = background.Center;
-            int x = Bin(p.X);
-            int y = Bin(p.Y);
-            if (HitsPoint(background, x, y) || hasMarker && HitsPoint(marker, x, y))
+            if (!grid.TryGetValue((i, j), out int head))
                 continue;
-            var width = Math.Min(text.Width, RenderMetrics.LabelMaxWidth) + RenderMetrics.LabelPadding;
-            var height = Math.Max(background.Height, RenderMetrics.LabelHeight);
-            var rect = new Rect(p.X - width / 2, p.Y - height / 2, width, height);
-            bool blocked = false;
-            for (int i = x - 1; i <= x + 1 && !blocked; i++)
-            for (int j = y - 1; j <= y + 1 && !blocked; j++)
+            for (int index = head; index >= 0; index = reservations[index].Next)
             {
-                if (!grid.TryGetValue((i, j), out var neighbors))
-                    continue;
-                foreach (var (other, label) in neighbors)
-                {
-                    var overlaps = other.Intersects(label is null ? background : rect);
-                    var repeated =
-                        label?.Text == l.Text
-                        && (other.Center - p).ToVector().Length < RenderMetrics.LabelRepeatDistance;
-                    if (overlaps || repeated || hasMarker && other.Intersects(marker))
-                    {
-                        blocked = true;
-                        break;
-                    }
-                }
+                var (other, name, _) = reservations[index];
+                var overlaps = other.Intersects(name is null ? background : rect);
+                var repeated =
+                    name == label.Text
+                    && (other.Center - p).ToVector().Length < RenderMetrics.LabelRepeatDistance;
+                if (overlaps || repeated || hasMarker && other.Intersects(marker))
+                    return;
             }
-            if (blocked)
-                continue;
-            Reserve(rect, l);
-            if (hasMarker)
-                Reserve(marker, null);
-            Accepted.Add(l);
         }
+        Reserve(rect, label.Text);
+        if (hasMarker)
+            Reserve(marker, null);
+        Accepted.Add(label);
     }
 }

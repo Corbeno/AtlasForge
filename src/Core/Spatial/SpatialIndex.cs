@@ -220,6 +220,8 @@ public class SpatialIndex
 {
     readonly Dictionary<Key, Shape> shapes = new();
 
+    internal void ReserveShapes(int capacity) => shapes.EnsureCapacity(capacity);
+
     readonly Dictionary<Key, Shape> relations = new();
 
     /// <summary>Derived shapes for rendering and picking. Editing and snapping still use the original members.</summary>
@@ -236,7 +238,9 @@ public class SpatialIndex
         Dirty = dirty.AsReadOnly();
     }
 
-    readonly Dictionary<Cell, Dictionary<Key, Shape>> Buckets = new();
+    // Update removes the exact snapshot before adding its replacement. Both cell
+    // indexes can store that reference without copying keys or hashing geometry.
+    readonly Dictionary<Cell, HashSet<Shape>> Buckets = new();
     readonly HashSet<Cell> dirty = new();
 
     /// <summary>Cells currently holding shapes.</summary>
@@ -290,8 +294,8 @@ public class SpatialIndex
     /// <summary>Copy visible shapes assigned to this cell by their centers. Shapes can extend outside the cell.</summary>
     public Shape[] CellShapes(Cell cell) =>
         !Buckets.TryGetValue(cell, out var bucket) ? []
-        : hidden.Count == 0 ? bucket.Values.ToArray()
-        : bucket.Values.Where(s => !IsHidden(s.Data.Key)).ToArray();
+        : hidden.Count == 0 ? bucket.ToArray()
+        : bucket.Where(s => !IsHidden(s.Data.Key)).ToArray();
 
     /// <summary>Mark every occupied cell for rebuilding, for example after changing mesh style.</summary>
     public void InvalidateAll() => dirty.UnionWith(Buckets.Keys);
@@ -306,7 +310,7 @@ public class SpatialIndex
 
     // Finer bins for node and segment picking. Keep pathological bounds out of the grid.
     readonly Dictionary<Cell, HashSet<Shape>> bins = new();
-    readonly HashSet<Shape> large = new();
+    readonly HashSet<Shape> large = new(ReferenceEqualityComparer.Instance);
 
     void Bin(Shape s, bool add)
     {
@@ -319,12 +323,16 @@ public class SpatialIndex
                 large.Remove(s);
             return;
         }
-        foreach (var c in Cell.Over(rect))
+        var first = Cell.At(rect.TopLeft);
+        var last = Cell.At(rect.BottomRight);
+        for (int y = first.Y; y <= last.Y; y++)
+        for (int x = first.X; x <= last.X; x++)
         {
+            var c = new Cell(x, y);
             if (add)
             {
                 if (!bins.TryGetValue(c, out var bin))
-                    bins[c] = bin = new();
+                    bins[c] = bin = new(ReferenceEqualityComparer.Instance);
                 bin.Add(s);
             }
             else if (bins.TryGetValue(c, out var bin) && bin.Remove(s) && bin.Count == 0)
@@ -332,18 +340,36 @@ public class SpatialIndex
         }
     }
 
+    // A rule change can alter paint and picking, but never moves a way or vertex.
+    // Keep the geometry shared with any snapshots still in use by mesh workers.
+    internal void Reclassify(Key key, Document doc)
+    {
+        if (!shapes.TryGetValue(key, out var old))
+            return;
+        bool area = doc.IsArea(old.Data);
+        int priority = area ? doc.AreaPriority(old.Data) : 0;
+        bool hoverOnly = doc.HoverOnly(key, old.WayUses);
+        if (area == old.IsArea && priority == old.AreaPriority && hoverOnly == old.HoverOnly)
+            return;
+        Remove(old);
+        Add(old with { IsArea = area, AreaPriority = priority, HoverOnly = hoverOnly }, shapes);
+    }
+
+    void Remove(Shape old)
+    {
+        Bin(old, false);
+        dirty.Add(old.Bucket);
+        var group = Buckets[old.Bucket];
+        group.Remove(old);
+        if (group.Count == 0)
+            Buckets.Remove(old.Bucket);
+    }
+
     internal void Update(Key k, Document doc)
     {
         var target = k.Type == Kind.Relation ? relations : shapes;
         if (target.Remove(k, out var old))
-        {
-            Bin(old, false);
-            dirty.Add(old.Bucket);
-            var group = Buckets[old.Bucket];
-            group.Remove(k);
-            if (group.Count == 0)
-                Buckets.Remove(old.Bucket);
-        }
+            Remove(old);
         if (doc.Find(k) is not { } f)
             return;
         if (k.Type == Kind.Relation)
@@ -389,8 +415,8 @@ public class SpatialIndex
         target[k] = s;
         Bin(s, true);
         if (!Buckets.TryGetValue(s.Bucket, out var bucket))
-            Buckets[s.Bucket] = bucket = new();
-        bucket.Add(k, s);
+            Buckets[s.Bucket] = bucket = new(ReferenceEqualityComparer.Instance);
+        bucket.Add(s);
         dirty.Add(s.Bucket);
     }
 
@@ -461,7 +487,7 @@ public class SpatialIndex
         }
         foreach (var cell in Cell.Over(bounds))
             if (Buckets.TryGetValue(cell, out var group))
-                foreach (var shape in group.Values)
+                foreach (var shape in group)
                     if (shape.Data.Key.Type != Kind.Relation && bounds.Contains(shape.Box))
                         yield return shape.Data;
     }

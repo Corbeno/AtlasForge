@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -24,21 +25,23 @@ public sealed partial class TagPreset
     readonly string brandKey = "";
     readonly string englishKey = "";
 
-    static string[] Locations(JsonElement set, string name) =>
-        set.Prop(name) is { ValueKind: JsonValueKind.Array } values
-            ? values
-                .EnumerateArray()
-                .Select(x =>
-                    x.ValueKind == JsonValueKind.String
-                        ? x.GetString()!.Replace(".geojson", "").ToUpperInvariant()
-                        : x.GetRawText()
-                )
-                .ToArray()
-            : [];
+    static string[] Locations(JsonElement set, string name)
+    {
+        if (set.Prop(name) is not { ValueKind: JsonValueKind.Array } values)
+            return [];
+        var result = new string[values.GetArrayLength()];
+        int i = 0;
+        foreach (var x in values.EnumerateArray())
+            result[i++] =
+                x.ValueKind == JsonValueKind.String
+                    ? x.GetString()!.Replace(".geojson", "").ToUpperInvariant()
+                    : x.GetRawText();
+        return result;
+    }
 
     /// <summary>A selectable feature classification or brand suggestion.</summary>
     public TagPreset(TagPreset parent, string key, string value, JsonElement item)
-        : this(parent, key, value, item, [], []) { }
+        : this(parent, key, value, item, [], new BrandBuilder()) { }
 
     internal TagPreset(
         TagPreset parent,
@@ -46,12 +49,13 @@ public sealed partial class TagPreset
         string value,
         JsonElement item,
         string[] defaults,
-        Dictionary<string, Regex> patterns
+        BrandBuilder builder
     )
     {
         Parent = parent;
         FromTemplate = item.Prop("fromTemplate").ValueKind == JsonValueKind.True;
-        Id = "brands/" + key + "/" + value + "/" + item.Str("id");
+        var id = item.Str("id");
+        Id = $"brands/{key}/{value}/{id}";
         Name = item.Str("displayName");
         Geometry = parent.Id == key ? ["point", "area"] : parent.Geometry;
         Fields = parent.Fields;
@@ -60,7 +64,7 @@ public sealed partial class TagPreset
         var tags = item.TagSet("tags");
         if (
             Name.Length == 0
-            || item.Str("id").Length == 0
+            || id.Length == 0
             || tags.GetValueOrDefault(key) != value
             || tags.Any(t =>
                 string.IsNullOrWhiteSpace(t.Key) || string.IsNullOrWhiteSpace(t.Value) || t.Value == "*"
@@ -69,18 +73,12 @@ public sealed partial class TagPreset
             throw new InvalidDataException("Invalid brand " + Id);
         Match = new() { [key] = value };
         Add = new(parent.Add);
+        Add.EnsureCapacity(tags.Count);
         foreach (var (k, v) in tags)
             Add[k] = v;
         Remove = Add;
         Preserve = item.TryGetProperty("preserveTags", out _) ? item.Strings("preserveTags") : defaults;
-        protectedKeys = new Regex[Preserve.Length];
-        for (int i = 0; i < Preserve.Length; i++)
-        {
-            var pattern = Preserve[i];
-            if (!patterns.TryGetValue(pattern, out var regex))
-                patterns[pattern] = regex = new Regex(pattern, RegexOptions.NonBacktracking);
-            protectedKeys[i] = regex;
-        }
+        protectedKeys = builder.PreservePatterns(Preserve);
         var set = item.Prop("locationSet");
         include = Locations(set, "include");
         exclude = Locations(set, "exclude");
@@ -92,26 +90,11 @@ public sealed partial class TagPreset
 
         nameKey = SchemaJson.Fold(Name);
         compact = nameKey.Replace(" ", "");
-        brandKey = SchemaJson.Fold(item.Prop("tags").Str("brand")).Replace(" ", "");
-        englishKey = SchemaJson.Fold(item.Prop("tags").Str("brand:en")).Replace(" ", "");
-        var names = item.Strings("matchNames")
-            .Concat(
-                tags.Where(t => t.Key.Contains("name") || t.Key.StartsWith("brand", StringComparison.Ordinal))
-                    .Select(t => t.Value)
-            )
-            .Distinct()
-            .Select(SchemaJson.Fold);
-        aliases = string.Join(" ", names.Select(n => n.Contains(' ') ? n + " " + n.Replace(" ", "") : n));
-        tagKey = SchemaJson.Fold(
-            key
-                + " "
-                + value
-                + " "
-                + BrandType
-                + " "
-                + string.Join(" ", tags.Select(t => t.Key + " " + t.Value))
-        );
-        idKey = SchemaJson.Fold(item.Str("id"));
+        brandKey = SchemaJson.Fold(tags.GetValueOrDefault("brand", "")).Replace(" ", "");
+        englishKey = SchemaJson.Fold(tags.GetValueOrDefault("brand:en", "")).Replace(" ", "");
+        aliases = builder.Aliases(item, tags);
+        tagKey = builder.TagKey(key, value, BrandType, tags);
+        idKey = SchemaJson.Fold(id);
         terms = "";
     }
 
@@ -155,6 +138,62 @@ public sealed partial class TagPreset
     }
 }
 
+// Each catalog build reuses search buffers and shares compiled patterns across presets.
+internal sealed class BrandBuilder
+{
+    readonly Dictionary<string, Regex> patterns = new();
+    readonly HashSet<string> seen = new();
+    readonly StringBuilder text = new();
+
+    internal Regex[] PreservePatterns(string[] keys)
+    {
+        if (keys.Length == 0)
+            return [];
+        var result = new Regex[keys.Length];
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var pattern = keys[i];
+            if (!patterns.TryGetValue(pattern, out var regex))
+                patterns[pattern] = regex = new Regex(pattern, RegexOptions.NonBacktracking);
+            result[i] = regex;
+        }
+        return result;
+    }
+
+    internal string Aliases(JsonElement item, Dictionary<string, string> tags)
+    {
+        seen.Clear();
+        text.Clear();
+        if (item.Prop("matchNames") is { ValueKind: JsonValueKind.Array } names)
+            foreach (var name in names.EnumerateArray())
+                AppendAlias(name.GetString()!);
+        foreach (var (key, value) in tags)
+            if (key.Contains("name") || key.StartsWith("brand", StringComparison.Ordinal))
+                AppendAlias(value);
+        return text.ToString();
+    }
+
+    void AppendAlias(string name)
+    {
+        if (!seen.Add(name))
+            return;
+        if (seen.Count > 1)
+            text.Append(' ');
+        var folded = SchemaJson.Fold(name);
+        text.Append(folded);
+        if (folded.Contains(' '))
+            text.Append(' ').Append(folded.Replace(" ", ""));
+    }
+
+    internal string TagKey(string key, string value, string type, Dictionary<string, string> tags)
+    {
+        text.Clear().Append(key).Append(' ').Append(value).Append(' ').Append(type);
+        foreach (var pair in tags)
+            text.Append(' ').Append(pair.Key).Append(' ').Append(pair.Value);
+        return SchemaJson.Fold(text.ToString());
+    }
+}
+
 /// <summary>Lookup table for regional brand presets.</summary>
 public sealed class BrandIndex
 {
@@ -175,7 +214,7 @@ public sealed class BrandIndex
         Version = version;
         var entries = new List<TagPreset>();
         var ids = new HashSet<string>();
-        var patterns = new Dictionary<string, Regex>();
+        var builder = new BrandBuilder();
         if (data.Prop("_meta").Str("version") != version.ToString())
             throw new InvalidDataException("Wrong brand release.");
         foreach (var category in data.GetProperty("nsi").EnumerateObject())
@@ -190,7 +229,7 @@ public sealed class BrandIndex
             var defaults = category.Value.Prop("properties").Strings("preserveTags");
             foreach (var item in category.Value.GetProperty("items").EnumerateArray())
             {
-                var brand = new TagPreset(parent, parts[0], parts[1], item, defaults, patterns);
+                var brand = new TagPreset(parent, parts[0], parts[1], item, defaults, builder);
                 if (!ids.Add(brand.Id))
                     throw new InvalidDataException("Repeated brand ID.");
                 entries.Add(brand);

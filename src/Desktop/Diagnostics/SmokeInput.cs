@@ -439,39 +439,47 @@ partial class SmokeEditor
         bool right = false
     )
     {
+        PressAt(p, right, mods, clicks);
+        if (drag is { } destination)
+            DragTo(destination, right, mods);
+        ReleaseAt(drag ?? p, right, mods);
+    }
+
+    void PressAt(Point p, bool right, KeyModifiers mods = KeyModifiers.None, int clicks = 1)
+    {
         var pressed = new PointerPointProperties(
             right ? RawInputModifiers.RightMouseButton : RawInputModifiers.LeftMouseButton,
             right ? PointerUpdateKind.RightButtonPressed : PointerUpdateKind.LeftButtonPressed
-        );
-        var released = new PointerPointProperties(
-            RawInputModifiers.None,
-            right ? PointerUpdateKind.RightButtonReleased : PointerUpdateKind.LeftButtonReleased
         );
         Press(
             Surface,
             new PointerPressedEventArgs(Surface, pointer, this, Root(p), 1, pressed, mods, clicks)
         );
-        if (drag != null)
-            Move(
-                Surface,
-                new PointerEventArgs(
-                    PointerMovedEvent,
-                    Surface,
-                    pointer,
-                    this,
-                    Root(drag.Value),
-                    2,
-                    pressed,
-                    mods
-                )
-            );
+    }
+
+    void DragTo(Point p, bool right, KeyModifiers mods = KeyModifiers.None)
+    {
+        var buttons = right ? RawInputModifiers.RightMouseButton : RawInputModifiers.LeftMouseButton;
+        var move = new PointerPointProperties(buttons, PointerUpdateKind.Other);
+        Move(
+            Surface,
+            new PointerEventArgs(PointerMovedEvent, Surface, pointer, this, Root(p), 2, move, mods)
+        );
+    }
+
+    void ReleaseAt(Point p, bool right, KeyModifiers mods = KeyModifiers.None)
+    {
+        var released = new PointerPointProperties(
+            RawInputModifiers.None,
+            right ? PointerUpdateKind.RightButtonReleased : PointerUpdateKind.LeftButtonReleased
+        );
         Release(
             Surface,
             new PointerReleasedEventArgs(
                 Surface,
                 pointer,
                 this,
-                Root(drag ?? p),
+                Root(p),
                 3,
                 released,
                 mods,

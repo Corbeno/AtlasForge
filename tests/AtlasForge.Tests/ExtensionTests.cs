@@ -200,9 +200,12 @@ public class ExtensionTests : IDisposable
             Tags = new Dictionary<string, string> { { "highway", "path" } },
         };
         doc.Merge(nodes.Append(way));
-        Assert.False(doc.Index.Shapes[way.Key].IsArea);
+        var original = doc.Index.Shapes[way.Key];
         doc.SetFeatureRules(_ => true, _ => "Custom");
         var shape = doc.Index.Shapes[way.Key];
+        Assert.False(original.IsArea);
+        Assert.True(original.Points.Equals(shape.Points));
+        Assert.Same(shape, Assert.Single(doc.Index.CellShapes(shape.Bucket), s => s.Data.Key == way.Key));
         Assert.True(shape.IsArea);
         Assert.Equal("area", doc.Geometry(way));
         Assert.Equal("Custom", doc.Title(way));

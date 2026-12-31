@@ -103,7 +103,11 @@ public sealed class NavigationPlugin : IAtlasPlugin
                 SaveView();
         });
         p.On(EditorEvent.Restarting, _ => SaveView());
-        p.On(EditorEvent.Closed, _ => SaveView());
+        p.On(EditorEvent.Closed, _ =>
+        {
+            scale?.Dispose();
+            SaveView();
+        });
         p.Command(bindings.World, _ => WorldMap());
         p.Command(bindings.ZoomIn, _ => Zoom(1));
         p.Command(bindings.ZoomOut, _ => Zoom(-1));
