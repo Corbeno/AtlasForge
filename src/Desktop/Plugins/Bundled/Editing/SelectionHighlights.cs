@@ -98,6 +98,8 @@ public sealed partial class EditingPlugin
     sealed class WayHighlight(StreamGeometry path, Camera camera, double clearance, Rect region)
     {
         public readonly StreamGeometry Path = path;
+        public WayHighlight? OpenPaths;
+        public StreamGeometry? OpenBand;
         public readonly Point Origin = camera.World(default);
         public readonly double Scale = camera.Scale;
         public readonly double Clearance = clearance;
@@ -126,7 +128,23 @@ public sealed partial class EditingPlugin
         bool clip =
             moving || !bounds.Contains(new Rect(cam.Screen(shape.Box.TopLeft), shape.Box.Size * cam.Scale));
         StreamGeometry path;
-        if (clip)
+        if (shape is MultipartShape multipart)
+        {
+            path = new StreamGeometry();
+            using var g = path.Open();
+            g.SetFillRule(FillRule.EvenOdd);
+            if (multipart.Inverted)
+            {
+                g.BeginFigure(bounds.TopLeft, true);
+                g.LineTo(bounds.TopRight);
+                g.LineTo(bounds.BottomRight);
+                g.LineTo(bounds.BottomLeft);
+                g.EndFigure(true);
+            }
+            foreach (var ring in multipart.Rings)
+                HighlightClip.Append(g, ring.Select(cam.Screen).ToArray(), true, bounds);
+        }
+        else if (clip)
         {
             var points = new Point[shape.Points.Length];
             for (int i = 0; i < points.Length; i++)
@@ -136,7 +154,22 @@ public sealed partial class EditingPlugin
         else
             path = WayPath(shape, shape.IsArea);
         var entry = new WayHighlight(path, cam, clearance, region);
-        if (!moving && (clip || shape.Points.Length >= 32))
+        if (shape is MultipartShape { Paths.IsEmpty: false } partial)
+        {
+            var open = new StreamGeometry();
+            var band = new StreamGeometry();
+            using var lines = open.Open();
+            using var strips = band.Open();
+            strips.SetFillRule(FillRule.NonZero);
+            foreach (var points in partial.Paths)
+            {
+                var projected = points.Select(cam.Screen).ToArray();
+                HighlightClip.Append(lines, projected, false, bounds);
+                AddOpenBand(strips, projected, RenderMetrics.AreaInset(cam.Zoom));
+            }
+            entry.OpenPaths = new WayHighlight(open, cam, clearance, region) { OpenBand = band };
+        }
+        if (!moving && (shape is MultipartShape || clip || shape.Points.Length >= 32))
         {
             if (highlights.Count >= HighlightCapacity)
                 highlights.Clear();
@@ -147,12 +180,20 @@ public sealed partial class EditingPlugin
 
     void DrawWayHighlight(DrawingContext dc, Shape shape, bool focused)
     {
-        var area = shape.IsArea;
         var clearance = HighlightClearance(shape);
         var entry = GetHighlight(shape, clearance);
-        var path = entry.Path;
         var offset = (entry.Origin - editor.Camera.World(default)) * entry.Scale;
         using var translate = dc.PushTransform(Matrix.CreateTranslation(offset.X, offset.Y));
+        if (shape is not MultipartShape { Rings.IsEmpty: true })
+            DrawPathHighlight(dc, entry, shape.IsArea, focused);
+        if (entry.OpenPaths != null)
+            DrawPathHighlight(dc, entry.OpenPaths, true, focused);
+    }
+
+    void DrawPathHighlight(DrawingContext dc, WayHighlight entry, bool area, bool focused)
+    {
+        var path = entry.Path;
+        var clearance = entry.Clearance;
         Avalonia.Media.Geometry Outline(double radius)
         {
             envelope.Thickness = radius * 2;
@@ -164,7 +205,10 @@ public sealed partial class EditingPlugin
             if (entry.Border == null)
             {
                 var border = Outline(clearance + (area ? AreaGap : 6));
-                entry.Border = area ? new CombinedGeometry(GeometryCombineMode.Union, path, border) : border;
+                entry.Border =
+                    area && entry.OpenBand == null
+                        ? new CombinedGeometry(GeometryCombineMode.Union, path, border)
+                        : border;
             }
             DrawBorder(dc, entry.Border);
             return;
@@ -185,7 +229,7 @@ public sealed partial class EditingPlugin
         }
         DrawGlow(OuterGlow, clearance + GlowWidth, GlowWidth);
         // The inside fade ends at the same distance from the way as the map ribbon.
-        using var inside = dc.PushGeometryClip(path);
+        using var inside = dc.PushGeometryClip(entry.OpenBand ?? path);
         DrawGlow(HoverGlow, RenderMetrics.AreaInset(editor.Camera.Zoom), GlowWidth);
 
         void DrawGlow(uint color, double radius, int steps, double spacing = 1)

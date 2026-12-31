@@ -9,7 +9,17 @@ internal sealed class SelectionView
 {
     IReadOnlyList<Key>? selection;
     readonly List<Shape> parts = [];
+    readonly HashSet<Key> memberWays = [];
     long revision;
+
+    public bool IsAreaMember(Shape shape) => memberWays.Contains(shape.Data.Key);
+
+    internal static MultipartShape? Area(Document doc, Key key) =>
+        key.Type == Kind.Relation
+        && doc.Index.RelationShapes.GetValueOrDefault(key) is MultipartShape { IsArea: true } area
+            ? area
+            : null;
+
     RenderTargetBitmap? image;
     double pixelScale;
     Size size;
@@ -21,6 +31,7 @@ internal sealed class SelectionView
         image?.Dispose();
         image = null;
         selection = null;
+        memberWays.Clear();
         parts.Clear();
         visible.Clear();
     }
@@ -59,11 +70,21 @@ internal sealed class SelectionView
     {
         if (keys != selection || revision != doc.Revision)
         {
-            // Expand relations once per snapshot, keeping direct selection separate for area bands.
+            // Keep member ways for handles, but stroke stitched boundaries only once.
+            memberWays.Clear();
+            parts.Clear();
+            foreach (var key in keys)
+                if (Area(doc, key) is { } area)
+                {
+                    parts.Add(area);
+                    foreach (var member in area.Data.Members)
+                        if (member.Ref.Type == Kind.Way)
+                            memberWays.Add(member.Ref);
+                }
+            memberWays.ExceptWith(keys);
             IEnumerable<Key> expanded = keys.Any(k => k.Type == Kind.Relation)
                 ? Osm.Parts(doc, keys).Select(f => f.Key)
                 : keys;
-            parts.Clear();
             foreach (var key in expanded)
                 if (doc.Index.Shapes.TryGetValue(key, out var part))
                     parts.Add(part);
