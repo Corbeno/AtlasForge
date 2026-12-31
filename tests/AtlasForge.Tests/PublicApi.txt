@@ -973,6 +973,7 @@ AtlasForge.Rendering AtlasForge.Rendering.MapRenderer Public System.String Devic
 AtlasForge.Rendering AtlasForge.Rendering.MapRenderer Public, HideBySig Void Clear() ()
 AtlasForge.Rendering AtlasForge.Rendering.MapRenderer Public, HideBySig Void Rebuild(AtlasForge.Core.SpatialIndex) (index)
 AtlasForge.Rendering AtlasForge.Rendering.MapRenderer Public, HideBySig, SpecialName AtlasForge.Rendering.RenderPipeline get_Pipeline() ()
+AtlasForge.Rendering AtlasForge.Rendering.MapRenderer Public, HideBySig, SpecialName Int64 get_FrameCount() ()
 AtlasForge.Rendering AtlasForge.Rendering.MapRenderer Public, HideBySig, SpecialName Int64 get_Revision() ()
 AtlasForge.Rendering AtlasForge.Rendering.MapRenderer Public, HideBySig, SpecialName System.Func`3[AtlasForge.Core.Cell,AtlasForge.Core.Shape[],AtlasForge.Rendering.Mesh] get_BuildMesh() ()
 AtlasForge.Rendering AtlasForge.Rendering.MapRenderer Public, HideBySig, SpecialName Void set_BuildMesh(System.Func`3[AtlasForge.Core.Cell,AtlasForge.Core.Shape[],AtlasForge.Rendering.Mesh]) (value)

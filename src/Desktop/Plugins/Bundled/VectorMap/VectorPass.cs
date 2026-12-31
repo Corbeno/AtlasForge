@@ -2,8 +2,53 @@ using Silk.NET.OpenGLES;
 
 namespace AtlasForge;
 
-internal abstract class VectorPass : IRenderPass
+// Shared by this window's vector passes. Preserve scene order before sorting equal-width cells.
+internal sealed class VisibleChunks
 {
+    readonly List<(Cell Cell, Mesh Mesh)> candidates = [];
+    readonly List<(Cell Cell, Mesh Mesh)> sorted = [];
+    public IReadOnlyList<(Cell Cell, Mesh Mesh)> Items => sorted;
+    public long Version { get; private set; }
+    long? frame;
+
+    public void Update(MapRenderer map)
+    {
+        if (frame == map.FrameStart)
+            return;
+        frame = map.FrameStart;
+        var camera = map.Camera;
+        var view = camera.View.Inflate(RenderMetrics.CullPadding / camera.Scale);
+        int count = 0;
+        bool changed = false;
+        foreach (var (cell, mesh) in map.Scene)
+        {
+            if (!mesh.Bounds.Intersects(view))
+                continue;
+            if (count == candidates.Count)
+            {
+                candidates.Add((cell, mesh));
+                changed = true;
+            }
+            else if (candidates[count].Cell != cell || !ReferenceEquals(candidates[count].Mesh, mesh))
+            {
+                candidates[count] = (cell, mesh);
+                changed = true;
+            }
+            count++;
+        }
+        if (!changed && count == candidates.Count)
+            return;
+        candidates.RemoveRange(count, candidates.Count - count);
+        sorted.Clear();
+        sorted.AddRange(candidates);
+        sorted.Sort((a, b) => b.Mesh.Bounds.Width.CompareTo(a.Mesh.Bounds.Width));
+        Version++;
+    }
+}
+
+internal abstract class VectorPass(VisibleChunks visible) : IRenderPass
+{
+    protected long VisibleVersion => visible.Version;
     protected GL gl = null!;
     protected Camera Camera = null!;
     float edgeFeather;
@@ -61,8 +106,10 @@ internal abstract class VectorPass : IRenderPass
 
     void PrepareVisibleChunks(MapRenderer map)
     {
-        var view = Camera.View.Inflate(RenderMetrics.CullPadding / Camera.Scale);
-        var keep = view.Inflate(RenderMetrics.ResidentPadding / Camera.Scale);
+        visible.Update(map);
+        var keep = Camera.View.Inflate(
+            (RenderMetrics.CullPadding + RenderMetrics.ResidentPadding) / Camera.Scale
+        );
         draw.Clear();
         foreach (var (c, g) in resident)
             if (!g.Source.Bounds.Intersects(keep) || map.Scene.GetValueOrDefault(c) != g.Source)
@@ -70,15 +117,12 @@ internal abstract class VectorPass : IRenderPass
                 DeleteChunk(g);
                 resident.Remove(c);
             }
-        foreach (var (c, m) in map.Scene)
+        foreach (var (c, m) in visible.Items)
         {
-            if (!m.Bounds.Intersects(view))
-                continue;
             if (!resident.TryGetValue(c, out var gpu))
                 resident[c] = gpu = CreateChunk(c, m);
             draw.Add((c, gpu));
         }
-        draw.Sort((a, b) => b.Gpu.Source.Bounds.Width.CompareTo(a.Gpu.Source.Bounds.Width));
         map.Visible = draw.Count;
     }
 

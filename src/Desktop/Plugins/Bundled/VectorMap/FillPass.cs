@@ -3,7 +3,7 @@ using Silk.NET.OpenGLES;
 
 namespace AtlasForge;
 
-internal sealed class FillPass(Func<bool> background) : VectorPass
+internal sealed class FillPass(Func<bool> background, VisibleChunks visible) : VectorPass(visible)
 {
     protected override unsafe GpuChunk CreateChunk(Cell cell, Mesh mesh)
     {
@@ -52,7 +52,9 @@ internal sealed class FillPass(Func<bool> background) : VectorPass
         base.Release(gl);
     }
 
-    protected override unsafe void DrawVisible(RenderFrame frame)
+    long batchVersion = -1;
+
+    void BuildBatches()
     {
         // Complete fills and outlines for one priority across all cells before the next.
         batches.Clear();
@@ -65,10 +67,20 @@ internal sealed class FillPass(Func<bool> background) : VectorPass
             {
                 if (fillEnd > fill)
                     batches.Add((priority, false, i, fill, fillEnd - fill, layer));
-                if (outlineEnd > outline)
+                // Outlines do not sample fill patterns. Keep one range per consecutive priority.
+                if (
+                    outlineEnd > outline
+                    && (
+                        layer < 0
+                        || layer + 1 == mesh.AreaLayers.Length
+                        || mesh.AreaLayers[layer + 1].Priority != priority
+                    )
+                )
+                {
                     batches.Add((priority, true, i, outline, outlineEnd - outline, layer));
+                    outline = outlineEnd;
+                }
                 fill = fillEnd;
-                outline = outlineEnd;
             }
             for (int j = 0; j < mesh.AreaLayers.Length; j++)
             {
@@ -79,6 +91,13 @@ internal sealed class FillPass(Func<bool> background) : VectorPass
                 Add(0, mesh.Fills.Length, mesh.AreaOutlines.Length, -1);
         }
         batches.Sort();
+        batchVersion = VisibleVersion;
+    }
+
+    protected override unsafe void DrawVisible(RenderFrame frame)
+    {
+        if (batchVersion != VisibleVersion)
+            BuildBatches();
         bool? strokes = null;
         int loc = 0;
         float weight = StrokeWeight;

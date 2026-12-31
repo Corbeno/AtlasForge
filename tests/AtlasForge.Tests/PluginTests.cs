@@ -101,7 +101,7 @@ public class PluginTests : IDisposable
             t.Name == "IPresetSource" && t.Assembly == imports.Single(e => e.Id == "presets").Assembly
         );
         Assert.Contains(registry.ServiceTypes, t => t == typeof(ISnappingService));
-        Assert.Equal(3, registry.Graphics().Passes.Count);
+        Assert.Equal(4, registry.Graphics().Passes.Count);
     }
 
     sealed class Extensions(bool fail = false) : IAtlasPlugin, IEditorTool
@@ -226,6 +226,7 @@ public class PluginTests : IDisposable
     [InlineData("shortcuts", UiSlot.Settings, "CloseSettings")]
     [InlineData("imagery", UiSlot.ViewMenu, null)]
     [InlineData("display", UiSlot.Settings, null)]
+    [InlineData("display", UiSlot.Map, null)]
     public void BundledPluginsRegisterIndependently(string id, UiSlot slot, string? command)
     {
         var entry = BundledPlugins.Create().Single(item => item.Id == id);
@@ -285,6 +286,7 @@ public class PluginTests : IDisposable
         {
             p.Shader("line", "custom vertex", "custom fragment");
             p.RemoveRenderPass("imagery");
+            p.RemoveRenderPass("vector.relations");
             p.RemoveRenderPass("fill");
             p.RenderPass("line", 42, () => throw new InvalidOperationException(), "line");
         }
@@ -307,7 +309,8 @@ public class PluginTests : IDisposable
         Assert.IsType<FillPass>(original.Passes["fill"].Create());
         Assert.IsType<StrokePass>(original.Passes["line"].Create());
         Assert.IsType<ImageryPass>(original.Passes["imagery"].Create());
-        Assert.Equal(3, original.Shaders.Count);
+        Assert.Equal(4, original.Shaders.Count);
+        Assert.IsType<RoutePass>(original.Passes["vector.relations"].Create());
         registry.Activate(new PluginEntry("custom", "Custom", () => new CustomGraphics()), temp.FullName);
         var graphics = registry.Graphics();
         Assert.Equal(42, Assert.Single(graphics.Passes).Value.Order);

@@ -3,6 +3,37 @@ namespace AtlasForge.Tests;
 public class RelationTests
 {
     [Fact]
+    public void RouteGeometryTracksMembershipVisibilityAndMovedNodes()
+    {
+        var doc = Areas();
+        var layer = new RelationLayer();
+        layer.Attach(doc);
+        var view = new Rect(0, 0, 150, 150);
+        var relation = new Feature(
+            Group,
+            1,
+            default,
+            [],
+            new() { ["type"] = "route" },
+            [new(A, ""), new(B, "")]
+        );
+        doc.Merge([relation]);
+        Assert.Equal(A, Assert.Single(layer.Routes(view)).Data.Key);
+        using (doc.Index.HideShapes([A]))
+            Assert.Empty(layer.Routes(view));
+        var version = layer.Revision;
+        doc.Commit([doc.Items[Key.N(1)] with { Position = new(15, 15) }]);
+        Assert.True(layer.Revision > version);
+        Assert.Equal(new Point(15, 15), Assert.Single(layer.Routes(view)).Points[0]);
+        doc.Commit([relation with { Members = [new(B, "")] }]);
+        Assert.Empty(layer.Routes(view));
+        doc.History(false);
+        Assert.Single(layer.Routes(view));
+        layer.Attach(null);
+        Assert.Empty(layer.Routes(view));
+    }
+
+    [Fact]
     public void PartialWayJoinsItsNeighborWithoutBridgingTheMissingNode()
     {
         var doc = new Document();

@@ -8,12 +8,14 @@ public sealed class VectorMapPlugin : IAtlasPlugin
     {
         IBackgroundLayer[] layers = [];
         bool BackgroundActive() => layers.Any(l => l.Active);
+        var visible = new VisibleChunks();
         var relations = new RelationLayer();
         p.On(EditorEvent.Ready, e => relations.Attach(e.Doc));
         p.On(EditorEvent.DocumentReplaced, e => relations.Attach(e.Doc));
         p.On(EditorEvent.Closed, _ => relations.Attach(null));
         p.RelationGeometry("vector.areas", 0, RelationLayer.Geometry);
-        p.Overlay("vector.relations", 150, relations.Draw);
+        p.EmbeddedShader(GetType().Assembly, "routes");
+        p.RenderPass("vector.relations", 350, () => new RoutePass(relations), "routes");
         p.AreaPriority("vector.buildings", 0, Cartography.Priority);
         p.MapStyle("vector.default", 0, relations.Style);
         Func<Shape, FeatureStyle> style = null!;
@@ -32,6 +34,7 @@ public sealed class VectorMapPlugin : IAtlasPlugin
         p.On(EditorEvent.DocumentReplaced, Count);
         IVertexDisplay? vertices = null;
         var icons = new NodeIcons(() => vertices);
+        p.On(EditorEvent.Closed, _ => icons.Dispose());
         p.Overlay("vector.icons", 185, icons.Draw, icons.Pick);
         p.On(EditorEvent.Ready, e =>
         {
@@ -51,7 +54,7 @@ public sealed class VectorMapPlugin : IAtlasPlugin
         });
         p.EmbeddedShader(GetType().Assembly, "fill");
         p.EmbeddedShader(GetType().Assembly, "line");
-        p.RenderPass("fill", 200, () => new FillPass(BackgroundActive), "fill", "line");
-        p.RenderPass("line", 300, () => new StrokePass(() => vertices, () => extra, icons), "line");
+        p.RenderPass("fill", 200, () => new FillPass(BackgroundActive, visible), "fill", "line");
+        p.RenderPass("line", 300, () => new StrokePass(() => vertices, () => extra, icons, visible), "line");
     }
 }

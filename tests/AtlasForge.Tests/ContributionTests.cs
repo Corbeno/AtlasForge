@@ -47,7 +47,8 @@ public class ContributionTests
         var layers = registry
             .Resolve(p => p.Overlays)
             .ToDictionary(layer => layer.Id, layer => layer.Item.Order);
-        Assert.True(layers["vector.relations"] < layers["editing.selection"]);
+        var passes = registry.Graphics().Passes;
+        Assert.True(passes["line"].Order < passes["vector.relations"].Order);
         Assert.True(layers["editing.selection"] < layers["display.labels"]);
     }
 

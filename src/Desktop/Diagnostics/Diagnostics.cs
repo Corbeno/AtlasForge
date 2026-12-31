@@ -78,21 +78,19 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
             return this;
         }
         bool stress = Program.Args.Contains("--stress");
+        bool benchmark = Program.Args.Contains("--benchmark");
+        bool sweep = benchmark && Program.Args.Contains("--sweep");
+        var profile = benchmark && Program.Args.Contains("--profile-overlays") ? ProfileOverlays() : null;
         bool online = Program.Args.Contains("--live");
-        var times = new List<double>();
-        var frameTimes = new List<double>();
-        long last = 0;
+        if (benchmark && online)
+            throw new ArgumentException("Use an offline extract for repeatable benchmarks.");
+        var extract = benchmark ? Environment.GetEnvironmentVariable("ATLASFORGE_BENCHMARK_OSM") : null;
+        var draws = benchmark ? MeasurePasses() : null;
+        var samples = new FrameSamples(sweep);
         Opened += (_, _) =>
         {
-            var d = new Document();
+            var d = LoadScene(online, stress, benchmark, extract);
             var sw = Stopwatch.StartNew();
-            Camera.Zoom = 17.6;
-            if (online)
-                Camera.Center = Mercator.Project(48.8583, 2.2945);
-            else
-                d.Merge(Synthetic(stress ? 160 : 32));
-            Program.Log($"Loaded and indexed {d.Items.Count:N0} objects in {sw.ElapsedMilliseconds} ms");
-            sw.Restart();
             Replace(d, online ? "Live map" : "Benchmark", online);
             if (Program.Args.Contains("--imagery"))
             {
@@ -109,11 +107,14 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
                 Camera.Zoom = Camera.EditingZoom;
                 View();
             }
-            Map.Updated += () =>
+            void MeshesReady()
             {
-                if (Map.Scene.Count > 0)
-                    Program.Log($"Meshes ready in {sw.ElapsedMilliseconds} ms");
-            };
+                if (Map.Scene.Count == 0)
+                    return;
+                Map.Updated -= MeshesReady;
+                Program.Log($"Meshes ready in {sw.ElapsedMilliseconds} ms");
+            }
+            Map.Updated += MeshesReady;
             DispatcherTimer.RunOnce(
                 () =>
                 {
@@ -140,7 +141,7 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
                 )
             )
                 return;
-            if (Map.Draws == 0 || online && Downloads.Loaded.Count < 4)
+            if (Map.Scene.Count == 0 || Map.Draws == 0 || online && Downloads.Loaded.Count < 4)
                 return;
             if (online && Downloads.Live)
             {
@@ -151,28 +152,19 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
                 Run("Live");
                 Program.Log($"Live · {Downloads.Loaded.Count} tiles, {Doc.Items.Count} features");
             }
-            var now = Stopwatch.GetTimestamp();
-            if (last != 0)
+            if (!samples.Record(Map))
             {
-                times.Add(Stopwatch.GetElapsedTime(Map.FrameStart, now).TotalMilliseconds);
-                frameTimes.Add(Stopwatch.GetElapsedTime(last, now).TotalMilliseconds);
-            }
-            last = now;
-            if (times.Count < 100)
-            {
+                var delta = samples.NextPan(Camera.Scale);
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (!Required<ImageryPlugin>().showImagery)
-                        Camera.Center += new Point(Math.Sin(times.Count * 0.1) * 1.5, 0.2);
+                        Camera.Center += delta;
                     View();
                 });
                 return;
             }
-            times.Sort();
-            frameTimes.Sort();
-            Program.Log(
-                $"Frame {w}x{h} {Map.Draws} draws, {Map.Visible} chunks, GL error {error}, map p50/p95 {times[50]:F2}/{times[95]:F2} ms, frame intervals {frameTimes[50]:F2}/{frameTimes[95]:F2} ms"
-            );
+            profile?.Invoke();
+            samples.Report(Map, w, h, error, draws);
             var pixels = capture();
             Map.FrameTest = null;
             Dispatcher.UIThread.Post(() =>
@@ -209,6 +201,12 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
                         );
                         screen.Render((Control)Content!);
                         screen.Save("preview.png");
+                        if (benchmark)
+                        {
+                            closing = true;
+                            Close();
+                            return;
+                        }
                         Program.Log(
                             $"Screenshot {ClientSize}, pointer hit: {this.InputHitTest(new Point(400, 400))?.GetType().Name}"
                         );
@@ -601,6 +599,12 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
             .OfType<CheckBox>()
             .Single(c => c.Content as string == "Labels");
         var choices = dialog.GetVisualDescendants().OfType<NodeChoice>().ToDictionary(c => c.Mode);
+        var rendering = dialog
+            .GetVisualDescendants()
+            .OfType<CheckBox>()
+            .Single(c => c.Content as string == "Rendering statistics");
+        var stats = this.GetVisualDescendants().OfType<RenderingStats>().Single();
+        bool SavedStats() => new PluginPreferences(Preferences.Path).Get("display.renderingStats", false);
         NodeMode CheckedMode() => choices.Values.Single(c => c.IsChecked == true).Mode;
         if (
             choices.Count != 4
@@ -609,6 +613,8 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
             throw new Exception("Missing node mode cards or previews");
         if (!reopening)
         {
+            if (stats.IsVisible || rendering.IsChecked != false || SavedStats())
+                throw new Exception("Rendering statistics should default to off");
             if (CheckedMode() != NodeMode.Adaptive)
                 throw new Exception("Adaptive should be selected by default");
             using var preview = new RenderTargetBitmap(
@@ -616,6 +622,10 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
             );
             preview.Render(dialog);
             preview.Save("display.png");
+            rendering.IsChecked = true;
+            UpdateLayout();
+            if (!stats.IsVisible || stats.IsHitTestVisible || !SavedStats() || stats.Bounds.Width <= 0)
+                throw new Exception("Rendering statistics must be visible, click-through and saved");
             labels.IsChecked = false;
             if (
                 Required<DisplayPlugin>().labelsLayer.Names
@@ -649,6 +659,12 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
             || Required<DisplayPlugin>().Nodes != NodeMode.Hidden
         )
             throw new Exception("Reopening Settings lost map display settings");
+        if (rendering.IsChecked != true || !stats.IsVisible)
+            throw new Exception("Reopening Settings lost rendering statistics");
+        rendering.IsChecked = false;
+        if (stats.IsVisible || SavedStats())
+            throw new Exception("Disabling rendering statistics failed");
+        Program.Log("Rendering statistics default, persistence and visibility passed.");
         labels.IsChecked = true;
         choices[NodeMode.Adaptive].IsChecked = true;
         if (
@@ -1012,6 +1028,7 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
             throw new Exception("Local tag search returned the wrong buildings.");
         Program.Log($"Ctrl+F selected all {Selection.Count} matching buildings.");
         CheckNodeIcons();
+        CheckLabelReset();
         CheckSelectionOverlay();
         Select(null);
     }
@@ -1192,9 +1209,30 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
         Program.Log("Keep searching continued on automatic matches and stopped on manual selection changes.");
     }
 
+    void CheckLabelReset()
+    {
+        using var cache = new LabelCache(Surface, Avalonia.Media.Brushes.White);
+        var map = new MapRenderer();
+        var camera = map.Camera;
+        camera.Zoom = 18;
+        camera.Size = new(400, 300);
+        var old = new Label(Key.N(2), camera.Center, "Previous", 0);
+        var preferred = new Label(Key.N(1), camera.Center, "Next", 0);
+        map.Scene[default] = new Mesh(camera.View, [], [], [], [old]);
+        if (cache.Place(camera, map).Single() != old)
+            throw new Exception("Initial label missing.");
+        // A new document can reuse the same feature IDs. No old placement should win a collision.
+        cache.Reset(camera, true, DocumentLifetime);
+        map.Scene[default] = map.Scene[default] with { Labels = [old, preferred] };
+        if (cache.Place(camera, map).Single() != preferred || cache.SizeOf(preferred.Text).Width <= 0)
+            throw new Exception("Label placement survived a document reset.");
+        Program.Log("Label cache reset passed.");
+    }
+
     static void CheckNodeIcons()
     {
-        var icons = new NodeIcons(() => null);
+        using var icons = new NodeIcons(() => null);
+        using var renderer = new PinRenderer();
         var symbols = typeof(NodeIcons)
             .Assembly.GetManifestResourceNames()
             .Where(n =>
@@ -1219,11 +1257,83 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
                     || icons.Hit(anchor + new Point(0, 3)) != null
                 )
                     throw new Exception("Node pin placement or picking failed.");
-                icons.DrawPin(dc, symbols[i]["AtlasForge.Icons.".Length..^4], anchor, i == 0);
+                renderer.DrawPin(dc, symbols[i]["AtlasForge.Icons.".Length..^4], anchor, i == 0);
             }
         }
+        var map = new MapRenderer();
+        var camera = map.Camera;
+        camera.Size = new(400, 300);
+        camera.Center = new(40, 40);
+        camera.Zoom = 18;
+        var node = new Feature(Key.N(7), 1, camera.Center, [], new() { ["amenity"] = "bench" });
+        var shape = new Shape(node, [node.Position], new Rect(node.Position, default(Size)));
+        map.Scene[default] = NodeIcons.Build(default, [shape], s => Cartography.Default(s, default), []);
+        icons.Update(map);
+        long version = icons.ReplacementVersion;
+        camera.Center += new Point(10, 0);
+        icons.Update(map);
+        if (
+            icons.ReplacementVersion != version
+            || icons.Hit(new(160, 135)) != node.Key
+            || icons.Hit(new(200, 135)) != null
+        )
+            throw new Exception("Panning did not translate cached pin hit tests");
+        map.Scene.Clear();
+        if (icons.Update(map) || icons.Hit(new(160, 135)) != null)
+            throw new Exception("Stale pin survived clearing the scene");
+        CheckPinSprites(renderer);
         bitmap.Save("node-icons.png");
         Program.Log($"Rendered and hit tested {symbols.Length} node icons.");
+    }
+
+    static unsafe void CheckPinSprites(PinRenderer renderer)
+    {
+        const int side = 80;
+        byte[] Sample(double scale, bool active, bool cached)
+        {
+            using var bitmap = new RenderTargetBitmap(new(side, side));
+            using (var dc = bitmap.CreateDrawingContext())
+            using (dc.PushTransform(Avalonia.Matrix.CreateScale(scale, scale)))
+            {
+                // Both coordinates fall exactly on the atlas's subpixel grid.
+                var anchor = new Point(40.375, 64.875) / scale;
+                const string symbol = "temaki-bench";
+                if (cached)
+                {
+                    var key = Key.N(1);
+                    // Multi-selection uses the cached active artwork. Single selection stays vector.
+                    renderer.Draw(
+                        dc,
+                        [(new NodeIcon(key, default, symbol, 0), anchor)],
+                        default,
+                        new Size(side / scale, side / scale),
+                        scale,
+                        active ? [key, Key.N(2)] : [],
+                        null
+                    );
+                }
+                else
+                    renderer.DrawPin(dc, symbol, anchor, active);
+            }
+            var pixels = new byte[side * side * 4];
+            fixed (byte* data = pixels)
+                bitmap.CopyPixels(new PixelRect(0, 0, side, side), (IntPtr)data, pixels.Length, side * 4);
+            return pixels;
+        }
+        foreach (double scale in new[] { 1, 1.25, 2, 1 })
+        foreach (bool active in new[] { false, true })
+        {
+            var reference = Sample(scale, active, false);
+            var cached = Sample(scale, active, true);
+            long error = 0;
+            for (int i = 0; i < reference.Length; i++)
+                error += Math.Abs(reference[i] - cached[i]);
+            if (error > 2000 || !cached.AsSpan().ContainsAnyExcept((byte)0))
+                throw new Exception(
+                    $"Pin sprite mismatch at {scale}x, active={active}, absolute error={error}"
+                );
+        }
+        Program.Log("Pin sprite and vector comparison at 100%, 125% and 200% passed.");
     }
 
     void CheckSelectionOverlay()

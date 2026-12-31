@@ -106,12 +106,47 @@ public class NodeDisplayTests
     }
 
     [Fact]
+    public void AdaptiveBinsMatchExhaustiveSpacingAtFractionalZooms()
+    {
+        var batch = new AdaptiveNodes();
+        var random = new Random(52);
+        foreach (double detail in new[] { 0.05, 0.6, 0.83 })
+        {
+            batch.Begin(detail, new(100, 100));
+            float reduction = (float)(1 - detail);
+            float spacing = 8 * reduction;
+            for (int n = 0; n < 500; n++)
+            {
+                float x = random.NextSingle() * 100;
+                float y = random.NextSingle() * 100;
+                float nearest = 64;
+                foreach (var point in batch.Points)
+                {
+                    float dx = point.X - x;
+                    float dy = point.Y - y;
+                    nearest = Math.Min(nearest, dx * dx + dy * dy);
+                }
+                int count = batch.Points.Count;
+                batch.Add(default, x, y);
+                if (nearest <= spacing * spacing * 0.64f)
+                    Assert.Equal(count, batch.Points.Count);
+                else
+                {
+                    Assert.Equal(count + 1, batch.Points.Count);
+                    float amount = Math.Clamp((MathF.Sqrt(nearest) / spacing - 0.8f) * 5, 0, 1);
+                    Assert.Equal((1 - 0.65f * reduction) * amount - 1, batch.Points[^1].Distance);
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void AdaptiveSpacingCrossesBucketAndLayerBoundaries()
     {
         var batch = new AdaptiveNodes();
         var junction = new Stroke(0, 0, 0, 0, 9, 0, -1, 0);
         var tree = junction with { Dash = -2, Width = 8 };
-        batch.Begin(0);
+        batch.Begin(0, new(100, 100));
         batch.Add(junction, 7, 7);
         batch.Add(tree, 9, 9);
         batch.Add(tree, 14, 7);
@@ -122,14 +157,19 @@ public class NodeDisplayTests
         Assert.True(batch.Points[1].Distance < batch.Points[2].Distance);
         Assert.Equal(15, batch.Points[2].Y);
         float scale = batch.SizeScale;
-        batch.Begin(0.75);
+        batch.Begin(0, new(104, 104));
+        batch.Add(tree, -96, -96);
+        batch.Add(tree, 200, 200);
+        batch.Add(tree, 201, 201);
+        Assert.Equal(2, batch.Points.Count);
+        batch.Begin(0.75, new(100, 100));
         batch.Add(tree, 9, 9);
         batch.Add(tree, 7, 7);
         Assert.Equal(2, batch.Points.Count);
         Assert.Equal(0, batch.VertexCount);
         Assert.True(batch.SizeScale > scale);
         Assert.InRange(batch.Points[0].Distance, -0.2f, 0);
-        batch.Begin(1);
+        batch.Begin(1, new(100, 100));
         batch.Add(tree, 9, 9);
         Assert.Equal(1, batch.SizeScale);
         Assert.Equal(0, Assert.Single(batch.Points).Distance);

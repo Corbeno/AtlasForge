@@ -8,6 +8,33 @@ public class DocumentTests
     readonly Feature way = new(new(Kind.Way, 3), 1, default, [1, 2], new() { ["highway"] = "path" });
 
     [Fact]
+    public void ExportQueueMatchesFullSnapshotThroughDeleteSaveAndUndo()
+    {
+        doc.Merge([
+            a with
+            {
+                Action = "modify",
+            },
+            b,
+            new Feature(Key.N(42), 1, default, [], action: "delete"),
+        ]);
+        void Check()
+        {
+            var all = doc.Snapshot(false).Where(f => f.Action != null).OrderBy(f => f.Key.Id).ToArray();
+            Assert.Equal(all.Length, doc.Changes);
+            Assert.Equal(all, doc.Snapshot(true).OrderBy(f => f.Key.Id));
+        }
+        Check();
+        doc.Commit([b with { Position = new(34, 12) }], doc.Items[a.Key]);
+        doc.MarkSaved(doc.UnsavedChanges.ToArray());
+        Check();
+        doc.History(false);
+        Check();
+        doc.History(true);
+        Check();
+    }
+
+    [Fact]
     public void InvalidBatchIdentifiesTheFeatureAndLeavesEarlierUpdatesUnapplied()
     {
         var error = Assert.Throws<InvalidOperationException>(() =>

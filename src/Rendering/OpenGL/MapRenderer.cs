@@ -40,6 +40,9 @@ public sealed partial class MapRenderer : OpenGlControlBase
     /// <summary>Stopwatch timestamp at the start of frame drawing.</summary>
     public long FrameStart;
 
+    /// <summary>Number of map frames submitted since this control was created. Sample the difference over time to measure redraw rate without waiting for the GPU.</summary>
+    public long FrameCount { get; private set; }
+
     /// <summary>Host diagnostic callback. Use PluginHost.Log from editor plugins.</summary>
     public Action<string>? Log;
 
@@ -271,6 +274,7 @@ public sealed partial class MapRenderer : OpenGlControlBase
         }
         BindTarget(fb, w, h, 0);
         CpuMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        FrameCount++;
         if (FrameTest is { } inspect)
         {
             gl.Finish();

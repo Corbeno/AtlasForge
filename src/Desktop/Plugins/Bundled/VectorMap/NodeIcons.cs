@@ -1,4 +1,3 @@
-using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Media;
 
@@ -78,19 +77,20 @@ internal readonly record struct NodeIcon(Key Key, Point Position, string Symbol,
     }
 }
 
-internal sealed class NodeIcons(Func<IVertexDisplay?> display)
+internal sealed class NodeIcons(Func<IVertexDisplay?> display) : IDisposable
 {
-    const int Width = 18;
-    const int Height = 24;
-    readonly Dictionary<string, StreamGeometry> symbols = [];
+    const int Width = PinRenderer.Width;
+    const int Height = PinRenderer.Height;
+    readonly PinRenderer renderer = new();
     readonly Dictionary<(int, int), (Key Key, Point Anchor)> pins = [];
-    readonly Pen rim = new(Brushes.Black, 1);
-    StreamGeometry? outline;
-    StreamGeometry Pin =>
-        outline ??= StreamGeometry.Parse("M0 0 C-2 -4 -9 -10 -9 -15 A9 9 0 1 1 9 -15 C9 -10 2 -4 0 0 Z");
     readonly HashSet<(Cell Cell, int Index)> replaced = [];
+    public long ReplacementVersion { get; private set; }
     readonly List<(NodeIcon Icon, Point Anchor)> visible = [];
-    (long Revision, int Cells, Point Center, Size Size, double Zoom, bool Show)? layout;
+    (long Revision, int Cells, Size Size, double Zoom, bool Show)? layout;
+    Point center;
+    Point translation;
+
+    // Reuse one placement for both pin hit tests and the stroke pass's replacement dots.
     Rect drawnView;
 
     internal static Mesh Build(Cell cell, Shape[] items, Func<Shape, FeatureStyle> style, MeshLayer[] extra)
@@ -112,23 +112,6 @@ internal sealed class NodeIcons(Func<IVertexDisplay?> display)
         return new PreparedMesh(cell, Mesh.Build(cell, items, Resolve, extra)) { Icons = icons.ToArray() };
     }
 
-    static StreamGeometry Load(string name)
-    {
-        using var stream = typeof(NodeIcons).Assembly.GetManifestResourceStream(
-            $"AtlasForge.Icons.{name}.svg"
-        )!;
-        var svg = XElement.Load(stream);
-        var path = string.Join(" ", svg.Elements().Select(p => p.Attribute("d")!.Value));
-        var size = (double?)svg.Attribute("width") ?? 15;
-        var geometry = StreamGeometry.Parse("F1 " + path);
-        geometry.Transform = new MatrixTransform(
-            Matrix.CreateTranslation(-size / 2, -size / 2)
-                * Matrix.CreateScale(13 / size, 13 / size)
-                * Matrix.CreateTranslation(0, -15)
-        );
-        return geometry;
-    }
-
     bool Visible(Camera camera) =>
         !camera.Overview
         && camera.Zoom >= Camera.EditingZoom
@@ -139,10 +122,18 @@ internal sealed class NodeIcons(Func<IVertexDisplay?> display)
     {
         var camera = map.Camera;
         bool show = Visible(camera);
-        var key = (map.Revision, map.Scene.Count, camera.Center, camera.Size, camera.Zoom, show);
-        if (layout != key)
+        var key = (map.Revision, map.Scene.Count, camera.Size, camera.Zoom, show);
+        translation = (center - camera.Center) * camera.Scale;
+        if (
+            layout != key
+            || Math.Abs(translation.X) > AdaptiveNodes.PanMargin
+            || Math.Abs(translation.Y) > AdaptiveNodes.PanMargin
+        )
         {
+            bool hadPins = replaced.Count != 0;
             Arrange(camera, map.Scene, show);
+            if (hadPins || replaced.Count != 0)
+                ReplacementVersion++;
             layout = key;
         }
         return visible.Count > 0;
@@ -150,12 +141,14 @@ internal sealed class NodeIcons(Func<IVertexDisplay?> display)
 
     internal void Arrange(Camera camera, Dictionary<Cell, Mesh> scene, bool show)
     {
+        center = camera.Center;
+        translation = default;
         pins.Clear();
         replaced.Clear();
         visible.Clear();
         if (!show)
             return;
-        var bounds = camera.View.Inflate(Height / camera.Scale);
+        var bounds = camera.View.Inflate((Height + AdaptiveNodes.PanMargin) / camera.Scale);
         foreach (var (cell, mesh) in scene)
         {
             if (mesh is not PreparedMesh prepared || !mesh.Bounds.Intersects(bounds))
@@ -179,21 +172,18 @@ internal sealed class NodeIcons(Func<IVertexDisplay?> display)
     {
         Update(e.Map);
         drawnView = e.Camera.View;
-        foreach (var (icon, anchor) in visible)
-        {
-            var active = e.Selection.Contains(icon.Key) || e.Hover?.Data.Key == icon.Key;
-            DrawPin(dc, icon.Symbol, anchor, active);
-        }
+        renderer.Draw(
+            dc,
+            visible,
+            translation,
+            e.Camera.Size,
+            e.RenderScaling,
+            e.Selection,
+            e.Hover?.Data.Key
+        );
     }
 
-    internal void DrawPin(DrawingContext dc, string symbol, Point anchor, bool active)
-    {
-        if (!symbols.TryGetValue(symbol, out var glyph))
-            symbols[symbol] = glyph = Load(symbol);
-        using var move = dc.PushTransform(Matrix.CreateTranslation(anchor.X, anchor.Y));
-        dc.DrawGeometry(active ? Theme.Mint : Brushes.White, rim, Pin);
-        dc.DrawGeometry(Brushes.Black, null, glyph);
-    }
+    public void Dispose() => renderer.Dispose();
 
     // Search adjacent buckets too so cell edges and small pans don't change spacing.
     internal bool Place(Key key, Point anchor)
@@ -217,11 +207,12 @@ internal sealed class NodeIcons(Func<IVertexDisplay?> display)
 
     internal Key? Hit(Point point)
     {
+        point -= translation;
         int x = (int)Math.Floor(point.X / Width);
         int y = (int)Math.Floor(point.Y / Height);
         for (int i = x - 1; i <= x + 1; i++)
         for (int j = y; j <= y + 1; j++)
-            if (pins.TryGetValue((i, j), out var candidate) && Pin.FillContains(point - candidate.Anchor))
+            if (pins.TryGetValue((i, j), out var candidate) && renderer.Contains(point - candidate.Anchor))
                 return candidate.Key;
         return null;
     }

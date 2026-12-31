@@ -1,20 +1,19 @@
+using System.Runtime.CompilerServices;
 using Silk.NET.OpenGLES;
 
 namespace AtlasForge;
 
-internal sealed class StrokePass(Func<IVertexDisplay?> nodes, Func<MeshLayer[]> extra, NodeIcons icons)
-    : VectorPass
+internal sealed class StrokePass(
+    Func<IVertexDisplay?> nodes,
+    Func<MeshLayer[]> extra,
+    NodeIcons icons,
+    VisibleChunks visible
+) : VectorPass(visible)
 {
     readonly AdaptiveNodes adaptive = new();
     uint pointBuffer;
-    (
-        long Revision,
-        int Cells,
-        Avalonia.Point Center,
-        Avalonia.Size Size,
-        double Zoom,
-        double Detail
-    )? batchKey;
+    Avalonia.Point batchCenter;
+    (long Version, long Icons, Avalonia.Size Size, double Zoom, double Detail)? batchKey;
 
     public override void Release(GL gl)
     {
@@ -25,9 +24,11 @@ internal sealed class StrokePass(Func<IVertexDisplay?> nodes, Func<MeshLayer[]> 
 
     void PrepareNodes(double detail)
     {
-        adaptive.Begin(detail);
+        batchCenter = Camera.Center;
+        adaptive.Begin(detail, Camera.Size);
         float scale = (float)Camera.Scale;
         // Give larger junction and amenity symbols first choice within each layer.
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         void Collect(StrokeLayer layer, float threshold, bool large)
         {
             int index = (int)layer;
@@ -46,8 +47,7 @@ internal sealed class StrokePass(Func<IVertexDisplay?> nodes, Func<MeshLayer[]> 
                         continue;
                     float x = (float)origin.X + point.X * scale;
                     float y = (float)origin.Y + point.Y * scale;
-                    if (x >= -16 && x <= Camera.Size.Width + 16 && y >= -16 && y <= Camera.Size.Height + 16)
-                        adaptive.Add(point, x, y);
+                    adaptive.Add(point, x, y);
                 }
             }
         }
@@ -88,20 +88,26 @@ internal sealed class StrokePass(Func<IVertexDisplay?> nodes, Func<MeshLayer[]> 
         var detail = display == null ? 1d : display.NodeDetail(Camera.Zoom);
         bool thin = detail is < 1 && Camera.Zoom >= Camera.EditingZoom;
         bool batchPoints = icons.Update(map) || thin;
+        Avalonia.Point offset = default;
         if (batchPoints)
         {
             var key = (
-                map.Revision,
-                map.Scene.Count,
-                Camera.Center,
+                VisibleVersion,
+                icons.ReplacementVersion,
                 Camera.Size,
                 Camera.Zoom,
                 detail.GetValueOrDefault()
             );
-            if (batchKey != key)
+            offset = (batchCenter - Camera.Center) * Camera.Scale;
+            if (
+                batchKey != key
+                || Math.Abs(offset.X) > AdaptiveNodes.PanMargin
+                || Math.Abs(offset.Y) > AdaptiveNodes.PanMargin
+            )
             {
                 PrepareNodes(detail.GetValueOrDefault());
                 batchKey = key;
+                offset = default;
             }
         }
         foreach (var layer in order)
@@ -124,7 +130,7 @@ internal sealed class StrokePass(Func<IVertexDisplay?> nodes, Func<MeshLayer[]> 
                     int length = (vertex ? adaptive.VertexCount : adaptive.Points.Count) - first;
                     if (length > 0)
                     {
-                        gl.Uniform4(loc, 0f, 0f, 1f, weight * adaptive.SizeScale);
+                        gl.Uniform4(loc, (float)offset.X, (float)offset.Y, 1f, weight * adaptive.SizeScale);
                         DrawStrokes(pointBuffer, first, length);
                         map.Draws++;
                     }

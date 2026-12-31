@@ -18,6 +18,7 @@ internal record Step(Edit[] Edits, long From, long To, string? Origin);
 public class Document
 {
     readonly Dictionary<Key, Feature> items = new();
+    readonly Dictionary<Key, Feature> pending = new();
     readonly Dictionary<Key, Feature> removed = new();
     readonly Dictionary<Key, HashSet<Key>> parents = new();
 
@@ -152,7 +153,7 @@ public class Document
     readonly Dictionary<Key, Feature> originals = new();
 
     /// <summary>Number of objects queued for change export, including deletions. A full save keeps this queue.</summary>
-    public int Changes { get; private set; }
+    public int Changes => pending.Count + removed.Count;
 
     /// <summary>True when live content differs from the last full save or initial load.</summary>
     public bool Dirty => unsaved.Count != 0;
@@ -305,14 +306,14 @@ public class Document
                 continue;
             if (f.Key.Id <= next)
                 next = f.Key.Id - 1;
-            if (f.Action != null)
-                Changes++;
             if (f.Action == "delete")
             {
                 removed.Add(f.Key, f);
                 added.Add(f.Key);
                 continue;
             }
+            if (f.Action != null)
+                pending.Add(f.Key, f);
             items.Add(f.Key, f);
             Link(f, true);
             added.Add(f.Key);
@@ -659,10 +660,9 @@ public class Document
             {
                 Link(old, false);
                 if (old.Action != null)
-                    Changes--;
+                    pending.Remove(k);
             }
-            if (removed.Remove(k))
-                Changes--;
+            removed.Remove(k);
             if (f != null)
             {
                 if (f.Action == "delete")
@@ -671,9 +671,9 @@ public class Document
                 {
                     items[k] = f;
                     Link(f, true);
+                    if (f.Action != null)
+                        pending[k] = f;
                 }
-                if (f.Action != null)
-                    Changes++;
             }
             changed.Add(k);
         }
@@ -683,6 +683,5 @@ public class Document
 
     /// <summary>Copy immutable feature references for saving. Both modes include deletion records.</summary>
     /// <param name="diff">True for just the export queue, false for the whole map.</param>
-    public Feature[] Snapshot(bool diff) =>
-        items.Values.Where(f => !diff || f.Action != null).Concat(removed.Values).ToArray();
+    public Feature[] Snapshot(bool diff) => [.. (diff ? pending : items).Values, .. removed.Values];
 }

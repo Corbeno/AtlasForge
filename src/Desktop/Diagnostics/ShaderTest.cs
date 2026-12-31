@@ -194,6 +194,26 @@ partial class SmokeEditor
                 }
                 if (!blended)
                     throw new Exception("Expected an antialiased inner edge");
+                var route = new Feature(
+                    new(Kind.Relation, 92),
+                    1,
+                    default,
+                    [],
+                    new() { ["type"] = "route" },
+                    [new(fragment.Key, "")]
+                );
+                doc.Merge([route]);
+                var routed = await Pixels();
+                if (Sample(routed, 300) == Sample(before, 300) || Sample(routed, 305) != Sample(before, 305))
+                    throw new Exception("Expected a six-pixel route over its member way");
+                Camera.Center += new Avalonia.Point(12 / Camera.Scale, 0);
+                if (Sample(await Pixels(), 288) != Sample(routed, 300))
+                    throw new Exception("Route did not follow the map");
+                Camera.Center = center;
+                doc.Commit([], route);
+                if (Sample(await Pixels(), 300) != Sample(before, 300))
+                    throw new Exception("Deleted route still visible");
+                Program.Log("Route width, panning and removal readback passed.");
                 Camera.Zoom = 22;
                 if (Sample(await Pixels(), 0) != band)
                     throw new Exception("Expected the smaller building to be completely filled");

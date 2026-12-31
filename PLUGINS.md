@@ -529,7 +529,7 @@ Use the [Editor](src/Desktop/UI/Editor.cs) passed to your callback. It is an Ava
 
 ### Find an object on the map
 
-A **node** is one location. A **way** is an ordered list of node IDs, such as the outline of a building. A **relation** groups objects by role. VectorMap registers `vector.areas` through `RelationGeometry` to index multipolygons and boundaries. Cell workers resolve their styles, tessellate closed rings with even-odd parity and prepare upload data alongside ways. The `fill` pass draws area ribbons below roads and nodes. The `vector.relations` overlay at order 150 draws routes. Use `doc.Index.Pick` with `areaInset: RenderMetrics.AreaInset(camera.Zoom) / camera.Scale` for both ways and relations. Editing highlights the same band on hover and selection. VectorMap selects [repeating area patterns](#add-a-ribbon-pattern) through `vector.default`. Boundaries and `area=no` relations stay outline-only. In `vector.default`, bare multipolygon ways inherit the parent outline style, even when only some members are loaded. Clicking a complete boundary selects its relation. Alt-click targets the member way. A relation can be selected without a shape. Editing contributes `editing.members` and `editing.parents` to the inspector, `editing.relations` to View and `editing.membership` to the feature menu. Tags edits relation tags.
+A **node** is one location. A **way** is an ordered list of node IDs, such as the outline of a building. A **relation** groups objects by role. VectorMap registers `vector.areas` through `RelationGeometry` to index multipolygons and boundaries. Cell workers resolve their styles, tessellate closed rings with even-odd parity and prepare upload data alongside ways. The `fill` pass draws area ribbons below roads and nodes. The `vector.relations` GPU pass at order 350 draws routes above roads and nodes. Use `RemoveRenderPass("vector.relations")` to hide them. Use `doc.Index.Pick` with `areaInset: RenderMetrics.AreaInset(camera.Zoom) / camera.Scale` for both ways and relations. Editing highlights the same band on hover and selection. VectorMap selects [repeating area patterns](#add-a-ribbon-pattern) through `vector.default`. Boundaries and `area=no` relations stay outline-only. In `vector.default`, bare multipolygon ways inherit the parent outline style, even when only some members are loaded. Clicking a complete boundary selects its relation. Alt-click targets the member way. A relation can be selected without a shape. Editing contributes `editing.members` and `editing.parents` to the inspector, `editing.relations` to View and `editing.membership` to the feature menu. Tags edits relation tags.
 
 A **key** combines kind and ID. A **feature** contains the data for that key. A **shape** adds the points and bounds used for drawing. A way can exist in `Doc` without a shape if some nodes are missing.
 
@@ -852,6 +852,8 @@ public sealed class Marker : IAtlasPlugin
 
 Use `Overlay` for Avalonia drawing above the GPU and overview tiles. Coordinates are logical pixels. Call `e.Surface.InvalidateVisual()` after your state changes. Controls added through `UiSlot.Map` appear above these layers.
 
+Display adds the click-through `display.renderingStats` control here. It defaults to off. To measure map FPS, sample the change in `e.Map.FrameCount` over elapsed time on `EditorEvent.Tick`. The counter tracks GL map submissions over the lifetime of the control. It excludes Avalonia-only updates. `CpuMs`, `Draws` and `Visible` describe the latest map frame. Add `--render-stats` to the offline `--smoke --benchmark` command to preview the readout.
+
 ```csharp
 plugin.Overlay("review.marker", 350, (e, dc) =>
 {
@@ -861,7 +863,13 @@ plugin.Overlay("review.marker", 350, (e, dc) =>
 });
 ```
 
-Lower orders draw first. The defaults are `vector.relations` at 150, `editing.selection` at 175, `vector.icons` at 185, `display.labels` at 200, `editing.draft` at 400 and `navigation.scale` at 500. Node pins and labels draw above hover and selection highlights. Reuse an ID to replace a layer or call `plugin.RemoveOverlay(id)`.
+Lower orders draw first. The defaults are `editing.selection` at 175, `vector.icons` at 185, `display.labels` at 200, `editing.draft` at 400 and `navigation.scale` at 500. Node pins and labels draw above hover and selection highlights. Reuse an ID to replace a layer or call `plugin.RemoveOverlay(id)`.
+
+To measure overlay cost, set `ATLASFORGE_BENCHMARK_OSM` to the absolute path of an uncompressed OSM XML extract with a `bounds` element. Run the Release DLL from a writable scratch directory with `--smoke --benchmark --profile-overlays`. The default zoom is 17.6. Add `--wide` for 15.5 or `--detail` for 18.4. The diagnostic writes `preview.png` and appends timings to `results.txt`.
+
+Recording times cover each drawing callback on the UI thread. To include the cost of rendering its commands, repeat the same pan with `--skip-overlay=vector.icons` or another overlay ID and compare frame intervals. Repeat the flag to skip several overlays. This diagnostic keeps GL passes and plugin settings unchanged. Use `--smoke --benchmark` without profiling for a final comparison through the normal overlay dispatcher.
+
+Add `--sweep` to pan 240 logical pixels to either side over four cycles. This exercises repeated placement and node updates over 240 intervals. For a dense synthetic scene, unset `ATLASFORGE_BENCHMARK_OSM` and use `--smoke --benchmark --stress --dense --sweep` to include 3,600 named points. Each benchmark overwrites `intervals.csv` with one frame interval in milliseconds per line in capture order. Measurement starts at the first nonempty GL frame. Compare mesh readiness and the first ten intervals as well as the later maximum and counts above 16.67 and 33.33 ms.
 
 Pass an optional `pick` callback to `Overlay` or `RegisterOverlay` to make a decoration selectable. Return a feature key only where the decoration is visible. Return null to let lower layers respond. Replacing, removing or disposing the overlay also removes its hit test. Tools can call `editor.PickOverlay(position)` to query in reverse drawing order, optionally filtering by `Kind`. Editing checks overlays before geometry in Select mode and keeps snapping independent.
 
@@ -930,11 +938,12 @@ See [the source interfaces](src/Desktop/Plugins/MapSources.cs) and [Live](src/De
 | [imagery](src/Desktop/Plugins/Bundled/Imagery/ImageryPass.cs) | 100 | Satellite tiles |
 | [fill](src/Desktop/Plugins/Bundled/VectorMap/FillPass.cs) | 200 | Area fills and boundaries by priority, using the fill and line shaders |
 | [line](src/Desktop/Plugins/Bundled/VectorMap/StrokePass.cs) | 300 | Roads, outlines and nodes |
+| [vector.relations](src/Desktop/Plugins/Bundled/VectorMap/RoutePass.cs) | 350 | Route ways using the `routes` shader |
 
 - **Change colors or vertex positions** with `p.Shader(id, vertex, fragment)`. Use an existing shader ID and preserve the attributes and uniforms its pass supplies. See the [vector](src/Desktop/Plugins/Bundled/VectorMap/Shaders) and [imagery](src/Desktop/Plugins/Bundled/Imagery/Shaders) stages. Omit `#version`. AtlasForge supplies GLSL 330 core or ES 300.
 - **Insert a layer** with `p.RenderPass(id, order, create, ...shaderIds)`. Use a new ID and order 250 to draw over polygons and under roads. Declare every program you use. A pass can use several programs or none. Only programs requested by active passes are linked.
 - **Replace a pass** by registering its ID with your own factory. Use `p.RemoveRenderPass("line")` to hide strokes entirely. Shader IDs and pass IDs are independent. The last registration for each ID wins.
-- **Replace all map drawing** by removing all three passes and adding your own. You can clear the framebuffer yourself, draw offscreen and run multiple passes. Avalonia controls, labels and overview tiles sit above the GL surface. Register a tile provider that returns false from `UseOverview` to keep the GPU surface visible at every zoom.
+- **Replace all map drawing** by removing all four passes and adding your own. You can clear the framebuffer yourself, draw offscreen and run multiple passes. Avalonia controls, labels and overview tiles sit above the GL surface. Register a tile provider that returns false from `UseOverview` to keep the GPU surface visible at every zoom.
 
 ### Use the context safely
 
@@ -1060,7 +1069,7 @@ The editor supplies the window, map surface, document, selection, settings shell
 | [Tags](src/Desktop/Plugins/Bundled/Tags/TagsPlugin.cs) | Single-feature tag form (tags), group editor (tags.multiple), validation, connected ways and pending edits |
 | [Presets](src/Desktop/Plugins/Bundled/Presets/PresetsPlugin.cs) | Catalog, preset picker, updates and notifications to the tag form |
 | [Vector map](src/Desktop/Plugins/Bundled/VectorMap/VectorMapPlugin.cs) | Building priority, polygon and stroke shaders, visible chunks, vertex buffers and draw calls |
-| [Display](src/Desktop/Plugins/Bundled/Display/DisplayPlugin.cs) | Label and node visibility under Settings → Display (page ID `display`) |
+| [Display](src/Desktop/Plugins/Bundled/Display/DisplayPlugin.cs) | Labels, nodes and rendering statistics under Settings → Display (page ID `display`) |
 | [Imagery](src/Desktop/Plugins/Bundled/Imagery/ImageryPlugin.cs) | Satellite textures, shaders, alignment, controls, credits and cleanup |
 | [Shortcuts](src/Desktop/Plugins/Bundled/Shortcuts/ShortcutsPlugin.cs) | Shortcut preferences, key editor and gesture list |
 

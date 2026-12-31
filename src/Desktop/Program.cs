@@ -221,6 +221,12 @@ static partial class Checks
 #endif
         if (Program.Args.Contains("--imports"))
             return ImportedSmoke();
+        if (Program.Args.Contains("--benchmark") && Program.Args.Contains("--render-stats"))
+        {
+            var preferences = new PluginPreferences(null);
+            preferences.Set("display.renderingStats", true);
+            return new SmokeEditor(preferences: preferences).RunSmoke();
+        }
         return new SmokeEditor().RunSmoke();
     }
 }

@@ -32,8 +32,7 @@ internal sealed class PluginEntry(string id, string name, Func<IAtlasPlugin> cre
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, PluginFault> failures = new();
     internal IEnumerable<PluginFault> Faults => failures.Values;
 
-    internal bool Suspended(string key) =>
-        !failures.IsEmpty && failures.TryGetValue(key, out var fault) && fault.Suspended;
+    internal bool Suspended(string key) => failures.TryGetValue(key, out var fault) && fault.Suspended;
 
     internal void Fault(string key, Exception ex)
     {

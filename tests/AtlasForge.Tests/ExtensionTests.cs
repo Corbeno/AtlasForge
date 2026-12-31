@@ -73,6 +73,34 @@ public class ExtensionTests : IDisposable
     }
 
     [Fact]
+    public void FailingFeatureRuleDefersWithoutSuspendingOtherRules()
+    {
+        int calls = 0;
+        var entry = Entry("titles", p =>
+        {
+            p.FeatureTitle("fallback", 0, _ => "Fallback");
+            p.FeatureTitle("broken", 5, _ =>
+            {
+                calls++;
+                throw new InvalidOperationException("Bad title");
+            });
+            p.FeatureTitle("preferred", 10, f => f.Key.Id == 1 ? "Preferred" : null);
+        });
+        var registry = new PluginRegistry();
+        registry.Activate(entry, temp.FullName);
+        var doc = new Document();
+        registry.BindRules(doc);
+        var node = new Feature(Key.N(1), 1, default, []);
+        Assert.Equal("Preferred", doc.Title(node));
+        Assert.Equal(0, calls);
+        for (int i = 0; i < 5; i++)
+            Assert.Equal("Fallback", doc.Title(node with { Key = Key.N(2) }));
+        Assert.Equal(3, calls);
+        Assert.True(Assert.Single(entry.Faults).Suspended);
+        Assert.Equal("Preferred", doc.Title(node));
+    }
+
+    [Fact]
     public async Task OnlyFailingContributionIsSuspended()
     {
         var calls = 0;

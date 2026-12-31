@@ -39,46 +39,51 @@ internal sealed partial class PluginRegistry
 {
     internal void BindRules(Document doc)
     {
-        var relations = Resolve(p => p.Relations).OrderByDescending(x => x.Item.Order).ToArray();
-        Shape? Relation(Feature feature)
-        {
-            foreach (var rule in relations)
-            {
-                Shape? result = null;
-                if (
-                    rule.Owner.Attempt("relation/" + rule.Id, () => result = rule.Item.Run(doc, feature))
-                    && result != null
-                )
-                    return result;
-            }
-            return null;
-        }
+        // Bind the document once so relation rules can use the same short-circuit
+        // and fault handling as rules that only need the feature.
+        var relations = Resolve(p => p.Relations)
+            .Select(x => new FeatureRule<Shape?>(x.Owner, "relation/" + x.Id, x.Item.Order, feature =>
+                x.Item.Run(doc, feature)
+            ));
         doc.SetFeatureRules(
             Rule<bool?>(p => p.Areas, "geometry"),
             Rule<string?>(p => p.Titles, "title"),
             Rule<int?>(p => p.AreaPriorities, "areaPriority"),
-            relations.Length == 0 ? null : Relation
+            FirstMatch(relations)
         );
     }
+
+    readonly record struct FeatureRule<T>(PluginEntry Owner, string Key, int Order, Func<Feature, T> Run);
 
     Func<Feature, T>? Rule<T>(
         Func<PluginBuilder, Dictionary<string, (int Order, Func<Feature, T> Run)?>> select,
         string kind
-    )
+    ) =>
+        FirstMatch(
+            Resolve(select)
+                .Select(x => new FeatureRule<T>(x.Owner, kind + "/" + x.Id, x.Item.Order, x.Item.Run))
+        );
+
+    static Func<Feature, T>? FirstMatch<T>(IEnumerable<FeatureRule<T>> source)
     {
-        var rules = Resolve(select).OrderByDescending(x => x.Item.Order).ToArray();
+        var rules = source.OrderByDescending(rule => rule.Order).ToArray();
         if (rules.Length == 0)
             return null;
         return feature =>
         {
             foreach (var rule in rules)
             {
-                T value = default!;
-                if (
-                    rule.Owner.Attempt(kind + "/" + rule.Id, () => value = rule.Item.Run(feature))
-                    && value is not null
-                )
-                    return value;
+                if (rule.Owner.Suspended(rule.Key))
+                    continue;
+                try
+                {
+                    if (rule.Run(feature) is { } value)
+                        return value;
+                }
+                catch (Exception ex)
+                {
+                    rule.Owner.Fault(rule.Key, ex);
+                }
             }
             return default!;
         };

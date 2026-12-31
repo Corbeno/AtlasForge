@@ -2,7 +2,7 @@
 
 AtlasForge is a .NET 10 desktop editor for OpenStreetMap nodes and ways on Windows and Linux. Avalonia hosts the UI and a custom OpenGL map. The world overview uses raster tiles. At zoom 15.5 the editor switches to editable vector geometry. Users can download live data, work on local OSM files, edit geometry and tags, and save or export changes.
 
-Read [README.md](README.md) for app behavior, build instructions and diagnostics. [PLUGINS.md](PLUGINS.md) is the consumer guide with working examples, public IDs, UI slots and lifecycle events.
+Read [README.md](README.md) for app behavior, build instructions and diagnostics. Leave README.md edits to the project owner. Do not modify it. [PLUGINS.md](PLUGINS.md) is the consumer guide with working examples, public IDs, UI slots and lifecycle events.
 
 ## UI preferences
 

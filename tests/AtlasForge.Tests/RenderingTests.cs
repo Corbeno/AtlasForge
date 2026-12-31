@@ -577,6 +577,31 @@ public class RenderingTests
     }
 
     [Fact]
+    public void HiddenNamesStillReserveLargePointMarkersAcrossGridEdges()
+    {
+        var camera = new Camera
+        {
+            Zoom = 16,
+            Size = new(800, 600),
+            Center = new(512, 512),
+        };
+        var road = new Label(new(Kind.Way, 1), new(544, 512), "Main", 0);
+        var point = new Label(Key.N(2), new(495, 512), "Hidden", 5)
+        {
+            Marker = LabelMarker.Existing,
+            MarkerRadius = 40,
+        };
+        var mesh = new Mesh(camera.View, [], [], [], [road, point]);
+        var layout = new LabelLayout();
+        layout.Update(camera, 1, [mesh], _ => new(10, 12));
+        Assert.Empty(layout.Accepted);
+        layout.Update(camera, 2, [mesh with { Labels = [road, point with { MarkerRadius = 38 }] }], _ =>
+            new(10, 12)
+        );
+        Assert.Equal(road, Assert.Single(layout.Accepted));
+    }
+
+    [Fact]
     public void PanningAndOverlappingDataDoNotMoveAnAcceptedLabel()
     {
         var camera = new Camera { Zoom = 19, Size = new(1024, 768) };

@@ -6,10 +6,13 @@ using Avalonia.Media;
 
 namespace AtlasForge;
 
-internal sealed class Labels(Editor editor) : OverlayText
+internal sealed class Labels(Editor editor) : OverlayText, IDisposable
 {
     protected override Control Surface => editor.Surface;
-    readonly LabelLayout labels = new();
+    internal readonly LabelCache Cache = new(editor.Surface, Ink("E1EBF2"));
+
+    public void Dispose() => Cache.Dispose();
+
     readonly List<(Key Key, Point Center, double Radius)> markers = [];
     readonly Pen rim = new(Theme.Deep, 2);
     Rect drawnView;
@@ -77,21 +80,15 @@ internal sealed class Labels(Editor editor) : OverlayText
     {
         if (!Names || camera.Zoom < RenderMetrics.LabelZoom)
             return;
-        Size Measure(string name)
+        foreach (var l in Cache.Place(camera, editor.Map))
         {
-            var text = TextFor(name);
-            return new(text.Width, text.Height);
-        }
-        labels.Update(camera, editor.Map.Revision, editor.Map.Scene.Values, Measure);
-        foreach (var l in labels.Accepted)
-        {
-            var text = TextFor(l.Text);
+            var size = Cache.SizeOf(l.Text);
             var anchor = camera.Screen(l.Position);
-            var rect = l.Background(anchor, new(text.Width, text.Height));
+            var rect = l.Background(anchor, size);
             var p = rect.Center;
             if (p.Y < 20 || p.Y > Bounds.Height - 20)
                 continue;
-            var start = p - new Point(text.Width / 2, text.Height / 2);
+            var start = p - new Point(size.Width / 2, size.Height / 2);
             if (rect.Left < 5 || rect.Right > Bounds.Width - 5)
                 continue;
             if (rect.Top < 72 && rect.Right > Bounds.Width / 2 - 220 && rect.Left < Bounds.Width / 2 + 220)
@@ -104,12 +101,14 @@ internal sealed class Labels(Editor editor) : OverlayText
             {
                 if (anchor.Y + l.MarkerRadius > Bounds.Height)
                     continue;
-                var active = editor.Selection.Contains(l.Key) || editor.Hover?.Data.Key == l.Key;
+                var active =
+                    editor.Hover?.Data.Key == l.Key
+                    || (editor.Selection.Count != 0 && editor.Selection.Contains(l.Key));
                 dc.DrawEllipse(active ? Theme.Mint : Theme.Text, rim, anchor, l.MarkerRadius, l.MarkerRadius);
                 markers.Add((l.Key, anchor, l.MarkerRadius));
             }
             dc.DrawRectangle(shadow, null, rect, 4, 4);
-            dc.DrawText(text, start);
+            Cache.Layout(l.Text).Draw(dc, start);
         }
     }
 }

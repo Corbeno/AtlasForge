@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using Avalonia;
-using Avalonia.Media;
 
 namespace AtlasForge;
 
@@ -18,7 +17,7 @@ internal sealed class RelationLayer
     }
 
     readonly HashSet<Key> routeWays = [];
-    readonly Pen route = new(new SolidColorBrush(Color.FromArgb(110, 164, 130, 255)), 6);
+    public long Revision { get; private set; }
 
     // Mesh workers cannot consult the live document. Keep member styles even when a
     // partial download prevents stitching, so the loaded edges still have a color.
@@ -44,6 +43,7 @@ internal sealed class RelationLayer
     {
         if (document != null)
             document.Changed -= Changed;
+        Revision++;
         document = doc;
         routeWays.Clear();
         memberStyles = memberStyles.Clear();
@@ -55,6 +55,8 @@ internal sealed class RelationLayer
 
     void Changed(DocumentChange change)
     {
+        if (routeWays.Count > 0 && change.AffectedKeys.Any(routeWays.Contains))
+            Revision++;
         var relations = new List<Feature>();
         foreach (var edit in change.Edits)
         {
@@ -64,7 +66,10 @@ internal sealed class RelationLayer
                 relations.Add(after);
         }
         if (relations.Count > 0 && document != null)
+        {
+            Revision++;
             UpdateMembers(document, relations);
+        }
     }
 
     // Resolve each affected way once, then publish one immutable snapshot for workers.
@@ -100,17 +105,20 @@ internal sealed class RelationLayer
         memberStyles = styles.ToImmutable();
     }
 
-    public void Draw(Editor e, DrawingContext dc)
+    public IEnumerable<Shape> Routes(Rect view)
     {
-        var cam = e.Camera;
-        if (cam.Overview || routeWays.Count == 0)
-            return;
-        foreach (var shape in e.Doc.Index.Intersecting(cam.View))
-        {
-            if (!routeWays.Contains(shape.Data.Key) || e.Doc.Index.IsHidden(shape.Data.Key))
-                continue;
-            for (var i = 1; i < shape.Points.Length; i++)
-                dc.DrawLine(route, cam.Screen(shape.Points[i - 1]), cam.Screen(shape.Points[i]));
-        }
+        if (document == null)
+            yield break;
+        var index = document.Index;
+        foreach (var key in routeWays)
+            if (
+                index.Shapes.TryGetValue(key, out var shape)
+                && !index.IsHidden(key)
+                && shape.Box.Left <= view.Right
+                && shape.Box.Right >= view.Left
+                && shape.Box.Top <= view.Bottom
+                && shape.Box.Bottom >= view.Top
+            )
+                yield return shape;
     }
 }

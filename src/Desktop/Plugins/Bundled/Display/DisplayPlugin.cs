@@ -12,7 +12,7 @@ internal enum NodeMode
     Hidden,
 }
 
-/// <summary>Adds label and node visibility controls to Settings.</summary>
+/// <summary>Controls map labels, node visibility and rendering statistics.</summary>
 public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
 {
     internal static NodeMode ReadNodes(PluginPreferences preferences)
@@ -47,6 +47,8 @@ public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
 
     public event Action? Changed;
     internal Labels labelsLayer = null!;
+    const string StatsKey = "display.renderingStats";
+    RenderingStats stats = null!;
 
     /// <inheritdoc/>
     public void Configure(PluginBuilder p)
@@ -56,7 +58,25 @@ public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
         {
             labelsLayer = new(e) { Names = e.Preferences.Get("Labels", true) };
             Nodes = ReadNodes(e.Preferences);
+            stats = new RenderingStats(e);
+            stats.SetEnabled(e.Preferences.Get(StatsKey, false));
         });
+        p.On(EditorEvent.Ready, e =>
+        {
+            var build = e.Map.BuildMesh;
+            e.Map.BuildMesh = (cell, items) =>
+            {
+                var mesh = build(cell, items);
+                labelsLayer.Cache.Prepare(mesh);
+                return mesh;
+            };
+        });
+        p.On(EditorEvent.DocumentReplaced, e =>
+            labelsLayer.Cache.Reset(e.Camera, labelsLayer.Names, e.DocumentLifetime)
+        );
+        p.On(EditorEvent.Closed, _ => labelsLayer?.Dispose());
+        p.Add(StatsKey, UiSlot.Map, _ => stats, 500);
+        p.On(EditorEvent.Tick, _ => stats.Refresh());
         p.Overlay(
             "display.labels",
             200,
@@ -75,6 +95,15 @@ public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
             editor.SetPreference("Labels", v);
             editor.Surface.InvalidateVisual();
         });
+        var rendering = Toggle("Rendering statistics", stats.IsVisible, enabled =>
+        {
+            stats.SetEnabled(enabled);
+            editor.SetPreference(StatsKey, enabled);
+        });
+        ToolTip.SetTip(
+            rendering,
+            "Show map FPS, frame time, CPU time, draw calls and visible chunks in the upper left."
+        );
         var choices = new Avalonia.Controls.Primitives.UniformGrid
         {
             Columns = 2,
@@ -104,7 +133,7 @@ public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
         Add(NodeMode.Hidden, "Hidden", "Only show handles while editing.");
         return Col(
             10,
-            labels,
+            Row(24, labels, rendering),
             Section("Nodes"),
             choices,
             Note("Selection and snapping work in all four modes.")
