@@ -266,6 +266,8 @@ partial class SmokeEditor
                     await CheckIsolatedValidation(window, node);
                 if (id == "changes")
                     CheckIsolatedChanges(window, node);
+                if (id == "files")
+                    await window.CheckManualDownload(node);
                 window.Replace(new Document(), "Isolated", false);
                 if (
                     (window.GetService<IBackgroundLayer>() != null) != (id == "imagery")
@@ -284,6 +286,34 @@ partial class SmokeEditor
             }
         }
         Program.Log("Each bundled plugin opened independently, handled document changes and closed.");
+    }
+
+    async Task CheckManualDownload(Feature edit)
+    {
+        Test(Run("files.download") && CurrentTool is DownloadArea, "Select download without Live");
+        var tool = (DownloadArea)CurrentTool!;
+        var downloaded = new Feature(Key.N(47), 1, Camera.Center, []);
+        tool.Fetch = (box, _) =>
+        {
+            Test(box.Contains(Camera.Center), "Download rectangle spans map center");
+            return Task.FromResult(new List<Feature> { downloaded });
+        };
+        var center = Camera.Screen(Camera.Center);
+        Click(center);
+        Test(CurrentTool == tool && Doc.Find(downloaded.Key) == null, "Ignore empty rectangle");
+        Click(center + new Point(20, 20), drag: center - new Point(20, 20));
+        Test(
+            Doc.Find(downloaded.Key) != null && Doc.Find(edit.Key) != null && Doc.Dirty,
+            "Merge area without losing edits"
+        );
+        var cancel = RunAsync("files.clear");
+        OwnedWindows.Single(w => w.Title == "Discard unsaved edits?").Close(false);
+        await cancel;
+        Test(Doc.Dirty && Doc.Find(edit.Key) != null, "Cancel clear retains edits");
+        var clear = RunAsync("files.clear");
+        OwnedWindows.Single(w => w.Title == "Discard unsaved edits?").Close(true);
+        await clear;
+        Test(!Unsaved && Doc.Items.Count == 0 && Selected == null, "Confirmed clear resets the map");
     }
 
     static async Task CheckIsolatedValidation(SmokeEditor window, Feature node)

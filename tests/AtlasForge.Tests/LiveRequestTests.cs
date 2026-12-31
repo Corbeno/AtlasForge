@@ -147,6 +147,31 @@ public class LiveRequestTests
         ) => new Timer(callback, state, Timeout.Infinite, Timeout.Infinite);
     }
 
+    [Theory]
+    [InlineData(400, "The maximum bbox size is limited")]
+    [InlineData(400, "You requested too many nodes")]
+    [InlineData(413, "")]
+    public async Task ManualAreaReportsSizeErrorWithoutSplitting(int status, string reason)
+    {
+        using var server = new Server(() =>
+            new((HttpStatusCode)status) { Content = new StringContent(reason) }
+        );
+        using var client = new HttpClient(server);
+        var requests = new MapRequests(client, TimeProvider.System);
+        var camera = new Camera { Zoom = 18, Size = new(800, 600) };
+        var northwest = Mercator.Project(41.001, -93.002);
+        var southeast = Mercator.Project(41, -93);
+        var box = DownloadArea.Rectangle(camera, southeast, camera.Screen(northwest));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => requests.Fetch(box, default));
+        Assert.Contains("smaller rectangle", error.Message);
+        Assert.Contains(reason, error.Message);
+        Assert.Equal(1, server.Calls);
+        Assert.Equal(
+            "/api/0.6/map.json?bbox=-93.00200000,41.00000000,-93.00000000,41.00100000",
+            server.Url?.PathAndQuery
+        );
+    }
+
     [Fact]
     public async Task InvalidRequestDoesNotSubdivide()
     {
@@ -155,7 +180,9 @@ public class LiveRequestTests
         );
         using var client = new HttpClient(server);
         var requests = new MapRequests(client, TimeProvider.System);
-        var error = await Assert.ThrowsAsync<HttpRequestException>(() => requests.Fetch(default, default));
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            requests.Fetch(default, default, subdivide: true)
+        );
         Assert.Contains("Invalid coordinates", error.Message);
         Assert.Equal(1, server.Calls);
     }

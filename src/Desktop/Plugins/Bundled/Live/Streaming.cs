@@ -31,10 +31,8 @@ public readonly record struct Tile(int X, int Y)
 /// <summary>Requests editable map data for the current view. Use Editor.DataSource to control the active provider.</summary>
 public class Downloader
 {
-    static readonly MapRequests Requests = new(Network.Create(), TimeProvider.System);
-
     internal Func<Key, CancellationToken, Task<List<Feature>>> Lookup { get; set; } =
-        (key, token) => Task.Run(() => Requests.FetchObject(key, token), token);
+        (key, token) => Task.Run(() => MapRequests.Shared.FetchObject(key, token), token);
 
     internal async Task LoadObject(Key key, CancellationToken token)
     {
@@ -173,7 +171,7 @@ public class Downloader
         var ct = request.Token;
         try
         {
-            var rows = await Task.Run(() => Requests.Fetch(tile.Bounds, ct), ct);
+            var rows = await Task.Run(() => MapRequests.Shared.Fetch(tile.Bounds, ct, subdivide: true), ct);
             ct.ThrowIfCancellationRequested();
             // Release the network slot before merging, but never interrupt an in-document commit.
             merging.Add(tile);

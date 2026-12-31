@@ -6,5 +6,5 @@ using AtlasForge;
     "OSM files",
     "1.0.0",
     Author = "AtlasForge",
-    Description = "Open, save and export OSM documents."
+    Description = "Open, save and export OSM documents, download areas and clear map data."
 )]

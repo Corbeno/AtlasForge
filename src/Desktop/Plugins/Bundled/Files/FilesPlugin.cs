@@ -17,6 +17,12 @@ public sealed class FilesPlugin : IAtlasPlugin
         var save = p.Icon("files.save", GetType().Assembly, "AtlasForge.Icons.save.svg");
         var export = p.Icon("files.export", GetType().Assembly, "AtlasForge.Icons.export.svg");
         p.On(EditorEvent.Starting, e => editor = e);
+        var area = new DownloadArea();
+        p.Tool(bindings.Download.Id, area, options: new(AllowOverview: true));
+        p.Overlay("files.rectangle", 600, area.Draw);
+        p.Add("files.download.hint", UiSlot.Map, _ => area.Hint);
+        p.Command(bindings.Download, e => e.ActivateTool(bindings.Download.Id));
+        p.CommandAsync(bindings.Clear, (e, token) => e.RunBusy(() => Clear(token)));
         p.CommandAsync(bindings.Open, (_, token) => Open(token));
         p.CommandAsync(bindings.Save, (e, token) => e.RunBusy(() => Save(false, token)));
         p.CommandAsync(bindings.Export, (e, token) => e.RunBusy(() => Save(true, token)));
@@ -46,6 +52,9 @@ public sealed class FilesPlugin : IAtlasPlugin
         Add("Open", "open", bindings.Open);
         Add("Save", save, bindings.Save);
         Add("Export", export, bindings.Export);
+        menu.Items.Add(new Separator());
+        Add("Download area", "globe", bindings.Download);
+        Add("Clear map data", "close", bindings.Clear);
         button.Flyout = menu;
         return button;
 
@@ -59,6 +68,20 @@ public sealed class FilesPlugin : IAtlasPlugin
             menu.Opening += (_, _) => keys.Text = shortcut.Keys;
             item.Click += (_, _) => host.Run(shortcut.Id);
             menu.Items.Add(item);
+        }
+    }
+
+    async Task Clear(CancellationToken token)
+    {
+        if (!await editor.MayDiscard() || token.IsCancellationRequested)
+            return;
+        var connected = !editor.IsLocal;
+        editor.Replace(new Document(), "Empty map", false);
+        // Keep overview tiles available without restarting automatic downloads.
+        if (connected)
+        {
+            editor.IsLocal = false;
+            editor.View();
         }
     }
 

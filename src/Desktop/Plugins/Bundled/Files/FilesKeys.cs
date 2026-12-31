@@ -5,6 +5,22 @@ namespace AtlasForge;
 
 internal sealed class FilesKeys
 {
+    public readonly Shortcut Download = new(
+        "files.download",
+        "Files",
+        "Download area",
+        ShortcutScope.Map,
+        [new(K.D, KeyModifiers.Control)]
+    );
+
+    public readonly Shortcut Clear = new(
+        "files.clear",
+        "Files",
+        "Clear map data",
+        ShortcutScope.Map,
+        [new(K.X, KeyModifiers.Control | KeyModifiers.Shift | KeyModifiers.Alt)]
+    );
+
     public readonly Shortcut Open = new(
         nameof(Open),
         "Files",

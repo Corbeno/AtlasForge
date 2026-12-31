@@ -3,18 +3,27 @@ using Avalonia;
 
 namespace AtlasForge.Core;
 
-// Shared across views. A pause, document change or quick resume must not bypass Retry-After.
-internal sealed class MapRequests(HttpClient client, TimeProvider clock)
+/// <summary>Serializes OpenStreetMap editing API requests and respects server cooldowns.</summary>
+/// <param name="client">Client for an isolated queue. Use Shared for the public server.</param>
+/// <param name="clock">Time source for request spacing and retries.</param>
+public sealed class MapRequests(HttpClient client, TimeProvider clock)
 {
+    /// <summary>One queue for all windows and plugins using the public editing API.</summary>
+    public static MapRequests Shared { get; } = new(Network.Create(), TimeProvider.System);
+
     readonly SemaphoreSlim slot = new(1, 1);
     DateTimeOffset next;
-    internal DateTimeOffset RetryAt { get; private set; }
+
+    /// <summary>Earliest retry after a server error.</summary>
+    public DateTimeOffset RetryAt { get; private set; }
     string? failure;
 
-    internal Task<List<Feature>> Fetch(Rect bounds, CancellationToken ct) =>
-        Serialized(() => FetchPart(bounds, ct, 0), ct);
+    /// <summary>Download a projected rectangle. Enable subdivision to retry size errors in smaller regions.</summary>
+    public Task<List<Feature>> Fetch(Rect bounds, CancellationToken ct, bool subdivide = false) =>
+        Serialized(() => FetchPart(bounds, ct, subdivide ? 0 : null), ct);
 
-    internal Task<List<Feature>> FetchObject(Key key, CancellationToken ct)
+    /// <summary>Download a published object with its available geometry.</summary>
+    public Task<List<Feature>> FetchObject(Key key, CancellationToken ct)
     {
         if (key.Id <= 0 || !Enum.IsDefined(key.Type))
             throw new ArgumentOutOfRangeException(nameof(key));
@@ -36,10 +45,15 @@ internal sealed class MapRequests(HttpClient client, TimeProvider clock)
         }
     }
 
-    Task<List<Feature>> FetchPart(Rect bounds, CancellationToken ct, int depth) =>
+    Task<List<Feature>> FetchPart(Rect bounds, CancellationToken ct, int? depth) =>
         Request("map.json?bbox=" + Osm.FormatBounds(bounds), ct, bounds, depth);
 
-    async Task<List<Feature>> Request(string path, CancellationToken ct, Rect? region = null, int depth = 0)
+    async Task<List<Feature>> Request(
+        string path,
+        CancellationToken ct,
+        Rect? region = null,
+        int? depth = null
+    )
     {
         var now = clock.GetUtcNow();
         if (now < RetryAt)
@@ -96,6 +110,10 @@ internal sealed class MapRequests(HttpClient client, TimeProvider clock)
                 )
         )
         {
+            if (depth == null)
+                throw new InvalidOperationException(
+                    $"{message} · Area too large. Select a smaller rectangle.\n{reason}".TrimEnd()
+                );
             if (depth >= DownloadLimits.MaxSubdivisionDepth)
                 throw new InvalidOperationException($"{message} · Area too dense. Open a local OSM extract.");
             var result = new List<Feature>();
@@ -119,7 +137,8 @@ internal sealed class MapRequests(HttpClient client, TimeProvider clock)
         throw new HttpRequestException($"{message}\n{reason}".TrimEnd());
     }
 
-    internal static DateTimeOffset Backoff(HttpResponseMessage response, DateTimeOffset now)
+    /// <summary>Get the retry time for an HTTP response, using Retry-After when provided.</summary>
+    public static DateTimeOffset Backoff(HttpResponseMessage response, DateTimeOffset now)
     {
         var retry = response.Headers.RetryAfter;
         var until = retry?.Date ?? now + (retry?.Delta ?? TimeSpan.Zero);

@@ -769,6 +769,8 @@ Check `editor.PendingOperation` for unfinished work and apply pending edits befo
 
 `doc.Dirty` compares live content to the last full save. `doc.Changes` counts objects in the export queue. After a full save, the first can be false while the second is positive. `editor.Unsaved` also includes unfinished drawings and pending form input.
 
+**File → Download area** (`files.download`, Ctrl+D) works with Live paused or disabled. Drag a rectangle in either direction and release to merge missing objects. Escape cancels the selection or pending request. **File → Clear map data** (`files.clear`, Ctrl+Alt+Shift+X) prompts before discarding unsaved work, resets the document and pauses automatic downloads. It leaves files on disk unchanged.
+
 See [FilesPlugin](src/Desktop/Plugins/Bundled/Files/FilesPlugin.cs) for file pickers and error handling. For your own prompts, `await editor.Ask(title, message, ok, cancel)` returns true only when the user confirms. Use `await editor.Alert(title, message)` for a one-button message.
 
 ## Build a mesh
@@ -923,6 +925,7 @@ For stitched multipolygons the rule receives a shape with the relation's tags, t
 
 See [the source interfaces](src/Desktop/Plugins/MapSources.cs) and [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs). Register an implementation using `plugin.DataSource(source)` or `plugin.TileSource(tiles)` in `Configure`. Each has one active provider per window. The last registration of each type is the initial choice. Users can switch providers from View. Use `LoadAfter("live")` to replace the defaults. `GetServices<IDataSource>()` lists providers by plugin ID.
 
+- For explicit OSM requests use `MapRequests.Shared.Fetch(worldBounds, token)` or `FetchObject(key, token)` on a worker, then call `editor.MergeAsync(items, token)` on the UI thread. Capture the document lifetime before starting. Both operations share request spacing and server cooldowns across windows. Only opt into `subdivide: true` to retry oversized regions as smaller requests, as Live does for tiles.
 - Live provides the optional `atlas.feature-loading` capability at version 1.0.0. Declare `OptionalCapability("atlas.feature-loading", ">=1.0.0 <2.0.0")` and resolve `editor.GetCapability<IFeatureLoader>(plugin.Id, "atlas.feature-loading")`. On a connected map with the active source online, call `await loader.LoadAsync(key, editor.DocumentLifetime)` on the UI thread for a published object. For example, a bookmark plugin can load a saved way by ID before selecting it. The provider merges available geometry without replacing local data. Check for missing dependencies before fitting the view. Live uses the same queue and cooldown as map downloads.
 - `IDataSource` receives view updates. Set `editor.IsLocal = false` when starting a connected map. Respect `IsLocal` and `Online` before requesting data. Use `MergeAsync` on the UI thread, cancel outstanding requests in `Reset` on document replacement, and release timers and network resources in `Closed`.
 - `IDataSource.CaptureCoverage()` returns a snapshot predicate for projected positions with fully loaded data. Capture on the UI thread and make the predicate safe to call from a worker without I/O. Return null if unknown. For example, a statistics plugin can omit unobserved cells when calculating feature density.
@@ -1058,7 +1061,7 @@ The editor supplies the window, map surface, document, selection, settings shell
 
 | Plugin | Responsibilities |
 | --- | --- |
-| [Files](src/Desktop/Plugins/Bundled/Files/FilesPlugin.cs) | File pickers, startup file, OSM read, save and export |
+| [Files](src/Desktop/Plugins/Bundled/Files/FilesPlugin.cs) | File pickers, startup file, OSM read, save, export, manual area download and clear map data |
 | [Changes](src/Desktop/Plugins/Bundled/Changes/ChangesPlugin.cs) | `changes.review` status button, `changes.panel` dock and `changes.overlay` map diff |
 | [Validation](src/Desktop/Plugins/Bundled/Validation/ValidationPlugin.cs) | `validation.osm` checks for tags, geometry, relations and road connectivity, with optional Presets geometry and name checks |
 | [Live](src/Desktop/Plugins/Bundled/Live/LivePlugin.cs) | Download switch, tile requests and editable data requests |

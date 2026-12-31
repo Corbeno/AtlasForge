@@ -185,6 +185,13 @@ AtlasForge.Core AtlasForge.Core.MapDefaults Public, Static, Literal, HasDefault 
 AtlasForge.Core AtlasForge.Core.MapDefaults Public, Static, Literal, HasDefault Int32 ReferenceZoom=16
 AtlasForge.Core AtlasForge.Core.MapDefaults Public, Static, Literal, HasDefault Int32 SpatialCellSize=128
 AtlasForge.Core AtlasForge.Core.MapDefaults Public, Static, Literal, HasDefault Int32 TilePixels=256
+AtlasForge.Core AtlasForge.Core.MapRequests : System.Object Public, Sealed, BeforeFieldInit
+AtlasForge.Core AtlasForge.Core.MapRequests Public, HideBySig System.Threading.Tasks.Task`1[System.Collections.Generic.List`1[AtlasForge.Core.Feature]] Fetch(Avalonia.Rect, System.Threading.CancellationToken, Boolean) (bounds,ct,subdivide=False)
+AtlasForge.Core AtlasForge.Core.MapRequests Public, HideBySig System.Threading.Tasks.Task`1[System.Collections.Generic.List`1[AtlasForge.Core.Feature]] FetchObject(AtlasForge.Core.Key, System.Threading.CancellationToken) (key,ct)
+AtlasForge.Core AtlasForge.Core.MapRequests Public, HideBySig, SpecialName System.DateTimeOffset get_RetryAt() ()
+AtlasForge.Core AtlasForge.Core.MapRequests Public, HideBySig, SpecialName, RTSpecialName Void .ctor(System.Net.Http.HttpClient, System.TimeProvider) (client,clock)
+AtlasForge.Core AtlasForge.Core.MapRequests Public, Static, HideBySig System.DateTimeOffset Backoff(System.Net.Http.HttpResponseMessage, System.DateTimeOffset) (response,now)
+AtlasForge.Core AtlasForge.Core.MapRequests Public, Static, HideBySig, SpecialName AtlasForge.Core.MapRequests get_Shared() ()
 AtlasForge.Core AtlasForge.Core.Member : System.Object Public, BeforeFieldInit System.IEquatable`1[AtlasForge.Core.Member]
 AtlasForge.Core AtlasForge.Core.Member Family, HideBySig, SpecialName, RTSpecialName Void .ctor(AtlasForge.Core.Member) (original)
 AtlasForge.Core AtlasForge.Core.Member Family, Virtual, HideBySig, VtableLayoutMask Boolean PrintMembers(System.Text.StringBuilder) (builder)

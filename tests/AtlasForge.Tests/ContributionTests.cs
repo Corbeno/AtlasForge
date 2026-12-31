@@ -25,11 +25,10 @@ public class ContributionTests
         var entries = BundledPlugins.Create();
         registry.Start(entries, Path.GetTempPath());
         Assert.Equal("editing.select", registry.DefaultTool);
-        Assert.Equal(
-            new[] { "editing.select", "editing.point", "editing.way", "editing.area" },
-            registry.ToolIds
-        );
-        Assert.All(registry.ToolIds, id => Assert.Equal("editing", registry.Tool(id)!.Value.Owner.Id));
+        var editing = new[] { "editing.select", "editing.point", "editing.way", "editing.area" };
+        Assert.Equal(editing.Prepend("files.download"), registry.ToolIds);
+        Assert.All(editing, id => Assert.Equal("editing", registry.Tool(id)!.Value.Owner.Id));
+        Assert.Equal("files", registry.Tool("files.download")!.Value.Owner.Id);
         Assert.IsAssignableFrom<IPendingOperation>(registry.Tool("editing.area")!.Value.Tool);
         Assert.NotNull(registry.GetIcon("files.save")?.Data);
         Assert.NotNull(registry.GetIcon("editing.select")?.Data);
