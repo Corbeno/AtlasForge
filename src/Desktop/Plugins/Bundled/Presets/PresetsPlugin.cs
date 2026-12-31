@@ -75,7 +75,8 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
             "Edit preset",
             e => e.Selection.Count == 1 && Catalog != null,
             10,
-            icon: "tag"
+            icon: "tag",
+            section: "inspect"
         );
         p.Settings("presets", "Presets", _ => PresetSettings(), 20, "tag");
         p.On(EditorEvent.Opened, _ => PublishCatalog());

@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
 using static AtlasForge.Ui;
 
 namespace AtlasForge;
@@ -31,6 +33,37 @@ public sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
         }
         p.On(EditorEvent.DocumentReplaced, Clear);
         p.On(EditorEvent.InspectorClearing, Clear);
+        var paste = new Shortcut(
+            "tags.paste",
+            "Tags",
+            "Paste tags",
+            ShortcutScope.Editing,
+            [new(Avalonia.Input.Key.V, KeyModifiers.Control | KeyModifiers.Shift)]
+        );
+        p.CommandAsync(paste, PasteTags);
+        p.FeatureMenu(
+            paste.Id,
+            paste.Name,
+            e => e.Selection.Count > 0,
+            44,
+            "Clipboard",
+            section: "tags",
+            groupIcon: "copy"
+        );
+        p.CommandAsync("tags.copy", async (e, _) =>
+        {
+            if (e.Selected is { } key && e.Doc.Find(key) is { } f && e.Clipboard is { } clipboard)
+                await clipboard.SetTextAsync(TagText.Format(f.Tags));
+        });
+        p.FeatureMenu(
+            "tags.copy",
+            "Copy tags",
+            e => e.Selection.Count == 1 && e.Selected is { } key && e.Doc.Find(key)?.Tags.Count > 0,
+            43,
+            "Clipboard",
+            section: "tags",
+            groupIcon: "copy"
+        );
         p.RegisterShortcut(bindings.TagEnter);
         p.Command(bindings.Discard, e =>
         {
@@ -51,6 +84,53 @@ public sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
             e => multiple = new MultiTagForm(e, pluginId, bindings.TagEnter),
             10
         );
+    }
+
+    async Task PasteTags(Editor e, CancellationToken token)
+    {
+        if (e.Selection.Count == 0 || e.Clipboard == null || !e.ApplyPendingEdits())
+            return;
+        var doc = e.Doc;
+        var selection = e.Selection;
+        var group = new TagSelection(doc, selection);
+        var text = await e.Clipboard.TryGetTextAsync();
+        if (token.IsCancellationRequested || selection != e.Selection || doc != e.Doc)
+            return;
+        var error = TagText.Parse(text ?? "", out var tags);
+        if (error != null || tags.Count == 0)
+        {
+            await e.Alert("Paste tags", error ?? "Copy tags as key=value lines first.");
+            return;
+        }
+        var conflicts = tags
+            .Keys.Where(k => group.Features.Any(f => f.Tags.TryGetValue(k, out var v) && v != tags[k]))
+            .ToArray();
+        if (
+            conflicts.Length > 0
+            && !await e.Ask(
+                "Paste tags",
+                $"Replace conflicting values for {string.Join(", ", conflicts)} across {selection.Count} selected objects? Other keys will be kept.",
+                "Replace"
+            )
+        )
+            return;
+        if (
+            token.IsCancellationRequested
+            || selection != e.Selection
+            || doc != e.Doc
+            || !e.ApplyPendingEdits()
+        )
+            return;
+        try
+        {
+            group.Commit(doc, tags.ToDictionary(pair => pair.Key, pair => (string?)pair.Value), pluginId);
+            e.RefreshDocument();
+            e.RefreshInspector();
+        }
+        catch (InvalidOperationException ex)
+        {
+            await e.Alert("Paste tags", ex.Message);
+        }
     }
 
     /// <summary>Tag editor for the selected feature. Null when no form is open.</summary>

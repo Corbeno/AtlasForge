@@ -1414,6 +1414,7 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
         await ExerciseHistory();
         CheckIcons();
         ExerciseDraftHistory();
+        await ExerciseAdvancedEdits();
         await ExerciseBuildingTools();
         ExerciseBuildingShortcuts();
         ExerciseRectangles();

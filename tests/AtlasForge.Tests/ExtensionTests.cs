@@ -101,6 +101,37 @@ public class ExtensionTests : IDisposable
     }
 
     [Fact]
+    public void ContextMenuPromotesAnActionOnlyForMatchingTargets()
+    {
+        var matching = false;
+        var entry = Entry("review", p =>
+        {
+            p.Command("inspect", _ => { });
+            p.ContextMenu(
+                "test",
+                "inspect",
+                "Inspect",
+                group: "Tools/Review",
+                section: "checks",
+                groupIcon: "check",
+                promote: _ => matching ? 7 : null
+            );
+        });
+        var registry = new PluginRegistry();
+        registry.Start([entry], temp.FullName);
+        matching = true;
+        var promoted = Assert.Single(registry.FeatureMenu(null!, "test")).Item;
+        Assert.Equal(7, promoted.Order);
+        Assert.Empty(promoted.Group);
+        Assert.Empty(promoted.Section);
+        matching = false;
+        var normal = Assert.Single(registry.FeatureMenu(null!, "test")).Item;
+        Assert.Equal("Tools/Review", normal.Group);
+        Assert.Equal("checks", normal.Section);
+        Assert.Equal("check", normal.GroupIcon?.Id);
+    }
+
+    [Fact]
     public async Task OnlyFailingContributionIsSuspended()
     {
         var calls = 0;

@@ -45,14 +45,32 @@ internal sealed class FillPass(Func<bool> background, VisibleChunks visible) : V
         new();
 
     readonly PatternTextures patterns = new();
+    GpuChunk? temporary;
 
     public override void Release(GL gl)
     {
+        if (temporary != null)
+            DeleteChunk(temporary);
         patterns.Release(gl);
         base.Release(gl);
     }
 
     long batchVersion = -1;
+
+    void PreparePreview()
+    {
+        var area =
+            Preview is { } p && (p.Mesh.Fills.Length > 0 || p.Mesh.AreaOutlines.Length > 0) ? Preview : null;
+        if (!ReferenceEquals(temporary?.Source, area?.Mesh))
+        {
+            if (temporary != null)
+                DeleteChunk(temporary);
+            temporary = area is { } item ? CreateChunk(item.Cell, item.Mesh) : null;
+            batchVersion = -1;
+        }
+        if (temporary != null && area is { } current)
+            draw.Add((current.Cell, temporary));
+    }
 
     void BuildBatches()
     {
@@ -96,6 +114,7 @@ internal sealed class FillPass(Func<bool> background, VisibleChunks visible) : V
 
     protected override unsafe void DrawVisible(RenderFrame frame)
     {
+        PreparePreview();
         if (batchVersion != VisibleVersion)
             BuildBatches();
         bool? strokes = null;

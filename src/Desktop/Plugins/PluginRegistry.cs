@@ -471,12 +471,12 @@ internal sealed partial class PluginRegistry
         string menu = "feature"
     )
     {
-        foreach (
-            var (key, (owner, item)) in featureActions
-                .Where(x => x.Key.Menu == menu)
-                .OrderBy(pair => pair.Value.Item.Order)
-        )
+        var entries = new List<(string Id, FeatureAction Item, string Keys)>();
+        foreach (var (key, (owner, item)) in featureActions)
         {
+            if (key.Menu != menu)
+                continue;
+            var resolved = item;
             var id = key.Command;
             if (owner.Suspended($"menu/{menu}/{id}") || !commands.TryGetValue(id, out var command))
                 continue;
@@ -484,6 +484,8 @@ internal sealed partial class PluginRegistry
             {
                 if (item.Available?.Invoke(editor!) == false)
                     continue;
+                if (item.Promote?.Invoke(editor!) is int order)
+                    resolved = item with { Group = "", Order = order, Section = "" };
             }
             catch (Exception ex)
             {
@@ -491,17 +493,20 @@ internal sealed partial class PluginRegistry
                 continue;
             }
             var binding = command.Item.Shortcut;
-            yield return (
-                id,
-                item,
-                binding != null
-                && binding.Scope.Overlaps(
-                    editor?.Camera.Overview == true ? ShortcutScope.Overview : ShortcutScope.Editing
+            entries.Add(
+                (
+                    id,
+                    resolved,
+                    binding != null
+                    && binding.Scope.Overlaps(
+                        editor?.Camera.Overview == true ? ShortcutScope.Overview : ShortcutScope.Editing
+                    )
+                        ? binding.Keys
+                        : ""
                 )
-                    ? binding.Keys
-                    : ""
             );
         }
+        return entries.OrderBy(entry => entry.Item.Order);
     }
 
     public IEnumerable<(Contribution Item, Control Content)> Build(UiSlot slot, Editor editor)

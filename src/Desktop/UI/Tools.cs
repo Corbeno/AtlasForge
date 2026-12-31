@@ -57,6 +57,10 @@ public interface IPendingOperation
 
     /// <summary>World positions that other overlays should leave visible.</summary>
     IEnumerable<Avalonia.Point> PreviewPoints => [];
+
+    /// <summary>Optional temporary map geometry and its coordinate origin. VectorMap draws
+    /// it with the map fills, strokes and points. Request a map frame when the preview changes.</summary>
+    (Cell Cell, Mesh Mesh)? PreviewMesh => null;
 }
 
 partial class Editor

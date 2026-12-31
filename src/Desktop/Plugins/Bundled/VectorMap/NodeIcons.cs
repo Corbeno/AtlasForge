@@ -112,7 +112,7 @@ internal sealed class NodeIcons(Func<IVertexDisplay?> display) : IDisposable
         return new PreparedMesh(cell, Mesh.Build(cell, items, Resolve, extra)) { Icons = icons.ToArray() };
     }
 
-    bool Visible(Camera camera) =>
+    internal bool Visible(Camera camera) =>
         !camera.Overview
         && camera.Zoom >= Camera.EditingZoom
         && (display() is not { } provider || provider.NodeDetail(camera.Zoom) >= 0.5);
@@ -168,7 +168,9 @@ internal sealed class NodeIcons(Func<IVertexDisplay?> display) : IDisposable
 
     internal bool ReplacesDot(Cell cell, int index) => replaced.Contains((cell, index));
 
-    public void Draw(Editor e, DrawingContext dc)
+    readonly List<(NodeIcon Icon, Point Anchor)> moving = [];
+
+    public void Draw(Editor e, DrawingContext dc, Mesh? preview)
     {
         Update(e.Map);
         drawnView = e.Camera.View;
@@ -181,6 +183,13 @@ internal sealed class NodeIcons(Func<IVertexDisplay?> display) : IDisposable
             e.Selection,
             e.Hover?.Data.Key
         );
+        moving.Clear();
+        if (preview is PreparedMesh { Icons.Length: > 0 } mesh && Visible(e.Camera))
+        {
+            foreach (var icon in mesh.Icons)
+                moving.Add((icon, e.Camera.Screen(icon.Position)));
+            renderer.Draw(dc, moving, default, e.Camera.Size, e.RenderScaling, [], null);
+        }
     }
 
     public void Dispose() => renderer.Dispose();

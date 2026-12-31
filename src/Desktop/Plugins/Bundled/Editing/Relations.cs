@@ -31,8 +31,10 @@ public sealed partial class EditingPlugin
             "editing.membership",
             "Add to relation…",
             e => e.Selection.Count > 0,
-            30,
-            icon: "layers"
+            80,
+            "Relations",
+            icon: "layers",
+            groupIcon: "layers"
         );
         p.Inspector(
             "editing.members",

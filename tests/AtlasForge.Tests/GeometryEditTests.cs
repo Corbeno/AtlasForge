@@ -19,6 +19,56 @@ public class GeometryEditTests
         return doc;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ContinuedStrokeUsesOriginalStyleAndKeepsDashesAligned(bool prepend)
+    {
+        var doc = Map();
+        var original = doc.Index.Shapes[Line];
+        var endpoint = doc.Items[Key.N(prepend ? 1 : 3)];
+        var step = new Point(prepend ? -8 : 8, 0);
+        var next = doc.Node(endpoint.Position + step);
+        var length = EditingPlugin.PathLength(original.Points);
+        var preview = EditingPlugin
+            .BuildLinePreview([endpoint, next], next.Position + step, original, prepend, length, s =>
+            {
+                Assert.Same(original, s);
+                return Cartography.Default(s, default) with
+                {
+                    Stroke = new PenStyle(0x112233, 4, 0x334455, 7, 6),
+                };
+            })!
+            .Value;
+        var lines = preview.Mesh.Lines;
+        Assert.Equal(4, lines.Length);
+        Assert.Equal(Mesh.Rgb(0x334455), lines[0].Color);
+        Assert.Equal(7, lines[1].Width);
+        Assert.Equal(Mesh.Rgb(0x112233), lines[2].Color);
+        Assert.Equal(6, lines[3].Dash);
+        Assert.Equal(prepend ? -16 : length, lines[2].Distance);
+        Assert.Equal(prepend ? -8 : length + 8, lines[3].Distance);
+        Assert.True(lines[2].X < lines[2].X2);
+        Assert.False(doc.Dirty);
+    }
+
+    [Fact]
+    public void NewDraftMatchesSavedUntaggedMeshThroughCursor()
+    {
+        var doc = Map();
+        var points = new[] { Key.N(1), Key.N(2), Key.N(3) }.Select(k => doc.Items[k]).ToArray();
+        var way = doc.Items[Line] with { Tags = Feature.Empty };
+        var shape = doc.Index.Shapes[Line] with { Data = way };
+        FeatureStyle Style(Shape s) => Cartography.Default(s, default);
+        var preview = EditingPlugin
+            .BuildLinePreview(points[..2], points[2].Position, null, false, 0, Style)!
+            .Value;
+        var saved = Mesh.Build(preview.Cell, [shape], Style);
+        Assert.Equal(saved.Lines, preview.Mesh.Lines);
+        Assert.Equal(saved.Starts, preview.Mesh.Starts);
+        Assert.Null(EditingPlugin.BuildLinePreview([points[0]], points[0].Position, null, false, 0, Style));
+    }
+
     [Fact]
     public void MovingAcrossCellsReplacesPickAndRenderEntriesWithoutChangingSnapshots()
     {
@@ -63,6 +113,66 @@ public class GeometryEditTests
         Assert.Equal(cell, Assert.Single(doc.Index.TakeDirty()));
         Assert.Equal(6, doc.Index.CellShapes(cell).Length);
         Assert.Equal(0, doc.UndoCount);
+    }
+
+    [Fact]
+    public void DraggedJunctionMatchesCommittedGeometryWithoutChangingTheDocument()
+    {
+        var doc = Map();
+        var node = doc.Items[Key.N(2)];
+        var destination = new Point(25, 17);
+        Mesh Build(Cell cell, Shape[] shapes) =>
+            Mesh.Build(cell, shapes, s => Cartography.Default(s, default));
+        using var move = new Motion(doc, [node]);
+        move.Update(_ => destination);
+        var (cell, preview) = move.Preview(Build)!.Value;
+        Assert.Same(preview, move.Preview(Build)!.Value.Mesh);
+        Assert.Same(node, doc.Items[node.Key]);
+        var expected = Map();
+        expected.Commit([node with { Position = destination }]);
+        var saved = Build(
+            cell,
+            [expected.Index.Shapes[node.Key], .. move.Ways.Select(w => expected.Index.Shapes[w.Data.Key])]
+        );
+        Assert.Equal(saved.Lines, preview.Lines);
+        Assert.Equal(saved.Starts, preview.Starts);
+        move.Update(p => p);
+        Assert.NotSame(preview, move.Preview(Build)!.Value.Mesh);
+    }
+
+    [Fact]
+    public void MovingBoundaryKeepsRelationFillAndLeavesCoincidentNodesAlone()
+    {
+        var doc = Map();
+        doc.SetFeatureRules(null, null, Cartography.Priority, f => RelationLayer.Geometry(doc, f));
+        var ring = new Key(Kind.Way, 12);
+        var group = new Key(Kind.Relation, 13);
+        doc.Merge([
+            new(ring, 1, default, [1, 3, 4, 1]),
+            new(
+                group,
+                1,
+                default,
+                [],
+                new() { ["type"] = "multipolygon", ["natural"] = "wood" },
+                [new(ring, "outer")]
+            ),
+            new(Key.N(5), 1, doc.Items[Key.N(1)].Position, []),
+        ]);
+        using var move = new Motion(doc, [doc.Items[Key.N(1)]]);
+        var target = new Point(7, 8);
+        move.Update(_ => target);
+        var preview = move.Preview(
+            (cell, shapes) =>
+            {
+                var area = Assert.Single(shapes.OfType<MultipartShape>());
+                Assert.Contains(target, area.Rings.Single());
+                return Mesh.Build(cell, shapes, s => Cartography.Default(s, default));
+            }
+        )!.Value.Mesh;
+        Assert.NotEmpty(preview.Fills);
+        Assert.Same(MapPatterns.Trees, Assert.Single(preview.AreaLayers).Pattern);
+        Assert.Equal(new Point(10, 10), doc.Items[Key.N(5)].Position);
     }
 
     [Fact]

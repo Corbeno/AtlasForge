@@ -82,8 +82,14 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             }
         }
 
+        public (Cell Cell, Mesh Mesh)? PreviewMesh =>
+            owner.motion?.Preview(owner.editor.Map.BuildMesh)
+            ?? (id == Drawing.Way ? owner.LinePreview() : null);
+
         public IEnumerable<Point> PreviewPoints =>
-            owner.motion?.Positions.Values ?? owner.Draft.Select(n => n.Position);
+            owner.refinementPath.Length > 0
+                ? owner.refinementPath
+                : owner.motion?.Positions.Values ?? owner.Draft.Select(n => n.Position);
     }
 
     UiIcon selectIcon = null!;
@@ -226,11 +232,22 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
     Point DraftPosition(SnapTarget? hit)
     {
         var candidate = hit?.Position ?? editor.Camera.World(editor.Mouse);
-        return AreaDrawing?.Project(Draft.AsReadOnly(), candidate) ?? candidate;
+        if (AreaDrawing != null)
+            return AreaDrawing.Project(Draft.AsReadOnly(), candidate);
+        if (Angles && hit == null && Draft.Count > 0 && !bypassAngle)
+        {
+            var basis =
+                Draft.Count > 1 ? AtlasForge.Core.Geometry.Angle(Draft[^1].Position - Draft[^2].Position) : 0;
+            return Mercator.Clamp(FeatureEdit.AngleSnap(Draft[^1].Position, candidate, basis));
+        }
+        return candidate;
     }
+
+    bool bypassAngle;
 
     void Place(KeyModifiers mods, int clicks)
     {
+        bypassAngle = (mods & (BypassSnap | KeyModifiers.Shift)) != 0;
         if (editor.ActiveTool == Drawing.Point)
         {
             var target = Target(World, mods);
@@ -263,6 +280,8 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             return;
         }
         var hit = Target(World, mods);
+        if (editor.ActiveTool == Drawing.Way)
+            previewSnap = hit;
         var position = DraftPosition(hit);
         if (AreaDrawing != null && Draft.Count >= 3 && position == Draft[0].Position)
         {
@@ -327,6 +346,15 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             {
                 if (
                     !editor.HasDragged
+                    && AreaDrawing == null
+                    && (editor.ActiveTool == Drawing.Way || DrawingArea)
+                )
+                {
+                    editor.OpenContextMenu("editing.drawing");
+                    return;
+                }
+                if (
+                    !editor.HasDragged
                     && editor.ActiveTool == Drawing.Select
                     && transform == null
                     && editor.ApplyPendingEdits()
@@ -349,7 +377,9 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
                 return;
             if (transform != null)
             {
-                ShowPreview();
+                refinementMods = move.KeyModifiers;
+                if (transform != bindings.Simplify)
+                    ShowPreview();
                 return;
             }
             if (boxing)
@@ -379,6 +409,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         }
         if (transform != null)
         {
+            refinementMods = e.KeyModifiers;
             AcceptTransform();
             return;
         }
@@ -446,6 +477,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
         {
             previewSnap = null;
             editor.Hover = null;
+            RequestLinePreview();
             editor.Surface.InvalidateVisual();
         }
     }
@@ -459,16 +491,19 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             {
                 motion ??= BeginMotion([Drag]);
                 PreviewDrag(delta, e.KeyModifiers);
-                motion.Positions[Drag.Key.Id] = DragAt;
+                motion.Update(_ => DragAt);
+                editor.Map.RequestNextFrameRendering();
             }
             editor.Surface.InvalidateVisual();
             return;
         }
         var previous = editor.Hover;
+        bypassAngle = (e.KeyModifiers & (BypassSnap | KeyModifiers.Shift)) != 0;
         var priorSnap = previewSnap;
         previewSnap = editor.ActiveTool == Drawing.Select ? null : Target(World, e.KeyModifiers);
         editor.Hover =
             editor.ActiveTool == Drawing.Select ? PickAt(editor.Mouse, e.KeyModifiers) : previewSnap?.Shape;
+        RequestLinePreview();
         if (editor.Hover != previous || priorSnap != previewSnap || Draft.Count > 0)
             editor.Surface.InvalidateVisual();
     }
@@ -623,13 +658,18 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
     /// <summary>Updates drawing instructions, Finish availability and the draft preview.</summary>
     void RefreshHint()
     {
+        previewCount = 0;
+        RequestLinePreview();
         if (hintBox == null)
             return;
+        if (toleranceControls != null)
+            toleranceControls.IsVisible = transform == bindings.Simplify;
         hintBox.IsVisible =
             OwnsTool && !editor.Camera.Overview && (editor.ActiveTool != Drawing.Select || transform != null);
         if (transform != null)
         {
-            finish.IsVisible = finish.IsEnabled = true;
+            finish.IsVisible = finish.IsEnabled =
+                transform != bindings.Accuracy && transform != bindings.SplitMode;
             hint.Text = transform.Name + " · Click to apply";
             return;
         }
@@ -639,6 +679,8 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             editor.ActiveTool == Drawing.Point ? "Click to add a node"
             : Draft.Count == 0 ? "Click to start drawing"
             : $"{Draft.Count} nodes   ·   {bindings.RemoveLast.Keys} removes last";
+        if (Angles && AreaDrawing == null && editor.ActiveTool != Drawing.Point)
+            hint.Text += " · 45° snap";
         editor.Surface.InvalidateVisual();
     }
 
@@ -665,8 +707,15 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
     Control DrawingHint()
     {
         finish = editor.CommandButton("Finish", "check", bindings.Finish, true);
+        toleranceControls = Row(3, Btn("−", () => AdjustTolerance(0.5)), Btn("+", () => AdjustTolerance(2)));
         hintBox = Card(
-            Row(9, hint, finish, editor.CommandButton("", "close", bindings.Cancel, flat: true)),
+            Row(
+                9,
+                hint,
+                toleranceControls,
+                finish,
+                editor.CommandButton("", "close", bindings.Cancel, flat: true)
+            ),
             Palette.Panel,
             6
         );
@@ -684,6 +733,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             12,
             Section("Drawing"),
             Toggle("Snap to nodes and ways", snap, v => editor.SetPreference("Snap", v)),
+            Toggle("Snap drawing to 45° increments", Angles, v => editor.SetPreference("editing.angles", v)),
             Note($"Hold {BypassSnap} or Shift while drawing or dragging a node to bypass snapping.")
         );
 

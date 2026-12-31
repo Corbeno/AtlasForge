@@ -384,7 +384,11 @@ public sealed partial class PluginBuilder
     /// <param name="label">Text shown beside the shortcut.</param>
     /// <param name="available">Return true for supported selections. Do not change the document here.</param>
     /// <param name="order">Lower numbers appear first.</param>
-    /// <param name="group">Optional submenu title. Leave empty for the main menu.</param>
+    /// <param name="group">Optional submenu path, such as Transform/Nudge.</param>
+    /// <param name="section">Separate adjacent sections within the same menu.</param>
+    /// <param name="groupIcon">Icon for the top-level submenu.</param>
+    /// <param name="destructive">Use the warning color for this command's icon.</param>
+    /// <param name="promote">Return a main menu order for common selections or null to stay in the group.</param>
     /// <param name="icon">Shared icon name or plugin icon shown beside the command.</param>
     public void FeatureMenu(
         string command,
@@ -392,8 +396,25 @@ public sealed partial class PluginBuilder
         Func<Editor, bool>? available = null,
         int order = 100,
         string group = "",
-        UiIcon? icon = null
-    ) => ContextMenu("feature", command, label, available, order, group, icon);
+        UiIcon? icon = null,
+        string section = "",
+        UiIcon? groupIcon = null,
+        bool destructive = false,
+        Func<Editor, int?>? promote = null
+    ) =>
+        ContextMenu(
+            "feature",
+            command,
+            label,
+            available,
+            order,
+            group,
+            icon,
+            section,
+            groupIcon,
+            destructive,
+            promote
+        );
 
     /// <summary>Hide a command from the feature menu without removing its shortcut.</summary>
     /// <param name="command">ID passed to FeatureMenu. Buttons and shortcuts can still run the command.</param>
@@ -407,13 +428,29 @@ public sealed partial class PluginBuilder
         Func<Editor, bool>? available = null,
         int order = 100,
         string group = "",
-        UiIcon? icon = null
+        UiIcon? icon = null,
+        string section = "",
+        UiIcon? groupIcon = null,
+        bool destructive = false,
+        Func<Editor, int?>? promote = null
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(menu);
+        if (group.Length > 0 && group.Split('/').Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException("Each submenu needs a title.", nameof(group));
         ArgumentException.ThrowIfNullOrWhiteSpace(command);
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
-        FeatureActions[(menu, command)] = new(label, available, order, group, icon);
+        FeatureActions[(menu, command)] = new(
+            label,
+            available,
+            order,
+            group,
+            icon,
+            section,
+            groupIcon,
+            destructive,
+            promote
+        );
     }
 
     /// <summary>Remove a command from one named context menu.</summary>
@@ -534,7 +571,11 @@ internal record FeatureAction(
     Func<Editor, bool>? Available,
     int Order,
     string Group,
-    UiIcon? Icon
+    UiIcon? Icon,
+    string Section,
+    UiIcon? GroupIcon,
+    bool Destructive,
+    Func<Editor, int?>? Promote
 );
 
 internal record Contribution(

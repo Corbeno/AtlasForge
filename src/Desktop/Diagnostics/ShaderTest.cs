@@ -19,6 +19,44 @@ internal sealed class ShaderTestPlugin : IAtlasPlugin
             "out vec4 result; void main(){result=vec4(0.0,1.0,1.0,1.0);}"
         );
         p.RenderPass("test.corner", 400, () => new Corner(), "test.corner");
+        p.Tool("test.ruler", new Ruler());
+    }
+
+    // An independent tool can use a custom pen without adding a way to the document.
+    sealed class Ruler : IEditorTool, IPendingOperation
+    {
+        public bool IsPending => true;
+        public bool CanCommit => false;
+
+        public void Commit() { }
+
+        public void Cancel() { }
+
+        public (Cell Cell, Mesh Mesh)? PreviewMesh { get; private set; }
+
+        public void Input(Editor editor, Avalonia.Interactivity.RoutedEventArgs args) { }
+
+        public void Activate(Editor editor)
+        {
+            var camera = editor.Camera;
+            var cell = Cell.At(camera.Center);
+            var a = camera.Center + new Avalonia.Point(-80, 160) / camera.Scale;
+            var b = camera.Center + new Avalonia.Point(80, 160) / camera.Scale;
+            var shape = new Shape(
+                new Feature(new Key(Kind.Way, 0), 0, default, [1, 2]),
+                [a, b],
+                new Avalonia.Rect(a, b)
+            );
+            PreviewMesh = (
+                cell,
+                Mesh.Build(cell, [shape], _ =>
+                    default(FeatureStyle) with
+                    {
+                        Stroke = new PenStyle(0x00ffff, 6),
+                    }
+                )
+            );
+        }
     }
 
     sealed class Corner : IRenderPass
@@ -95,6 +133,13 @@ partial class SmokeEditor
                 var fragment = doc.Way([start.Key.Id, tip.Key.Id, end.Key.Id], false);
                 forest = forest with { Members = forest.Members.Add(new(fragment.Key, "inner")) };
                 doc.Merge([.. clearing, inner, forest, start, tip, end, fragment]);
+                var pathStart = doc.Node(Camera.Center + new Avalonia.Point(-120, -160) / Camera.Scale);
+                var pathEnd = doc.Node(Camera.Center + new Avalonia.Point(-41, -160) / Camera.Scale);
+                var pathWay = doc.Way([pathStart.Key.Id, pathEnd.Key.Id], false) with
+                {
+                    Tags = new Dictionary<string, string> { { "highway", "footway" } },
+                };
+                doc.Merge([pathStart, pathEnd, pathWay]);
                 Replace(doc, "Shader test", false);
                 var timeout = TimeSpan.FromSeconds(10);
                 var center = Camera.Center;
@@ -219,6 +264,59 @@ partial class SmokeEditor
                     throw new Exception("Expected the smaller building to be completely filled");
                 Camera.Zoom = 23;
                 Program.Log("Area band and small building fill readback passed.");
+                Run("Way");
+                var middle = Camera.Screen(center);
+                Click(middle + new Avalonia.Point(-80, 160));
+                Click(middle + new Avalonia.Point(0, 160));
+                HoverAt(middle + new Avalonia.Point(80, 160));
+                var draft = await Pixels();
+                if (
+                    Sample(draft, -40, 160) == Sample(before, -40, 160)
+                    || Sample(draft, 40, 160) != Sample(draft, -40, 160)
+                )
+                    throw new Exception("Placed and pointer segments must share the untagged stroke");
+                CancelTool();
+                if (Sample(await Pixels(), 40, 160) != Sample(before, 40, 160))
+                    throw new Exception("Cancelled stroke is still visible");
+                Select(pathWay.Key);
+                Run("Continue");
+                Click(middle + new Avalonia.Point(16, -160));
+                HoverAt(middle + new Avalonia.Point(90, -160));
+                var continued = await Pixels();
+                // Sample ink and gaps at equal phases, ten dash periods apart.
+                foreach (var x in new[] { -117, -111, -93, -87, -69, -63 })
+                    if (Sample(before, x, -160) != Sample(continued, x + 120, -160))
+                        throw new Exception("Continued footway changed its dash pattern");
+                CancelTool();
+                ActivateTool("test.ruler");
+                if (Sample(await Pixels(), 0, 160) != 0xffffff00u)
+                    throw new Exception("Custom ruler stroke was not drawn");
+                FinishTool();
+                Program.Log("Untagged draft, continued footway, cancellation and ruler strokes passed.");
+                Select(footprint.Single(f => f.Key.Type == Kind.Way).Key);
+                HoverAt(middle);
+                Run("Move");
+                HoverAt(middle + new Avalonia.Point(55, 0));
+                var moving = await Pixels();
+                for (int i = 0; i < 30 && Sample(moving, -120) != clear; i++)
+                    moving = await Pixels();
+                if (
+                    Sample(moving, -120) != clear
+                    || Sample(moving, -75) != band
+                    || Sample(moving, 175) != band
+                )
+                    throw new Exception("Moving the building lost its map fill");
+                HoverAt(middle + new Avalonia.Point(-55, 0));
+                var shifted = await Pixels();
+                if (Sample(shifted, -75) != clear || Sample(shifted, 75) != band)
+                    throw new Exception("Moving the building left a stale fill");
+                CancelTool();
+                var restored = await Pixels();
+                for (int i = 0; i < 30 && Sample(restored, -120) != band; i++)
+                    restored = await Pixels();
+                if (Sample(restored, -120) != band || Sample(restored, -75) != clear)
+                    throw new Exception("Cancelled move left a preview behind");
+                Program.Log("Moving building fill and cancellation readback passed.");
                 var revision = Map.Revision;
                 var file = Path.Combine(scratch.FullName, "line.frag");
                 var original = File.ReadAllText(file);
@@ -253,6 +351,11 @@ partial class SmokeEditor
                 if (Doc != doc || Camera.Center != center || Map.Revision != revision)
                     throw new Exception("Reload changed the editor state or meshes");
                 Program.Log("Live shader swap, error fallback and recovery passed.");
+            }
+            catch (Exception ex)
+            {
+                Program.Log($"Shader check failed: {ex}");
+                throw;
             }
             finally
             {

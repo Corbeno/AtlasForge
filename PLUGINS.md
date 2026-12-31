@@ -179,7 +179,7 @@ AtlasForge calls `Configure` once for each editor window. Use the [PluginBuilder
 | `Service<T>(provider)` | Publish a window-scoped service. |
 | `OnDocumentChanged(run)` | Observe detailed document batches. |
 | `RemoveCommand(id)` | Remove an action and its shortcut. Remove its button separately. |
-| `FeatureMenu(command, label, available, order, group, icon)` | Show a registered command on right-click. Only the command ID and label are required. |
+| `FeatureMenu(command, label, available, order, group, icon, section, groupIcon, destructive, promote)` | Show a registered command on right-click. Only the command ID and label are required. |
 | `RemoveFeatureMenu(command)` | Hide the entry for a command ID. Its keyboard binding stays active. |
 | `On(when, run)` | Call a function each time an editor event occurs. |
 | `Gesture(action, gesture)` | Describe a mouse action for the Keybinds page. Use `Input` to implement it. |
@@ -252,7 +252,9 @@ Use `UiSlot.StatusLeft` for bottom-left controls such as `validation.review` and
 
 ### Feature menu
 
-The Editing plugin calls `editor.OpenFeatureMenu(key)` without opening the inspector. Availability callbacks and map overlays see the targeted feature in `Selection` and `Selected`. The temporary selection lasts while the menu is open and does not fire `SelectionChanged`. Choosing a command selects that feature before the command runs. Dismissing the menu leaves the original selection intact. Right-clicking a member of a group or calling `editor.OpenFeatureMenu()` targets the current selection. Menu entries use the current command and its active map shortcuts, including any alternates. Missing commands are skipped. Entries with the same command ID replace earlier ones. Lower orders appear first, with 100 as the default. Supply a shared group name for a submenu. Both `FeatureMenu` and `ContextMenu` accept an optional `icon` for the command. Pass a shared name such as `icon: "copy"` or a `UiIcon` returned by `plugin.Icon`.
+The Editing plugin calls `editor.OpenFeatureMenu(key)` without opening the inspector. Availability callbacks and map overlays see the targeted feature in `Selection` and `Selected`. The temporary selection lasts while the menu is open and does not fire `SelectionChanged`. Choosing a command selects that feature before the command runs. Dismissing the menu leaves the original selection intact. Right-clicking a member of a group or calling `editor.OpenFeatureMenu()` targets the current selection. Menu entries use the current command and its active map shortcuts, including any alternates. Missing commands are skipped. Entries with the same command ID replace earlier ones. Lower orders appear first, with 100 as the default.
+
+Use a shared `group` for a submenu or a path like `Transform/Nudge` for nested menus. Empty groups stay hidden. Set `groupIcon` on the outer group. A change in `section` between adjacent actions adds a separator. Set `destructive: true` to highlight a command icon. A `promote` callback can return a top-level order for the current target or null to keep the usual group and order. Both `FeatureMenu` and `ContextMenu` accept an optional `icon` for the command. Pass a shared name such as `icon: "copy"` or a `UiIcon` returned by `plugin.Icon`.
 
 For example, add this to `Configure` to offer an action only for a single node.
 
@@ -273,7 +275,28 @@ plugin.FeatureMenu(center.Id, "Center node",
     order: 70, group: "Select");
 ```
 
-Availability callbacks run on every menu opening. Keep them quick and free of side effects. Check preconditions inside the command too, since keyboard activation bypasses the menu. The built-in editing commands use the field names in [EditingKeys.cs](src/Desktop/Plugins/Bundled/Editing/EditingKeys.cs) as IDs. Use `editing.insert` for the pointer-based Insert vertex command.
+Availability callbacks run on every menu opening. Keep them quick and free of side effects. Check preconditions inside the command too, since keyboard activation bypasses the menu. See [EditingKeys.cs](src/Desktop/Plugins/Bundled/Editing/EditingKeys.cs) for IDs and default shortcuts. Use `editing.insert` for the pointer-based Insert vertex command.
+
+| Commands | Selection and behavior |
+| --- | --- |
+| `editing.join`, `editing.project` | Select nodes and optionally one way. Join bends the way through each node. Project moves each node onto the way. Without an explicit target each node uses the nearest eligible edge within picking distance. |
+| `editing.detach` | Keep the node and remove it from its way. For a shared node also select the way to change. |
+| `editing.intersections` | Select ways and confirm that all crossings meet at the same level. Existing junction vertices are reused. |
+| `editing.deleteSegment`, `editing.splitHere`, `editing.splitMode` | Right-click an edge to delete or split it. Split mode waits for a click on the selected open line. |
+| `editing.accuracy` | Click to move the nearest vertex. Ctrl-click inserts and Alt-click removes. Each click has its own undo step. Escape exits. |
+| `editing.simplify` | Adjust tolerance in meters with the minus and plus buttons. Review the outline and confirm. Tagged and shared nodes stay in place. |
+| `editing.extrude`, `editing.parallel` | Start on an edge, move the pointer and click to apply. Shift adds two corners when extruding. Parallel creates an independent untagged way. |
+| `editing.angles` | Toggle 45-degree snapping relative to the previous segment in standard drawing. Hold Alt or Shift to bypass. The `editing.drawing` menu also offers this command while drawing. |
+| `editing.arc`, `editing.distribute` | For an arc select a three-vertex open way or three nodes in start, middle, end order. Distribute spaces nodes evenly on a straight line between endpoints. |
+| `editing.duplicate` | Create an offset copy without changing the geometry clipboard. |
+| `tags.copy`, `tags.paste` | The Tags plugin uses the system clipboard and `TagText` format. Paste merges keys across the selection and asks before overwriting conflicting values. |
+| `editing.replaceGeometry` (Ctrl+Alt+G) | Select an original way, then an independent replacement of the same open or closed kind. The first way retains its ID and compatible memberships. Conflicting tags or lost shared or tagged nodes block replacement. |
+| `editing.replaceMembership` (Ctrl+Alt+R) | Select a member, then its replacement of the same kind. Retain both features and update the roles in all supported loaded parents. |
+| `editing.splitObject` (Ctrl+Alt+X) | Select two nonadjacent vertices on an area. Optionally include its outline or multipolygon. A single closed outer with closed holes can split into two multipolygons if the cut avoids the holes. |
+| `editing.updateMultipolygon` (Ctrl+Alt+B) | Select a multipolygon or a member, optionally with additional outlines. Recompute roles for closed rings and move compatible area tags from closed outer ways. |
+| `editing.subtractArea` (Ctrl+Alt+D), `editing.intersectArea` (Ctrl+Alt+I) | Select the target area first and the mask second. The second way stays intact. Holes and disconnected results use a multipolygon. |
+
+The feature menu groups membership replacement and multipolygon updates under **Relations** and the other advanced edits under **Geometry**. Each accepted edit includes all changed members and parents in one undo step. Split at vertices, Split here, Split mode and Combine also handle compatible route, boundary, multipolygon and turn restriction memberships. Load complete members first. A partial route merge or an ambiguous turn requires manual review.
 
 ### Where controls appear
 
@@ -469,8 +492,10 @@ These helpers ship in `AtlasForge.Core` and work in headless commands and worker
 | Work with tags | `Osm.MergeTags(features)` reports all conflicting keys and their distinct values in one exception. `Osm.MaxTagLength` limits each key and value. `TagText.Parse` and `TagText.Format` handle escaped drafts. |
 | Expand a selection | `Osm.Parts(doc, selection)` walks nested relations and yields loaded nodes and ways once per key. Use `Feature.Members` directly for ordered occurrences and roles. |
 | Assemble boundaries | `Osm.RelationRings(doc, relation)` joins way fragments by endpoint ID and returns closed projected rings for even-odd filling. An empty result means no complete, consistent polygon was found. |
-| Preview partial boundaries | `Osm.LoadedRelationGeometry(doc, relation)` returns closed rings, an `Inverted` flag and open paths split at missing nodes. Open paths run with the estimated area to their right in screen coordinates. Winding and member roles determine this preview. Straight fragments use member direction for outer ways and its reverse for inner ways. For an incomplete multipolygon with only holes at the outermost loaded level, use the exterior of the even-odd fill. Keep using `RelationRings` for validation and edits. |
+| Preview partial boundaries | `Osm.LoadedRelationGeometry(doc, relation, positions)` returns closed rings, an `Inverted` flag and open paths split at missing nodes. Optionally pass projected positions keyed by node ID to preview edits. Open paths run with the estimated area to their right in screen coordinates. Winding and member roles determine this preview. Straight fragments use member direction for outer ways and its reverse for inner ways. For an incomplete multipolygon with only holes at the outermost loaded level, use the exterior of the even-odd fill. Keep using `RelationRings` for validation and edits. |
 | Assign relation roles | `Osm.MultipolygonRoles(rings)` returns inner and outer roles in input order for closed rings without overlaps or shared edges. Isolated point contacts are allowed. |
+| Rewrite way memberships | `Osm.SplitWayMembers(items, relation, original, pieces)` takes pieces in the original direction and a lookup of current members and nodes. `Osm.CombineWayMembers(relation, ways, joined)` takes the original ways in their order along the result. Both return a revised relation for the caller to validate and commit. |
+| Check turn restrictions | `Osm.RestrictionConnected(relation, items)` checks endpoint connectivity through a via node or ordered via ways. Pass the proposed member lookup before committing. |
 | Read map data | `Osm.ReadJson(stream)` reads an OSM elements response. `Osm.Read(stream)` reads XML. `Osm.FormatBounds(rect)` converts a projected rectangle to an API bounding box. |
 
 ### Combine providers and layers
@@ -693,6 +718,8 @@ public sealed class InspectNode : IAtlasPlugin, IEditorTool
 `editor.Tools` lists registered IDs. Pass `isDefault: true` to `plugin.Tool` to choose the initial tool. The last default wins. Editing registers `editing.select` as the default alongside `editing.point`, `editing.way` and `editing.area`. `ActivateTool(id)` returns false for unknown IDs, a busy editor, invalid input or a blocked switch. By default a tool clears selection on entry and only works in detail mode. To change both, use `plugin.Tool(id, this, options: new ToolOptions(AllowOverview: true, PreserveSelection: true))`. Handlers with positive priority run first, followed by the active tool and then handlers at zero or below. Text boxes skip the active tool. Mark consumed input handled. Use `press.Pointer.Capture(editor.Surface)` for a drag and clear drag state in `CaptureLost`.
 
 Implement optional `Activate`, `Cancel` and `Deactivate` methods for setup and cleanup. Editing binds Escape to `editor.CancelTool()`. By default, cancellation exits the tool. The active tool can consume the key first, cancel one step, or call `editor.FinishTool()` to exit. The default `CanLeave(editor, target)` blocks switches during a pending operation. Override it for custom checks. A null target means entering overview. A veto keeps the previous detail view. Overview-enabled tools stay active. Suspending and reactivating tools across the overview threshold preserves selection without firing a selection change. Explicit `FinishTool()`, document replacement and close deactivate directly. Call `MayDiscard()` before replacing a document. Implement `IPendingOperation` on the tool for unfinished work. Report `IsPending` so closing warns the user. Implement `CanCommit`, `Commit()` and `Cancel()` and optionally supply world positions in `PreviewPoints` for other overlays. Keep the actual preview on the tool and clear it during deactivation. Watch `ToolChanged` to refresh toolbar state.
+
+For temporary geometry, return a `(Cell, Mesh)` from `IPendingOperation.PreviewMesh`. VectorMap draws fills, strokes and points alongside saved geometry. Use `editor.Map.BuildMesh(cell, shapes)` to include active styles and extra layers. For example, a measurement tool can build a line using `Mesh.Build(cell, [shape], editor.StyleResolver())`. Supply a new mesh when the geometry changes and call `editor.Map.RequestNextFrameRendering()`. Reuse the mesh between changes. Return null to clear it. Labels and picking stay outside this preview.
 
 ## Run background work
 

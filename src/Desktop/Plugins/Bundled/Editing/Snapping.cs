@@ -99,6 +99,7 @@ public sealed partial class EditingPlugin
 
     void ClearDraft()
     {
+        ClearLinePreview();
         Draft.Clear();
         edgeHits.Clear();
         previewSnap = null;

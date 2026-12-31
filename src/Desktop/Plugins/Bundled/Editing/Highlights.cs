@@ -9,7 +9,6 @@ public sealed partial class EditingPlugin
 
     static IBrush Ink(string hex) => new SolidColorBrush(Color.Parse("#" + hex));
 
-    readonly Pen motionFill = new(Ink("3060E2BF"), lineJoin: PenLineJoin.Round);
     readonly Pen selected = new(accent, 3);
     readonly Pen hover = new(Brushes.White, 2);
     readonly Pen guide = new(accent, 2, DashStyle.Dash);
@@ -29,24 +28,15 @@ public sealed partial class EditingPlugin
             return;
         if (motion != null)
         {
+            if (Drag != null && motion.Ways.Count > 0)
+            {
+                foreach (var way in motion.Ways)
+                    DrawHandles(dc, way);
+                // Shared nodes and ring closures only need one handle at the new position.
+                DrawVertex(dc, cam.Screen(DragAt));
+            }
             if (previewSnap is { } snap)
                 DrawFeatureParts(dc, snap.Shape.Data.Key);
-            // The moving mesh is hidden, so draw its center line and area ribbon explicitly.
-            motionFill.Thickness = 2 * RenderMetrics.AreaInset(cam.Zoom);
-            foreach (var way in motion.Ways)
-            {
-                var path = WayPath(way, way.IsArea);
-                if (way.IsArea)
-                {
-                    using var clip = dc.PushGeometryClip(path);
-                    dc.DrawGeometry(null, motionFill, path);
-                }
-                dc.DrawGeometry(null, selected, path);
-            }
-            var view = cam.View.Inflate(7 / cam.Scale);
-            foreach (var point in motion.Positions.Values)
-                if (view.Contains(point))
-                    DrawVertex(dc, cam.Screen(point), true);
             return;
         }
         if (editor.Hover is { } hoverShape)
@@ -171,7 +161,6 @@ public sealed partial class EditingPlugin
         var doc = editor.Doc;
         if (
             editor.ActiveTool != Drawing.Select
-            || Drag != null
             || editor.Hover is not { } target
             || vertexDisplay?.ShowHoverHandles == false
         )
@@ -213,8 +202,7 @@ public sealed partial class EditingPlugin
             }
     }
 
-    void DrawVertex(DrawingContext dc, Point pt, bool active = false) =>
-        dc.DrawEllipse(active ? accent : Theme.Text, dot, pt, active ? 5 : 4, active ? 5 : 4);
+    void DrawVertex(DrawingContext dc, Point pt) => dc.DrawEllipse(Theme.Text, dot, pt, 4, 4);
 
     Point ProjectVertex(Shape s, int i) =>
         editor.Camera.Screen(
@@ -268,13 +256,15 @@ public sealed partial class EditingPlugin
         var cam = editor.Camera;
         if (cam.Overview)
             return;
+        if (transform != null && IsRefinement(transform))
+            DrawRefinement(dc);
         if (previewSnap is { } hit && (Drag != null || DraftPosition(hit) == hit.Position))
         {
             var center = cam.Screen(hit.Position);
             dc.DrawEllipse(null, hover, center, 8, 8);
             dc.DrawEllipse(accent, dot, center, 4, 4);
         }
-        if (Draft.Count > 0)
+        if (DrawingArea && Draft.Count > 0)
         {
             var view = new Rect(cam.Size).Inflate(7);
             var first = cam.Screen(Draft[0].Position);
@@ -294,19 +284,16 @@ public sealed partial class EditingPlugin
             }
             var end = cam.Screen(DraftPosition(previewSnap));
             DrawGuide(last, end);
-            if (DrawingArea)
+            if (AreaDrawing is { } policy && Draft.Count >= 2)
             {
-                if (AreaDrawing is { } policy && Draft.Count >= 2)
+                var projected = new Feature(default, 0, cam.World(end), []);
+                if (policy.ClosingCorner([.. Draft, projected]) is { } extra)
                 {
-                    var projected = new Feature(default, 0, cam.World(end), []);
-                    if (policy.ClosingCorner([.. Draft, projected]) is { } extra)
-                    {
-                        DrawGuide(end, cam.Screen(extra));
-                        end = cam.Screen(extra);
-                    }
+                    DrawGuide(end, cam.Screen(extra));
+                    end = cam.Screen(extra);
                 }
-                DrawGuide(end, first);
             }
+            DrawGuide(end, first);
 
             void DrawGuide(Point a, Point b)
             {

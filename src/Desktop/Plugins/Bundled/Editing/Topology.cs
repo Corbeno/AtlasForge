@@ -63,7 +63,9 @@ internal sealed partial class FeatureEdit
                 breaks.Add((ids.Length - 1) / 2);
             if (breaks.Count == 0)
                 continue;
-            Independent(way);
+            var pieces = new List<Feature>();
+            if (doc.IsArea(way))
+                Independent(way);
             int from = 0;
             foreach (int end in breaks.Append(ids.Length - 1))
             {
@@ -83,12 +85,15 @@ internal sealed partial class FeatureEdit
                     members.Add(new(piece.Key, "outer"));
                     piece = piece with { Tags = new Dictionary<string, string>() };
                 }
+                pieces.Add(piece);
                 Put(piece);
                 focus.Add(piece.Key);
                 from = end;
             }
             if (doc.IsArea(way))
                 Multipolygon(members, new(way.Tags));
+            else
+                UpdateSplitParents(way, pieces);
         }
         if (focus.Count == 0)
             throw new InvalidOperationException("Select a vertex inside a line to split it.");
@@ -107,8 +112,10 @@ internal sealed partial class FeatureEdit
         var ways = features.Where(f => f.Key.Type == Kind.Way).ToList();
         var nodes = features.Where(f => f.Key.Type == Kind.Node).ToArray();
         var keep = ways.FirstOrDefault() ?? nodes[0];
-        foreach (var f in features)
-            Independent(f);
+        bool joining = ways.Count > 1 && ways.All(w => !w.Closed) && nodes.Length == 0;
+        if (!joining)
+            foreach (var f in features)
+                Independent(f);
         var ids = nodes.Select(n => n.Key.Id).ToHashSet();
         if (ways.Count == 0)
         {
@@ -167,6 +174,7 @@ internal sealed partial class FeatureEdit
             throw new InvalidOperationException("Select open ways joined at their ends.");
         var joined = keep.Nodes.ToList();
         var ordered = new List<Feature> { keep };
+        var oriented = new List<Feature> { keep };
         ways.Remove(keep);
         while (ways.Count > 0)
         {
@@ -181,9 +189,20 @@ internal sealed partial class FeatureEdit
                 joined.AddRange(next.Nodes[1..]);
             else
                 joined.InsertRange(0, next.Nodes[..^1]);
-            ordered.Add(next);
+            oriented.Add(next);
+            if (append)
+                ordered.Add(Get(next.Key));
+            else
+                ordered.Insert(0, Get(next.Key));
         }
-        return keep with { Nodes = [.. Valid(keep, joined)], Tags = CombineTags(ordered.Concat(nodes)) };
+        var result = keep with
+        {
+            Nodes = [.. Valid(keep, joined)],
+            Tags = CombineTags(oriented.Concat(nodes)),
+        };
+        Put(result);
+        UpdateJoinedParents(ordered, result);
+        return result;
     }
 
     public void Disconnect()

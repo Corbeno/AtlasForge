@@ -148,6 +148,8 @@ public sealed partial class EditingPlugin
             return;
         extension = way;
         prepend = start;
+        if (!start && editor.Doc.Index.Shapes.TryGetValue(way.Key, out var original))
+            extensionLength = PathLength(original.Points);
         Draft.Add(endpoint);
         RefreshHint();
     }

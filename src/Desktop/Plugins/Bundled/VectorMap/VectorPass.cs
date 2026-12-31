@@ -3,12 +3,13 @@ using Silk.NET.OpenGLES;
 namespace AtlasForge;
 
 // Shared by this window's vector passes. Preserve scene order before sorting equal-width cells.
-internal sealed class VisibleChunks
+internal sealed class VisibleChunks(Func<(Cell Cell, Mesh Mesh)?> preview)
 {
     readonly List<(Cell Cell, Mesh Mesh)> candidates = [];
     readonly List<(Cell Cell, Mesh Mesh)> sorted = [];
     public IReadOnlyList<(Cell Cell, Mesh Mesh)> Items => sorted;
     public long Version { get; private set; }
+    public (Cell Cell, Mesh Mesh)? Preview { get; private set; }
     long? frame;
 
     public void Update(MapRenderer map)
@@ -16,6 +17,7 @@ internal sealed class VisibleChunks
         if (frame == map.FrameStart)
             return;
         frame = map.FrameStart;
+        Preview = preview();
         var camera = map.Camera;
         var view = camera.View.Inflate(RenderMetrics.CullPadding / camera.Scale);
         int count = 0;
@@ -48,6 +50,7 @@ internal sealed class VisibleChunks
 
 internal abstract class VectorPass(VisibleChunks visible) : IRenderPass
 {
+    protected (Cell Cell, Mesh Mesh)? Preview => visible.Preview;
     protected long VisibleVersion => visible.Version;
     protected GL gl = null!;
     protected Camera Camera = null!;
@@ -78,7 +81,7 @@ internal abstract class VectorPass(VisibleChunks visible) : IRenderPass
             DeleteChunk(chunk);
     }
 
-    void DeleteChunk(GpuChunk chunk)
+    protected void DeleteChunk(GpuChunk chunk)
     {
         gl.DeleteBuffer(chunk.Buffer);
         if (chunk.OutlineBuffer != 0)

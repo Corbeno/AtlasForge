@@ -1,15 +1,12 @@
 using Avalonia.Controls;
-using Avalonia.Input;
-using Avalonia.Interactivity;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
 
 namespace AtlasForge;
 
-/// <summary>Connects the satellite layer, credit and alignment gesture to the map.</summary>
+/// <summary>Connects the satellite layer, credit and alignment controls to the map.</summary>
 public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
 {
-    const KeyModifiers Align = KeyModifiers.Control;
     const string BackgroundPreference = "imagery.background";
 
     Editor editor = null!;
@@ -24,40 +21,8 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
         p.Add("imagery", UiSlot.ViewMenu, _ => ImageryControls(), 20);
         p.Add("imagery-credit", UiSlot.Attribution, _ => imageryCredit);
         p.On(EditorEvent.ViewChanged, _ => UpdateImagery());
-        p.On(EditorEvent.DocumentReplaced, _ =>
-        {
-            dragOffset = null;
-            SetOffset(default);
-        });
-        p.On(EditorEvent.PointerCaptureLost, _ => dragOffset = null);
+        p.On(EditorEvent.DocumentReplaced, _ => SetOffset(default));
         p.On(EditorEvent.Closed, _ => imagery.Dispose());
-        p.Gesture("Align imagery", $"{Align} + left drag");
-        p.Input(AlignImagery, priority: 100);
-    }
-
-    void AlignImagery(Editor host, RoutedEventArgs args)
-    {
-        if (dragOffset is { } start)
-        {
-            if (args is PointerReleasedEventArgs)
-                dragOffset = null;
-            else if (args is PointerEventArgs move && move.RoutedEvent == InputElement.PointerMovedEvent)
-                SetOffset(start.Drag(host.Mouse - host.PressPosition, host.Camera));
-            if (args is PointerEventArgs)
-                args.Handled = true;
-            return;
-        }
-        if (
-            args is PointerPressedEventArgs e
-            && imagery.Active
-            && e.GetCurrentPoint(host.Surface).Properties.IsLeftButtonPressed
-            && e.KeyModifiers.HasFlag(Align)
-        )
-        {
-            e.Handled = true;
-            dragOffset = offset;
-            e.Pointer.Capture(host.Surface);
-        }
     }
 
     /// <summary>Source credit shown when satellite imagery is active.</summary>
@@ -114,9 +79,6 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
     /// <summary>Alignment applied to imagery without moving map features.</summary>
     ImageryOffset offset;
 
-    /// <summary>Alignment at the start of an imagery drag. Null when no drag is active.</summary>
-    ImageryOffset? dragOffset;
-
     /// <summary>Builds the background choices, download notice and alignment controls.</summary>
     Control ImageryControls()
     {
@@ -139,8 +101,7 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
                 Nudge("↑", "north", 0, 1),
                 Nudge("↓", "south", 0, -1),
                 T("0.25 m", UiMetrics.CaptionFont, Muted)
-            ),
-            T("Ctrl + drag to align imagery", UiMetrics.SmallFont, Muted)
+            )
         );
         imageryStatus.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
         void RefreshControls()
@@ -179,8 +140,6 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
     void UpdateImagery()
     {
         var active = showImagery && !editor.Camera.Overview && editor.Camera.Zoom >= Camera.EditingZoom;
-        if (!active)
-            dragOffset = null;
         imageryCredit.IsVisible = active;
         imagery.Update(editor.Camera, active, !PluginHost.Args.Contains("--offline"), offset);
         if (showImagery && !active)

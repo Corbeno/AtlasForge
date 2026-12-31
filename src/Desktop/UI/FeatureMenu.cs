@@ -24,7 +24,30 @@ partial class Editor
         if (targetKey is { } key && Doc.Find(key) == null)
             return;
         var menu = new ContextMenu { Placement = PlacementMode.Pointer };
-        var groups = new Dictionary<string, MenuItem>();
+        var groups = new Dictionary<(ItemsControl Parent, string Title), MenuItem>();
+        var sections = new Dictionary<ItemsControl, (bool Group, string Section)>();
+        void Append(ItemsControl parent, MenuItem row, string section = "", bool submenu = false)
+        {
+            var next = (submenu, section);
+            if (sections.TryGetValue(parent, out var previous) && next != previous)
+                parent.Items.Add(new Separator());
+            sections[parent] = next;
+            parent.Items.Add(row);
+        }
+
+        static void SetIcon(MenuItem row, UiIcon? icon, bool destructive = false)
+        {
+            if (icon == null || row.Icon != null)
+                return;
+            try
+            {
+                row.Icon = Ui.Icon(icon, destructive ? AtlasForge.Theme.Warn : null, 16);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceWarning($"Menu icon {icon.Id}: {ex.Message}");
+            }
+        }
         var position = Mouse;
         var selection = Selection;
         var document = Doc;
@@ -52,20 +75,25 @@ partial class Editor
             ItemsControl target = menu;
             if (item.Group.Length > 0)
             {
-                if (!groups.TryGetValue(item.Group, out var group))
+                foreach (var title in item.Group.Split('/'))
                 {
-                    group = new MenuItem { Header = item.Group };
-                    groups.Add(item.Group, group);
-                    menu.Items.Add(group);
+                    if (!groups.TryGetValue((target, title), out var group))
+                    {
+                        group = new MenuItem { Header = title };
+                        groups.Add((target, title), group);
+                        Append(target, group, submenu: true);
+                    }
+                    if (target == menu)
+                        SetIcon(group, item.GroupIcon);
+                    target = group;
                 }
-                target = group;
             }
             var header = Ui.Columns(
                 "*,Auto",
                 Ui.T(item.Label),
-                Ui.T(keys, UiMetrics.SmallFont, AtlasForge.Theme.Mint, true)
+                Ui.T(keys, UiMetrics.SmallFont, AtlasForge.Theme.Muted)
             );
-            header.MinWidth = 270;
+            header.MinWidth = target == menu ? 222 : 250;
             header.ColumnSpacing = 20;
             var action = new MenuItem { Header = header, Tag = id };
             // The header includes alternate shortcuts. Use the space Fluent reserves
@@ -75,17 +103,7 @@ partial class Editor
                 if (args.NameScope.Find<Control>("PART_HeaderPresenter") is { } presenter)
                     Grid.SetColumnSpan(presenter, 3);
             };
-            if (item.Icon is { } icon)
-            {
-                try
-                {
-                    action.Icon = Ui.Icon(icon, size: 16);
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Trace.TraceWarning($"Menu icon {icon.Id} for {id}: {ex.Message}");
-                }
-            }
+            SetIcon(action, item.Icon, item.Destructive);
 
             action.Click += (_, _) =>
             {
@@ -104,7 +122,7 @@ partial class Editor
                     SelectMany(targets);
                 Run(id);
             };
-            target.Items.Add(action);
+            Append(target, action, item.Section);
         }
         if (menu.Items.Count == 0 || Selection != selection)
             return;

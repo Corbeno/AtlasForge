@@ -12,6 +12,8 @@ internal sealed class StrokePass(
 {
     readonly AdaptiveNodes adaptive = new();
     uint pointBuffer;
+    uint previewBuffer;
+    Mesh? uploadedPreview;
     Avalonia.Point batchCenter;
     (long Version, long Icons, Avalonia.Size Size, double Zoom, double Detail)? batchKey;
 
@@ -19,7 +21,28 @@ internal sealed class StrokePass(
     {
         if (pointBuffer != 0)
             gl.DeleteBuffer(pointBuffer);
+        if (previewBuffer != 0)
+            gl.DeleteBuffer(previewBuffer);
         base.Release(gl);
+    }
+
+    unsafe void PreparePreview(Mesh? mesh)
+    {
+        if (ReferenceEquals(mesh, uploadedPreview))
+            return;
+        uploadedPreview = mesh;
+        if (mesh == null || mesh.Lines.Length == 0)
+            return;
+        if (previewBuffer == 0)
+            previewBuffer = gl.GenBuffer();
+        gl.BindBuffer(BufferTargetARB.ArrayBuffer, previewBuffer);
+        fixed (Stroke* data = mesh.Lines)
+            gl.BufferData(
+                BufferTargetARB.ArrayBuffer,
+                (nuint)(mesh.Lines.Length * sizeof(Stroke)),
+                data,
+                BufferUsageARB.StreamDraw
+            );
     }
 
     void PrepareNodes(double detail)
@@ -110,6 +133,7 @@ internal sealed class StrokePass(
                 offset = default;
             }
         }
+        PreparePreview(Preview?.Mesh);
         foreach (var layer in order)
         {
             if (
@@ -119,6 +143,7 @@ internal sealed class StrokePass(
                     : !RenderMetrics.IsVisibleAtZoom((StrokeLayer)layer, Camera.Zoom, display != null)
             )
                 continue;
+            bool batched = false;
             if ((StrokeLayer)layer is StrokeLayer.Vertex or StrokeLayer.TaggedPoint)
             {
                 if (detail == null)
@@ -134,21 +159,58 @@ internal sealed class StrokePass(
                         DrawStrokes(pointBuffer, first, length);
                         map.Draws++;
                     }
-                    continue;
+                    batched = true;
                 }
             }
-            foreach (var (c, g) in draw)
+            if (!batched)
+                foreach (var (c, g) in draw)
+                {
+                    var starts = g.Source.Starts;
+                    if (layer + 1 >= starts.Length)
+                        continue;
+                    int count = starts[layer + 1] - starts[layer];
+                    if (count == 0)
+                        continue;
+                    Transform(loc, c, weight);
+                    DrawStrokes(g.Buffer, starts[layer], count);
+                    map.Draws++;
+                }
+            DrawPreviewLayer(layer, loc, batched ? weight * adaptive.SizeScale : weight, map);
+        }
+    }
+
+    void DrawPreviewLayer(int layer, int loc, float weight, MapRenderer map)
+    {
+        if (Preview is not { } preview || layer + 1 >= preview.Mesh.Starts.Length)
+            return;
+        int first = preview.Mesh.Starts[layer];
+        int end = preview.Mesh.Starts[layer + 1];
+        if (first < 0 || first >= end || end > preview.Mesh.Lines.Length)
+            return;
+        Transform(loc, preview.Cell, weight);
+        // Pins are drawn by the overlay. Skip their dots without rebuilding the stationary point batch.
+        if (
+            layer == (int)StrokeLayer.TaggedPoint
+            && preview.Mesh is PreparedMesh mesh
+            && icons.Visible(Camera)
+        )
+        {
+            int origin = first;
+            foreach (var icon in mesh.Icons)
             {
-                var starts = g.Source.Starts;
-                if (layer + 1 >= starts.Length)
-                    continue;
-                int count = starts[layer + 1] - starts[layer];
-                if (count == 0)
-                    continue;
-                Transform(loc, c, weight);
-                DrawStrokes(g.Buffer, starts[layer], count);
-                map.Draws++;
+                int skip = origin + icon.TaggedIndex;
+                DrawUntil(skip);
+                first = skip + 1;
             }
+        }
+        DrawUntil(end);
+
+        void DrawUntil(int limit)
+        {
+            if (first >= limit)
+                return;
+            DrawStrokes(previewBuffer, first, limit - first);
+            map.Draws++;
         }
     }
 }

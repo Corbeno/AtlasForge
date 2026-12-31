@@ -8,7 +8,6 @@ public sealed class VectorMapPlugin : IAtlasPlugin
     {
         IBackgroundLayer[] layers = [];
         bool BackgroundActive() => layers.Any(l => l.Active);
-        var visible = new VisibleChunks();
         var relations = new RelationLayer();
         p.On(EditorEvent.Ready, e => relations.Attach(e.Doc));
         p.On(EditorEvent.DocumentReplaced, e => relations.Attach(e.Doc));
@@ -33,9 +32,24 @@ public sealed class VectorMapPlugin : IAtlasPlugin
         p.On(EditorEvent.DocumentChanged, Count);
         p.On(EditorEvent.DocumentReplaced, Count);
         IVertexDisplay? vertices = null;
+        Editor? editor = null;
+        (Cell Cell, Mesh Mesh)? Preview()
+        {
+            // A faulty tool must not disable the vector passes for the entire document.
+            try
+            {
+                return editor?.PendingOperation?.PreviewMesh;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceWarning($"Map preview failed: {ex.Message}");
+                return null;
+            }
+        }
+        var visible = new VisibleChunks(Preview);
         var icons = new NodeIcons(() => vertices);
         p.On(EditorEvent.Closed, _ => icons.Dispose());
-        p.Overlay("vector.icons", 185, icons.Draw, icons.Pick);
+        p.Overlay("vector.icons", 185, (e, dc) => icons.Draw(e, dc, Preview()?.Mesh), icons.Pick);
         p.On(EditorEvent.Ready, e =>
         {
             // A later provider may have failed during initialization.
@@ -43,6 +57,7 @@ public sealed class VectorMapPlugin : IAtlasPlugin
             extra = e.MeshLayers.ToArray();
             layers = e.GetServices<IBackgroundLayer>().Values.ToArray();
             vertices = e.GetService<IVertexDisplay>();
+            editor = e;
         });
         var gpu = Ui.T("GPU", UiMetrics.SmallFont, Theme.Muted);
         p.Add("vector.gpu", UiSlot.Status, _ => gpu, 20);

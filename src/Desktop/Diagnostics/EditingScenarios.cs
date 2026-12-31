@@ -54,6 +54,92 @@ partial class SmokeEditor
         Test(!IsDockActive("changes.panel"), "Close Changes");
     }
 
+    async Task ExerciseAdvancedEdits()
+    {
+        var a = new Key(Kind.Way, 10);
+        var b = new Key(Kind.Way, 11);
+        var r = new Key(Kind.Relation, 20);
+        void Load(string? type = null)
+        {
+            var doc = new Document();
+            var positions = new Point[]
+            {
+                new(200, 200),
+                new(400, 200),
+                new(400, 400),
+                new(200, 400),
+                new(300, 250),
+                new(450, 250),
+                new(450, 350),
+                new(300, 350),
+            };
+            doc.Merge(positions.Select((p, i) => new Feature(Key.N(i + 1), 1, Camera.World(p), [])));
+            doc.Merge([
+                new(a, 2, default, [1, 2, 3, 4, 1], new() { ["building"] = "yes" }),
+                new(b, 1, default, [5, 6, 7, 8, 5]),
+            ]);
+            if (type != null)
+                doc.Merge([
+                    new(
+                        r,
+                        1,
+                        default,
+                        [],
+                        new() { ["type"] = type },
+                        [new(a, type == "site" ? "building" : "outer")]
+                    ),
+                ]);
+            Replace(doc, "Area edits", false);
+        }
+        async Task Check(string command, Key[] keys, bool confirm = true)
+        {
+            SelectMany(keys);
+            OpenFeatureMenu();
+            var title = command is "replaceMembership" or "updateMultipolygon" ? "Relations" : "Geometry";
+            var group = featureMenu!.Items.OfType<MenuItem>().Single(m => Equals(m.Header, title));
+            var item = group
+                .Items.OfType<MenuItem>()
+                .SingleOrDefault(m => Equals(m.Tag, "editing." + command))
+                ?? throw new InvalidOperationException($"Missing {command} menu item.");
+            item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            if (confirm)
+            {
+                var dialog = OwnedWindows.Single();
+                dialog.Close(true);
+                for (int i = 0; i < 50 && Doc.UndoCount == 0; i++)
+                    await Task.Delay(10);
+            }
+            Test(Doc.UndoCount == 1, $"Commit {command} from context menu");
+            Run("Undo");
+            Test(Doc.UndoCount == 0 && Doc.Find(a) != null && Doc.Find(b) != null, $"Undo {command}");
+            Run("Redo");
+            Test(Doc.UndoCount == 1, $"Redo {command}");
+            Run("Undo");
+        }
+        Load();
+        HoverAt(new(300, 200));
+        OpenFeatureMenu(a);
+        var rows = featureMenu!.Items.OfType<MenuItem>().ToArray();
+        Test(
+            rows.Any(row => Equals(row.Tag, "editing.extrude"))
+                && rows.Single(row => Equals(row.Header, "Geometry"))
+                    .Items.OfType<MenuItem>()
+                    .All(row => !Equals(row.Tag, "editing.extrude")),
+            "Promote Extrude once on an area edge"
+        );
+        featureMenu.Close();
+        await Check("splitObject", [Key.N(1), Key.N(3)], false);
+        await Check("replaceGeometry", [a, b]);
+        await Check("subtractArea", [a, b]);
+        await Check("intersectArea", [a, b]);
+        Load("site");
+        await Check("replaceMembership", [a, b]);
+        Load("multipolygon");
+        await Check("updateMultipolygon", [r]);
+        Replace(new Document(), "UI checks", false);
+        Program.Log("Advanced area and relation menu commands with undo and redo passed.");
+    }
+
     async Task CheckAutoOpen(string geometry)
     {
         var presets = Required<PresetsPlugin>();
@@ -276,9 +362,24 @@ partial class SmokeEditor
         }
         Test(PickOverlay(grab) == node.Key, "Bench icon is pickable above its node");
         var delta = new Point(52, 32);
-        Click(grab, drag: grab + delta);
+        PressAt(grab, false);
+        DragTo(grab + delta, false);
+        bitmap.Render(Surface);
+        Test(
+            PendingOperation?.PreviewMesh?.Mesh is PreparedMesh { Icons: [var pin] }
+                && pin.Key == node.Key
+                && (Camera.Screen(pin.Position) - Camera.Screen(node.Position) - delta).ToVector().Length
+                    < 0.01
+                && Doc.Find(node.Key)!.Position == node.Position,
+            "The moving pin follows the cursor before the drag commits"
+        );
+        ReleaseAt(grab + delta, false);
         var moved = Doc.Find(node.Key)!.Position;
-        Test(Selected == node.Key && (Camera.Screen(moved) - Camera.Screen(node.Position) - delta).ToVector().Length < 0.01, "Dragging the bubble preserves the grab offset");
+        Test(
+            Selected == node.Key
+                && (Camera.Screen(moved) - Camera.Screen(node.Position) - delta).ToVector().Length < 0.01,
+            "Dragging the bubble preserves the grab offset"
+        );
         Run("Undo");
         Test(Doc.Find(node.Key)!.Position == node.Position, "Undo bubble drag");
         Run("Undo");
@@ -353,6 +454,23 @@ partial class SmokeEditor
         Test(Selected?.Type == Kind.Way && sidebar.IsVisible, "Inspect area edge");
     }
 
+    unsafe void CheckDraggedHandles()
+    {
+        using var image = new RenderTargetBitmap(new(450, 420));
+        image.Render(SelectionLayer());
+        uint Pixel(int x, int y)
+        {
+            uint pixel = 0;
+            image.CopyPixels(new PixelRect(x, y, 1, 1), (IntPtr)(&pixel), 4, 4);
+            return pixel;
+        }
+        Test(Pixel(260, 320) != 0 && Pixel(400, 350) != 0, "Both way handles stay visible during a drag");
+        Test(
+            Pixel(200, 350) == 0 && Pixel(330, 335) == 0,
+            "No stale handle or selection stroke during a drag"
+        );
+    }
+
     async Task ExerciseSnapping()
     {
         PressMapKey(Avalonia.Input.Key.D2);
@@ -364,7 +482,16 @@ partial class SmokeEditor
         var polygon = Doc.Items.Values.Single(Doc.IsArea);
         var endpoint = Key.N(source.Nodes[0]);
         var beforeSnap = Doc.UndoCount;
-        Click(new(200, 350), drag: new(260, 396));
+        PressAt(new(200, 350), false);
+        DragTo(new(260, 320), false);
+        CheckDraggedHandles();
+        DragTo(new(260, 396), false);
+        Test(
+            PendingOperation?.PreviewMesh?.Mesh.Lines.Length > 0 && Doc.UndoCount == beforeSnap,
+            "Dragging a way endpoint previews the connected line before committing"
+        );
+        ReleaseAt(new(260, 396), false);
+        Test(PendingOperation?.PreviewMesh == null, "Dropping a vertex clears its preview");
         Test(
             Doc.UndoCount == beforeSnap + 1
                 && Doc.Items[polygon.Key].Nodes[1] == endpoint.Id
@@ -397,6 +524,72 @@ partial class SmokeEditor
     {
         Select(null);
         CheckMenuOnly(new(250, 350), false);
+        Click(new(250, 350), right: true);
+        var entries = featureMenu!.Items.OfType<MenuItem>().ToArray();
+        void CheckGroup(string name, params string[] ids)
+        {
+            var group = entries.Single(row => Equals(row.Header, name));
+            foreach (var id in ids)
+                Test(
+                    group.Items.OfType<MenuItem>().Any(row => Equals(row.Tag, id))
+                        && entries.All(row => !Equals(row.Tag, id)),
+                    $"Offer {id} only under {name}"
+                );
+        }
+        CheckGroup("Geometry", "editing.deleteSegment", "editing.accuracy", "editing.extrude");
+        CheckGroup("Clipboard", "editing.duplicate", "tags.paste");
+        Test(
+            featureMenu.Items.OfType<Separator>().Count() == 3,
+            "Separate common actions, groups and deletion"
+        );
+        var cut = entries.Single(row => Equals(row.Tag, "editing.splitHere"));
+        var before = Doc.UndoCount;
+        cut.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Test(Selection.Count == 2 && Doc.UndoCount == before + 1, "Split here is one edit");
+        var second = Selection[1];
+        Run("Undo");
+        Test(Doc.Find(second) == null, "Undo direct split");
+        Run("Redo");
+        Test(Doc.Find(second) != null, "Redo direct split");
+        Run("Undo");
+        Click(new(250, 350), right: true);
+        var accuracy = featureMenu!
+            .Items.OfType<MenuItem>()
+            .Single(row => Equals(row.Header, "Geometry"))
+            .Items.OfType<MenuItem>()
+            .Single(row => Equals(row.Tag, "editing.accuracy"));
+        accuracy.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Click(new(260, 360), mods: KeyModifiers.Control);
+        Test(Doc.Items[Selection.Single()].Nodes.Length == 4, "Insert vertex with accuracy tool");
+        Click(new(261, 360), mods: KeyModifiers.Alt);
+        Test(Doc.Items[Selection.Single()].Nodes.Length == 3, "Repeat accuracy tool");
+        CancelTool();
+        Run("Undo");
+        Run("Undo");
+        Test(Doc.UndoCount == before, "Undo both accuracy clicks");
+        var line = Doc.Items.Values.Single(f => f.Nodes.Length == 3 && !f.Closed);
+        void Refine(string command, Point target)
+        {
+            Select(line.Key);
+            HoverAt(new(250, 350));
+            Run(command);
+            HoverAt(target);
+            Click(target);
+            Test(Doc.UndoCount == before + 1, $"{command} committed once");
+            Run("Undo");
+            Test(
+                Doc.UndoCount == before && Doc.Items[line.Key].Nodes.SequenceEqual(line.Nodes),
+                $"Undo {command}"
+            );
+            Run("Redo");
+            Test(Doc.UndoCount == before + 1, $"Redo {command}");
+            Run("Undo");
+        }
+        Refine("editing.parallel", new(250, 325));
+        Refine("editing.extrude", new(250, 325));
+        Refine("editing.splitMode", new(250, 350));
+        Refine("editing.simplify", new(250, 350));
+        Program.Log("Editing menu, direct split, repeated accuracy edits and refinement history passed.");
         Click(new(300, 350), right: true);
         Test(
             featureMenu?.IsOpen == true && Selected?.Type == Kind.Node && !sidebar.IsVisible,
@@ -420,7 +613,8 @@ partial class SmokeEditor
         PressMapKey(Avalonia.Input.Key.Apps);
         var combine = featureMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "Combine"));
         var rows = featureMenu.Items.OfType<MenuItem>().ToList();
-        var copy = rows.Single(item => Equals(item.Tag, "Copy"));
+        var clipboard = rows.Single(item => Equals(item.Header, "Clipboard"));
+        var copy = clipboard.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "Copy"));
         var transform = rows.Single(item => Equals(item.Header, "Transform"));
         var firstTransform = transform.Items.OfType<MenuItem>().First();
         featureMenu.UpdateLayout();
@@ -442,8 +636,14 @@ partial class SmokeEditor
         Test(
             copy.Icon != null
                 && combine.Icon != null
-                && rows.IndexOf(copy) < rows.IndexOf(combine)
-                && rows.IndexOf(combine) < rows.IndexOf(transform)
+                && rows.IndexOf(combine) < rows.IndexOf(clipboard)
+                && rows.IndexOf(clipboard) < rows.IndexOf(transform)
+                && transform
+                    .Items.OfType<MenuItem>()
+                    .Any(item => Equals(item.Header, "Nudge") && item.Items.Count > 0)
+                && transform
+                    .Items.OfType<MenuItem>()
+                    .Any(item => Equals(item.Header, "Scale") && item.Items.Count > 0)
                 && Equals(firstTransform.Tag, "Move")
                 && firstTransform.Icon != null
                 && transform.Items.OfType<MenuItem>().Any(item => Equals(item.Tag, "Rotate"))

@@ -36,11 +36,13 @@ public static partial class Osm
 
     /// <summary>Get closed rings and contiguous open paths for display during a partial download.
     /// When Inverted is true, shade outside the top-level rings. Paths face the estimated area on their right in screen coordinates.
+    /// Optional positions override projected node coordinates by ID without mutating the document.
     /// Use RelationRings for validation and edits that require complete geometry.</summary>
     public static (Point[][] Rings, bool Inverted, Point[][] Paths) LoadedRelationGeometry(
         Document doc,
-        Feature relation
-    ) => Stitch(doc.Items, relation, preview: true);
+        Feature relation,
+        IReadOnlyDictionary<long, Point>? positions = null
+    ) => Stitch(doc.Items, relation, preview: true, positions);
 
     // Estimate winding with the endpoint chord, but never draw or pick that chord.
     // Positive cross products face right in screen coordinates. Straight fragments
@@ -61,7 +63,8 @@ public static partial class Osm
     static (Point[][] Rings, bool Inverted, Point[][] Paths) Stitch(
         IReadOnlyDictionary<Key, Feature> items,
         Feature relation,
-        bool preview
+        bool preview,
+        IReadOnlyDictionary<long, Point>? positions = null
     )
     {
         var type = relation.Get("type");
@@ -111,7 +114,7 @@ public static partial class Osm
 
         var rings = new List<(Point[] Points, string Role)>();
         var paths = new List<Point[]>();
-        if (!JoinParts(items, parts, missing, rings, paths))
+        if (!JoinParts(items, parts, missing, rings, paths, positions))
             return ([], false, []);
 
         var outlines = rings.Select(r => r.Points).ToArray();
@@ -137,9 +140,12 @@ public static partial class Osm
         List<(ReadOnlyMemory<long> Nodes, string Role)> parts,
         bool missing,
         List<(Point[] Points, string Role)> rings,
-        List<Point[]> paths
+        List<Point[]> paths,
+        IReadOnlyDictionary<long, Point>? positions
     )
     {
+        Point Position(long id) =>
+            positions != null && positions.TryGetValue(id, out var p) ? p : items[Key.N(id)].Position;
         var ends = new Dictionary<long, List<int>>();
         void Link(long id, int index)
         {
@@ -172,7 +178,7 @@ public static partial class Osm
 
         bool Walk(int index, long first)
         {
-            var points = new List<Point> { items[Key.N(first)].Position };
+            var points = new List<Point> { Position(first) };
             var role = "";
             long current = first;
             while (!used[index])
@@ -188,7 +194,7 @@ public static partial class Osm
                 for (int i = 1; i < nodes.Length; i++)
                 {
                     current = forward ? nodes[i] : nodes[^(i + 1)];
-                    points.Add(items[Key.N(current)].Position);
+                    points.Add(Position(current));
                 }
                 if (current == first)
                 {

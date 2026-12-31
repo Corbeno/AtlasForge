@@ -15,7 +15,12 @@ internal sealed partial class FeatureEdit(Document doc, IReadOnlyList<Key> selec
     // Menu availability must not consume IDs or change document history.
     long temporary = long.MinValue;
 
-    Feature NewNode(Point point) => preview ? new(Key.N(temporary++), 0, point, [], null) : doc.Node(point);
+    Feature NewNode(Point point)
+    {
+        if (!double.IsFinite(point.X + point.Y) || Mercator.Clamp(point) != point)
+            throw new InvalidOperationException("Keep the geometry inside the map.");
+        return preview ? new(Key.N(temporary++), 0, point, [], null) : doc.Node(point);
+    }
 
     Feature NewWay(long[] ids) =>
         preview ? new(new(Kind.Way, temporary++), 0, default, ids, null) : doc.Way(ids, false);

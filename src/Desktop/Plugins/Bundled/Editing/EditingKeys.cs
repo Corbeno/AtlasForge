@@ -9,6 +9,81 @@ internal sealed class EditingKeys
     internal readonly IReadOnlyDictionary<Shortcut, double> ScaleFactors;
     internal readonly HashSet<Shortcut> Navigation;
 
+    static Shortcut GeometryAction(string id, string name, params Chord[] defaults) =>
+        new("editing." + id, "Geometry", name, ShortcutScope.Editing, defaults);
+
+    public readonly Shortcut Join = GeometryAction(
+        "join",
+        "Join node to way",
+        new Chord(K.J, KeyModifiers.Shift)
+    );
+    public readonly Shortcut Project = GeometryAction(
+        "project",
+        "Move node onto way",
+        new Chord(K.N, KeyModifiers.Shift)
+    );
+    public readonly Shortcut Detach = GeometryAction(
+        "detach",
+        "Disconnect node from way",
+        new Chord(K.D, KeyModifiers.Shift)
+    );
+    public readonly Shortcut Intersections = GeometryAction(
+        "intersections",
+        "Add nodes at intersections",
+        new Chord(K.I, KeyModifiers.Shift)
+    );
+    public readonly Shortcut DeleteSegment = GeometryAction(
+        "deleteSegment",
+        "Delete segment",
+        new Chord(K.Delete, KeyModifiers.Shift)
+    );
+    public readonly Shortcut SplitHere = GeometryAction(
+        "splitHere",
+        "Split here",
+        new Chord(K.X, KeyModifiers.Shift)
+    );
+    public readonly Shortcut SplitMode = GeometryAction(
+        "splitMode",
+        "Split mode",
+        new Chord(K.T, KeyModifiers.Shift)
+    );
+    public readonly Shortcut Duplicate = GeometryAction(
+        "duplicate",
+        "Duplicate",
+        new Chord(K.D, KeyModifiers.Control)
+    );
+    public readonly Shortcut Accuracy = GeometryAction(
+        "accuracy",
+        "Improve way accuracy",
+        new Chord(K.W, KeyModifiers.Shift)
+    );
+    public readonly Shortcut Simplify = GeometryAction(
+        "simplify",
+        "Simplify way",
+        new Chord(K.Y, KeyModifiers.Shift)
+    );
+    public readonly Shortcut Extrude = GeometryAction(
+        "extrude",
+        "Extrude edge",
+        new Chord(K.U, KeyModifiers.Shift)
+    );
+    public readonly Shortcut Parallel = GeometryAction(
+        "parallel",
+        "Parallel way",
+        new Chord(K.P, KeyModifiers.Shift)
+    );
+    public readonly Shortcut Angles = GeometryAction(
+        "angles",
+        "Toggle angle snapping",
+        new Chord(K.A, KeyModifiers.Shift)
+    );
+    public readonly Shortcut Arc = GeometryAction("arc", "Circle arc", new Chord(K.C, KeyModifiers.Shift));
+    public readonly Shortcut Distribute = GeometryAction(
+        "distribute",
+        "Distribute nodes",
+        new Chord(K.B, KeyModifiers.Shift)
+    );
+
     internal EditingKeys()
     {
         Navigation =
