@@ -339,7 +339,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, IAreaToolFactory
         return hit;
     }
 
-    /// <summary>Routes a map gesture to selection, node dragging or drawing in editing mode.</summary>
     void EditPointer(RoutedEventArgs args)
     {
         if (editor.Camera.Overview || !OwnsTool)
@@ -458,7 +457,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, IAreaToolFactory
         }
     }
 
-    /// <summary>Previews a dragged node or highlights the feature under the pointer.</summary>
     void HoverOrDrag(PointerEventArgs e, Point delta)
     {
         if (Drag != null)
@@ -484,7 +482,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, IAreaToolFactory
             editor.Surface.InvalidateVisual();
     }
 
-    /// <summary>Saves a dragged node’s new position or selects the feature under a stationary click.</summary>
     void EndEdit(PointerReleasedEventArgs e)
     {
         if (boxing)
@@ -518,9 +515,7 @@ public sealed partial class EditingPlugin : IAtlasPlugin, IAreaToolFactory
         }
     }
 
-    /// <summary>Adds a node to the nearest segment of a way. Selects the way if no segment is close enough.</summary>
-    /// <param name="s">Way shape picked on the map.</param>
-    /// <param name="p">Click position in world coordinates.</param>
+    // A double-click inside an area can be too far from its outline to insert a vertex.
     void Insert(Shape s, Point p)
     {
         int at = 0;
@@ -548,8 +543,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, IAreaToolFactory
         editor.Commit([node, s.Data with { Nodes = [.. ids] }], node.Key, origin: pluginId);
     }
 
-    /// <summary>Checks that the draft has enough distinct nodes and saves the way and new nodes together.</summary>
-    /// <param name="close">Join the last node to the first even for a way. Areas always close.</param>
     void Finish(bool close = false)
     {
         if (editor.ActiveTool != Drawing.Way && !DrawingArea)
@@ -623,7 +616,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, IAreaToolFactory
         RefreshHint();
     }
 
-    /// <summary>Updates drawing instructions, Finish availability and the draft preview.</summary>
     void RefreshHint()
     {
         previewCount = 0;
@@ -642,7 +634,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, IAreaToolFactory
         editor.Surface.InvalidateVisual();
     }
 
-    /// <summary>Builds one button per tool and keeps the buttons in tool order.</summary>
     Control DrawingTools()
     {
         var tools = Row(3);
@@ -661,7 +652,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, IAreaToolFactory
         return tools;
     }
 
-    /// <summary>Groups drawing instructions with the Finish and Cancel commands.</summary>
     Control DrawingHint()
     {
         finish = editor.CommandButton("Finish", "check", bindings.Finish, true);
@@ -669,7 +659,6 @@ public sealed partial class EditingPlugin : IAtlasPlugin, IAreaToolFactory
         return hintBox;
     }
 
-    /// <summary>Adds the snapping preference and explains how to bypass it.</summary>
     Control EditingSettings()
     {
         angleToggle = Toggle("Snap drawing to 45° increments", angles, SetAngles);

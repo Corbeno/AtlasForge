@@ -4,7 +4,7 @@ using Avalonia.Threading;
 
 namespace AtlasForge.Rendering;
 
-/// <summary>Manages the low-zoom raster map. The Live plugin owns this instance.</summary>
+/// <summary>Raster tiles replace editable features at low zoom.</summary>
 public sealed class Overview : IDisposable
 {
     internal const int TileCacheSize = 192;
@@ -28,11 +28,10 @@ public sealed class Overview : IDisposable
     /// <summary>Visible tiles with a cached image at the requested zoom.</summary>
     public int Ready => visible.Count(images.ContainsKey);
 
-    /// <summary>Number of tiles requested by the current view.</summary>
+    /// <summary>Visible tile count, including cached and pending tiles.</summary>
     public int Total => visible.Count;
 
-    /// <summary>Create a raster map for a camera.</summary>
-    /// <param name="camera">Provides the view and zoom.</param>
+    /// <param name="camera">Call Change when this camera moves or zooms.</param>
     /// <param name="redraw">Request a repaint as images arrive.</param>
     /// <param name="log">Report download or cache messages.</param>
     public Overview(Camera camera, Action redraw, Action<string> log)
@@ -47,7 +46,7 @@ public sealed class Overview : IDisposable
         };
     }
 
-    /// <summary>Update coverage for the camera. Pass false for network to avoid new online requests.</summary>
+    /// <summary>Turn off network access to show only cached tiles.</summary>
     public void Change(bool enabled, bool network)
     {
         if (!enabled && !active)

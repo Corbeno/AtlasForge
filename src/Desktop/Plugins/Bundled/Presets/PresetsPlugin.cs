@@ -118,7 +118,6 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
             OpenPresets();
     }
 
-    /// <summary>Shows the installed tagging data version and the button to check for updates.</summary>
     Control PresetSettings()
     {
         return Col(
@@ -131,17 +130,13 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
         );
     }
 
-    /// <summary>First background load of the tagging data. Starts while the editor is initializing.</summary>
     Task<PresetCatalog>? initialCatalog;
     internal Task Published { get; private set; } = Task.CompletedTask;
 
-    /// <summary>Shows the installed preset version or the current loading state.</summary>
     readonly TextBlock schemaVersion = T("Loading iD presets…", UiMetrics.SmallFont, Muted, true);
 
-    /// <summary>Opens the update dialog once the catalog is available.</summary>
     Button schemaButton = null!;
 
-    /// <summary>Publish the background load after opening and report failures in the editor.</summary>
     async Task PublishCatalog()
     {
         try
@@ -163,7 +158,6 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
         }
     }
 
-    /// <summary>Makes the loaded presets available to the current tag form and update dialog.</summary>
     internal void UseCatalog(PresetCatalog value)
     {
         Catalog = value;
@@ -177,7 +171,6 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
         OpenAfterDrawing();
     }
 
-    /// <summary>Opens the picker for the selected feature and checks for changes before applying the result.</summary>
     void OpenPresets()
     {
         drawn = null;
@@ -222,7 +215,6 @@ public sealed class PresetsPlugin : IAtlasPlugin, IPresetSource
         picker.ShowAt(PickerAnchor ?? editor.Surface);
     }
 
-    /// <summary>Checks for preset and brand updates and lets the user install or restore bundled data.</summary>
     async void ManagePresets()
     {
         if (Catalog is not { } catalog || TopLevel.GetTopLevel(schemaButton) is not Window owner)

@@ -6,7 +6,7 @@ namespace AtlasForge;
 
 partial class Editor
 {
-    /// <summary>ID of the selected feature, or null. Use Doc.Find to read it and Select to change it.</summary>
+    /// <summary>Last selected key, or null. Use Doc.Find to get the feature.</summary>
     public Key? Selected => Selection.Count == 0 ? null : Selection[^1];
 
     /// <summary>Highlighted features in selection order. The last feature appears in the inspector.</summary>
@@ -50,7 +50,7 @@ partial class Editor
         overlay.Focus();
     }
 
-    /// <summary>Refreshes the inspector and map highlight. Resolve pending edits before switching features.</summary>
+    /// <summary>Replace the selection. Call ApplyPendingEdits first and stop if it returns false.</summary>
     /// <param name="k">Feature key to select, or null to clear the selection.</param>
     /// <remarks>This rebuilds the inspector even if the same feature is selected again.</remarks>
     public void Select(Key? k) => SelectMany(k.HasValue ? [k.Value] : []);
@@ -59,7 +59,7 @@ partial class Editor
     /// <param name="keys">Keys to highlight. Duplicates are ignored. Pass an empty sequence to clear selection.</param>
     public void SelectMany(IEnumerable<Key> keys)
     {
-        // Keys preserves insertion order and gives overlay Contains calls a hash lookup.
+        // Keep selection order and fast membership checks for overlays.
         var unique = new OrderedDictionary<Key, byte>();
         foreach (var key in keys)
             unique.TryAdd(key, 0);
@@ -101,7 +101,6 @@ partial class Editor
         SelectMany(keys.Where(k => Doc.Find(k) != null));
     }
 
-    /// <summary>Records the starting pointer position before plugins handle the press.</summary>
     internal void Press(object? sender, PointerPressedEventArgs e)
     {
         if (busy)
@@ -113,7 +112,6 @@ partial class Editor
         RouteInput(e);
     }
 
-    /// <summary>Updates pointer coordinates, lets plugins handle movement and tracks drag distance.</summary>
     internal void Move(object? sender, PointerEventArgs e)
     {
         Mouse = e.GetPosition(overlay);
@@ -122,7 +120,6 @@ partial class Editor
         RouteInput(e);
     }
 
-    /// <summary>Lets plugins finish the gesture before releasing the pointer and ending the pan.</summary>
     internal void Release(object? sender, PointerReleasedEventArgs e)
     {
         RouteInput(e);

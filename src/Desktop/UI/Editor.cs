@@ -20,7 +20,7 @@ public partial class Editor : Window
 {
     (double Zoom, Avalonia.Point Center)? lastDetail;
 
-    /// <summary>Draws the map. Register a mesh builder to change how features are drawn.</summary>
+    /// <summary>The OpenGL map beneath overview tiles and overlays.</summary>
     public readonly MapRenderer Map = new();
 
     /// <summary>Capture active style rules once before scheduling mesh work. Invoke the returned function per shape.</summary>
@@ -32,7 +32,6 @@ public partial class Editor : Window
     /// <summary>Draws labels, selection and draft geometry above the map. Receives map pointer events.</summary>
     readonly Overlay overlay;
 
-    /// <summary>Holds plugin tools above the map while editing.</summary>
     internal readonly Border toolbar;
 
     readonly Grid mapControls = new() { ClipToBounds = true };
@@ -40,7 +39,6 @@ public partial class Editor : Window
     /// <summary>Unobstructed map rectangle in surface coordinates after layout, excluding the inspector.</summary>
     public Rect MapViewport => new(mapControls.Bounds.Size);
 
-    /// <summary>Resizable host for the active panel or inspector.</summary>
     internal readonly Border sidebar;
     readonly Grid pane = new() { RowDefinitions = new("Auto,*,Auto") };
 
@@ -75,7 +73,6 @@ public partial class Editor : Window
     /// <summary>True after the window opens. Earlier resize events must wait for the initial camera setup.</summary>
     bool started;
 
-    /// <summary>Holds controls that plugins build for the current selection.</summary>
     readonly StackPanel inspector = Col(14);
 
     readonly DispatcherTimer timer = new()
@@ -83,7 +80,6 @@ public partial class Editor : Window
         Interval = TimeSpan.FromMilliseconds(UiMetrics.StatusIntervalMs),
     };
 
-    /// <summary>Name shown in the title bar beside the unsaved edit marker.</summary>
     string documentName = "Untitled";
 
     /// <summary>Name of the open document shown in the title bar.</summary>
@@ -164,7 +160,7 @@ public partial class Editor : Window
         plugins.Notify(EditorEvent.DocumentSaved, this);
     }
 
-    /// <summary>True when the editor treats the map as local data. Check DataSource.Online separately for network state.</summary>
+    /// <summary>Local files stay editable at every zoom. Pausing downloads does not set this flag.</summary>
     public bool IsLocal { get; set; } = true;
 
     /// <summary>The View menu button. Use it to show when a layer is active.</summary>
@@ -344,7 +340,7 @@ public partial class Editor : Window
     public Task<bool> RunAsync(string id, CancellationToken token = default) =>
         plugins.RunAsync(id, this, token);
 
-    // Keep the dispatcher responsive while asynchronous hooks finish at synchronous window boundaries.
+    // Plugin callbacks may need the UI thread to finish startup or shutdown.
     static void CompleteLifecycle(Task task)
     {
         if (!task.IsCompleted)
@@ -518,7 +514,7 @@ public partial class Editor : Window
 
     /// <summary>Merges downloaded features in small batches so the window stays responsive.</summary>
     /// <param name="items">Features to add without replacing existing objects.</param>
-    /// <param name="token">Stops further batches when the download is canceled or the document changes.</param>
+    /// <param name="token">Cancellation stops future batches and keeps the ones already merged.</param>
     public async Task MergeAsync(List<Feature> items, CancellationToken token)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, DocumentLifetime);
@@ -551,14 +547,13 @@ public partial class Editor : Window
         }
     }
 
-    /// <summary>Refreshes the title after a document change.</summary>
     void Counts()
     {
         Title = $"{(Doc.Dirty ? "* " : "")}{documentName}  —  AtlasForge";
     }
 
     /// <summary>Applies camera changes and refreshes the map. Call this after setting Center or Zoom.</summary>
-    /// <param name="remember">Use false for a temporary view. By default the editor remembers live views above world zoom.</param>
+    /// <param name="remember">Pass false for a temporary move that skips RememberView.</param>
     /// <example>
     /// <code>
     /// editor.Camera.Center = Mercator.Project(41.5868, -93.625);

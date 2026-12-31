@@ -2,7 +2,7 @@ using Silk.NET.OpenGLES;
 
 namespace AtlasForge;
 
-// Shared by this window's vector passes. Preserve scene order before sorting equal-width cells.
+// Fill and stroke passes share the same meshes and tool preview for each frame.
 internal sealed class VisibleChunks(Func<(Cell Cell, Mesh Mesh)?> preview)
 {
     readonly List<(Cell Cell, Mesh Mesh)> candidates = [];
@@ -23,8 +23,7 @@ internal sealed class VisibleChunks(Func<(Cell Cell, Mesh Mesh)?> preview)
         Preview = preview();
         var camera = map.Camera;
         var view = camera.View.Inflate(VectorMetrics.CullPadding / camera.Scale);
-        // Check actual mesh bounds, including shapes that extend beyond their
-        // bucket. Only short-list the whole scene on a rebuild or a long pan.
+        // Use mesh bounds because a way can extend beyond its cell.
         if (!coverage.Contains(view) || map.ChangedSince(revision, coverage))
         {
             coverage = view.Inflate(VectorMetrics.ResidentPadding / camera.Scale);

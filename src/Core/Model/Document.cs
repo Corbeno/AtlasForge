@@ -4,7 +4,7 @@ using Avalonia;
 
 namespace AtlasForge.Core;
 
-/// <summary>One object's change. Read the non-null side for its key.</summary>
+/// <summary>One object's values before and after a change.</summary>
 /// <param name="Before">Previous value, or null if newly added.</param>
 /// <param name="After">Result, or null if removed. Change notifications can also carry a delete record.</param>
 public record Edit(Feature? Before, Feature? After)
@@ -16,7 +16,7 @@ public record Edit(Feature? Before, Feature? After)
 
 internal record Step(Edit[] Edits, long From, long To, string? Origin);
 
-/// <summary>The loaded map and its undo history. Access the editor's document on the UI thread. Use Editor.Commit to refresh the window after an edit.</summary>
+/// <summary>The map and its undo history. Access an open document on the UI thread.</summary>
 public class Document
 {
     readonly Dictionary<Key, Feature> items = new();
@@ -34,7 +34,7 @@ public class Document
 
     internal int AreaPriority(Feature feature) => priorityRule?.Invoke(feature) ?? 0;
 
-    /// <summary>Resolve area classification for closed ways. Open ways cannot be filled.</summary>
+    /// <summary>Classify a closed way using this document's area rules.</summary>
     public bool IsArea(Feature feature)
     {
         if (!feature.Closed)
@@ -43,8 +43,7 @@ public class Document
             return result;
         if (!Osm.IsArea(feature))
             return false;
-        // Bare rings, including the default area=yes from the drawing tool, belong to
-        // the parent fill. A separately mapped feature such as a pond keeps its fill.
+        // The drawing tool adds area=yes. On its own, that tag should not fill a multipolygon hole.
         if (feature.Tags.Count > 1 || (feature.Tags.Count == 1 && !feature.Tags.ContainsKey("area")))
             return true;
         return !Users(feature.Key)
@@ -55,7 +54,8 @@ public class Document
     public string Title(Feature feature) =>
         titleRule?.Invoke(feature) ?? Osm.Describe(feature, IsArea(feature));
 
-    /// <summary>Install document-specific rules. Return null for the default. Throwing rules are logged and defer to the default. In an editor use PluginBuilder instead.</summary>
+    /// <summary>Set rules for a standalone document. Editor plugins use PluginBuilder.</summary>
+    /// <remarks>Rules that return null or throw fall back to the default. Exceptions are logged.</remarks>
     public void SetFeatureRules(
         Func<Feature, bool?>? area,
         Func<Feature, string?>? title,
@@ -88,7 +88,7 @@ public class Document
             Index.Update(key, this);
     }
 
-    // A headless rule can fail while indexes are being rebuilt, after data has changed.
+    // The edit is already in the document, so indexing must finish even if a rule fails.
     Func<Feature, T>? Guard<T>(Func<Feature, T>? rule)
     {
         if (rule == null)
@@ -134,7 +134,7 @@ public class Document
     /// <summary>Number of steps available to redo.</summary>
     public int RedoCount => redo.Count;
 
-    /// <summary>Increases on edits, history operations and merges, including after undo.</summary>
+    /// <summary>Increases after each change, including undo, redo and merges.</summary>
     public long Revision { get; private set; }
 
     /// <summary>Fires synchronously after a batch changes the map. Observer errors are logged and do not interrupt other listeners. Schedule follow-up edits after the callback returns.</summary>
@@ -196,8 +196,7 @@ public class Document
     public long State { get; private set; }
     readonly Dictionary<Key, Edit> unsaved = new();
 
-    // A workspace save advances the review baseline, never the published OSM baseline.
-    // Imported modifications have no known published value and must stay queued.
+    // Saving a file leaves unpublished edits, including imported changes, queued for export.
     readonly Dictionary<Key, Feature> originals = new();
 
     /// <summary>Number of objects queued for change export, including deletions. A full save keeps this queue.</summary>
@@ -209,11 +208,10 @@ public class Document
     /// <summary>Net map edits since loading or saving. A missing side means creation or deletion.</summary>
     public IReadOnlyCollection<Edit> UnsavedChanges => unsaved.Values;
 
-    /// <summary>Use the edits captured alongside a successful full snapshot as the new baseline.</summary>
-    /// <param name="snapshotChanges">Copy UnsavedChanges to an array when taking the full snapshot. Call only after writing that snapshot successfully.</param>
+    /// <summary>Mark the saved edits after the file write succeeds. Later edits remain unsaved.</summary>
+    /// <param name="snapshotChanges">Copy UnsavedChanges when taking the snapshot.</param>
     public void MarkSaved(Edit[] snapshotChanges)
     {
-        // Only these keys changed baseline. Edits made while writing the file still count.
         foreach (var edit in snapshotChanges)
         {
             var key = (edit.After ?? edit.Before!).Key;
@@ -264,7 +262,6 @@ public class Document
     public Feature? Find(Key key) => items.GetValueOrDefault(key);
 
     /// <summary>Enumerate loaded parent ways and relations that refer to this key. Copy the keys before editing.</summary>
-    /// <param name="k">Key of a child, for example Key.N(nodeId). Results only include parents in the current document.</param>
     public IEnumerable<Key> Users(Key k) => parents.Users(k);
 
     /// <summary>True when at least two distinct loaded ways use this node. Repeat visits by one way count once.</summary>
@@ -719,8 +716,8 @@ public class Document
         }
     }
 
-    /// <summary>Undo one step when forward is false or redo one when true. Does nothing if the corresponding stack is empty.</summary>
-    /// <param name="forward">True to redo, false to undo. Refresh the window after a direct history change.</param>
+    /// <summary>Undo or redo one step. Use the editor commands to refresh the window too.</summary>
+    /// <param name="forward">True to redo, false to undo.</param>
     /// <exception cref="InvalidOperationException">A loaded parent prevents removal. Both history stacks remain unchanged.</exception>
     public void History(bool forward)
     {
@@ -778,7 +775,7 @@ public class Document
         return Refresh(changed);
     }
 
-    /// <summary>Copy immutable feature references for saving. Both modes include deletion records.</summary>
+    /// <summary>Copy features for saving. Both full and change files include deletions.</summary>
     /// <param name="diff">True for just the export queue, false for the whole map.</param>
     public Feature[] Snapshot(bool diff) => [.. (diff ? pending : items).Values, .. removed.Values];
 }

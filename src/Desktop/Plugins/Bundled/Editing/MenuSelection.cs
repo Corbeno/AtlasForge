@@ -1,20 +1,15 @@
 namespace AtlasForge;
 
-// The feature menu may temporarily target a different selection without a SelectionChanged event.
-// Capture inexpensive facts once and leave topology validation to the chosen command.
-/// <summary>Cached facts for the active selection or the current context menu target.</summary>
+/// <summary>The menu can target unselected features without raising SelectionChanged.</summary>
 public sealed class MenuSelection
 {
-    /// <summary>The map owning this selection.</summary>
     public Document Document { get; }
 
     /// <summary>Selected keys in user order.</summary>
     public readonly IReadOnlyList<Key> Keys;
 
-    /// <summary>True for one selected object.</summary>
     public bool Single => Keys.Count == 1;
 
-    /// <summary>The first selected feature.</summary>
     public Feature First => Document.Items[Keys[0]];
 
     /// <summary>Ways containing the first selected node.</summary>
@@ -24,22 +19,19 @@ public sealed class MenuSelection
     /// <summary>Document revision when facts were computed.</summary>
     public readonly long Revision;
 
-    /// <summary>Current insertion radius in map coordinates.</summary>
+    /// <summary>Insertion distance from a segment in world units.</summary>
     public double EdgeRadius { get; internal set; }
 
-    /// <summary>True for fully loaded nodes and ways without any selected relations.</summary>
+    /// <summary>True for a selection of fully loaded nodes and ways only.</summary>
     public bool Objects => Complete && Relations == 0;
 
-    /// <summary>Number of selected nodes.</summary>
     public readonly int Nodes;
 
-    /// <summary>Number of selected ways.</summary>
     public readonly int Ways;
 
-    /// <summary>Number of selected closed ways.</summary>
     public readonly int Closed;
 
-    /// <summary>Number of selected area ways.</summary>
+    /// <summary>Selected area ways, excluding relations.</summary>
     public readonly int Areas;
 
     /// <summary>True if any selected node or way belongs to a relation.</summary>
@@ -57,7 +49,6 @@ public sealed class MenuSelection
     /// <summary>True if every selected node and way has indexed geometry.</summary>
     public readonly bool Complete = true;
 
-    /// <summary>Number of selected relations.</summary>
     public int Relations => Keys.Count - Nodes - Ways;
 
     internal MenuSelection(Document doc, IReadOnlyList<Key> keys)

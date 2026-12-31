@@ -360,7 +360,7 @@ For a normal window the host calls `Configure`, then `Starting` and any [asynchr
 | `Tick` | Refresh counters while the editor is open. |
 | `Opened` | Use the initial camera position. Map data may still be loading. |
 | `ViewChanged` | Reposition an overlay after a pan, zoom or resize. Keep this fast. |
-| `DocumentReplaced` | Drop references to the old document. The selection may still be changing. |
+| `DocumentReplaced` | Drop references to the old document. The editor has cleared the selection. |
 | `DocumentSaved` | Refresh after a successful full save changes the comparison baseline. |
 | `DocumentChanged` | Read updated data after edits, undo, redo or downloads. |
 | `SelectionChanged` | Read `Selected`, which can be null. |

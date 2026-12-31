@@ -2,12 +2,12 @@ using Avalonia.Controls;
 
 namespace AtlasForge;
 
-/// <summary>A task the user can select in the mode menu. Use a stable, plugin-prefixed ID.</summary>
+/// <summary>A mapping mode, such as tracing buildings, with its own tools and controls.</summary>
 /// <param name="Id">Stable key used for favorites and activation.</param>
 /// <param name="Name">Selector label.</param>
 /// <param name="Description">Searchable tooltip.</param>
 /// <param name="Icon">Artwork for the selector and favorite button.</param>
-/// <param name="EntryTool">Tool to activate on entering detail, or null for the normal default.</param>
+/// <param name="EntryTool">Tool to start on the editable map. Null selects the default tool.</param>
 /// <param name="Behavior">Optional implementation of contracts recognized by other plugins.</param>
 public sealed record EditorMode(
     string Id,
@@ -22,7 +22,7 @@ partial class PluginBuilder
 {
     internal readonly Dictionary<string, (EditorMode Mode, Action<ModeSession> Enter)> Modes = [];
 
-    /// <summary>Register a task. Enter runs once per activation and can attach temporary contributions.</summary>
+    /// <summary>Register a mode. Changes made through its session last until the user leaves it.</summary>
     public void Mode(EditorMode mode, Action<ModeSession> enter)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(mode.Id);

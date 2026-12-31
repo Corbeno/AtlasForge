@@ -5,7 +5,7 @@ using static AtlasForge.Ui;
 
 namespace AtlasForge;
 
-/// <summary>Connects the current view to map downloads and the pause button.</summary>
+/// <summary>Pausing OSM downloads leaves overview tiles and imagery available.</summary>
 public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource, IFeatureLoader
 {
     internal Downloader Downloads = null!;
@@ -167,7 +167,6 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource, IFeatur
         });
     }
 
-    /// <summary>Updates the live button label and color to match the current download state.</summary>
     void UpdateLive()
     {
         UpdateToast();
@@ -183,7 +182,6 @@ public sealed class LivePlugin : IAtlasPlugin, IDataSource, ITileSource, IFeatur
         );
     }
 
-    /// <summary>Leaves local mode, switches live downloads on or off and refreshes the map.</summary>
     void ToggleLive()
     {
         if (editor.DataSource != this)

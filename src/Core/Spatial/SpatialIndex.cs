@@ -3,7 +3,7 @@ using Avalonia;
 
 namespace AtlasForge.Core;
 
-/// <summary>A square of the map used to group geometry for drawing.</summary>
+/// <summary>Each shape belongs to the cell containing the center of its bounding box.</summary>
 /// <param name="X">Column increasing eastward.</param>
 /// <param name="Y">Row increasing southward.</param>
 public readonly record struct Cell(int X, int Y)
@@ -28,20 +28,20 @@ public readonly record struct Cell(int X, int Y)
     }
 }
 
-/// <summary>Geometry ready for drawing and picking.</summary>
+/// <summary>Geometry for drawing and picking. Look it up again after edits.</summary>
 /// <param name="Data">Feature at the time the shape was built.</param>
 /// <param name="Points">Projected positions in drawing order.</param>
 /// <param name="Box">Bounding rectangle in world coordinates.</param>
 /// <param name="WayUses">Number of visits to this node by loaded ways, excluding ring closure.</param>
 public record Shape(Feature Data, ImmutableArray<Point> Points, Rect Box, int WayUses = 0)
 {
-    /// <summary>True at a junction between ways or repeated visits within one way.</summary>
+    /// <summary>Includes repeated nodes within one way. Document.IsJunction requires distinct ways.</summary>
     public bool Shared => WayUses > 1;
 
     /// <summary>True for ordinary vertices and nodes shared only by distinct area boundaries.</summary>
     public bool HoverOnly { get; internal init; } = WayUses == 1;
 
-    /// <summary>Test whether a projected point lies inside a closed ring.</summary>
+    /// <summary>Test a point against a ring. Repeat the first point at the end.</summary>
     public static bool Inside(Point p, ReadOnlySpan<Point> ring)
     {
         bool inside = false;
@@ -227,7 +227,7 @@ public class SpatialIndex
     /// <summary>Derived shapes for rendering and picking. Editing and snapping still use the original members.</summary>
     public IReadOnlyDictionary<Key, Shape> RelationShapes { get; }
 
-    /// <summary>Nodes and ways by key. A way with missing nodes may have no shape.</summary>
+    /// <summary>Includes all nodes and only ways with at least two references and no missing nodes.</summary>
     public IReadOnlyDictionary<Key, Shape> Shapes { get; }
 
     /// <summary>Create an empty index. Each document maintains its own index.</summary>
@@ -254,7 +254,8 @@ public class SpatialIndex
     /// <summary>True while any plugin hides this feature from map meshes. Picking is unchanged.</summary>
     public bool IsHidden(Key key) => hidden.ContainsKey(key);
 
-    /// <summary>Exclude features from cell snapshots until disposal. Rebuild the map after hiding and restoring them.</summary>
+    /// <summary>Hide shapes from drawing until disposed. They remain selectable.</summary>
+    /// <remarks>Include dependent ways and relations explicitly. Rebuild after hiding and restoring.</remarks>
     public IDisposable HideShapes(IEnumerable<Key> keys)
     {
         var scope = new VisibilityScope(this, keys.Distinct().ToArray());
@@ -306,7 +307,7 @@ public class SpatialIndex
     /// <summary>Mark every occupied cell for rebuilding, for example after changing mesh style.</summary>
     public void InvalidateAll() => dirty.UnionWith(Buckets.Keys);
 
-    /// <summary>Transfer pending mesh updates to the renderer.</summary>
+    /// <summary>Return and clear pending mesh updates. Use Dirty to inspect them without clearing.</summary>
     public Cell[] TakeDirty()
     {
         var cells = dirty.ToArray();
@@ -314,7 +315,7 @@ public class SpatialIndex
         return cells;
     }
 
-    // Finer bins for node and segment picking. Keep pathological bounds out of the grid.
+    // Index the full bounds so long ways can be picked far from their center cell.
     readonly Dictionary<Cell, HashSet<Shape>> bins = new();
     readonly HashSet<Shape> large = new(ReferenceEqualityComparer.Instance);
 
@@ -501,9 +502,9 @@ public class SpatialIndex
     /// <summary>Find a nearby node, way or indexed relation, preferring nodes. Returns null if nothing is close enough.</summary>
     /// <param name="p">World position, such as Camera.World(editor.Mouse).</param>
     /// <param name="radius">Search distance in world units, capped at 10. Divide a screen distance by Camera.Scale.</param>
-    /// <param name="nodesOnly">Ignore way segments.</param>
+    /// <param name="nodesOnly">Skip ways and relations.</param>
     /// <param name="waysOnly">Only target ways, including individual relation members.</param>
-    /// <param name="areaInset">Also pick inside areas within this world distance of an edge. Zero disables it.</param>
+    /// <param name="areaInset">Inset in world units. Zero selects edges only. Infinity includes the whole area.</param>
     public Shape? Pick(
         Point p,
         double radius,
@@ -560,8 +561,7 @@ public class SpatialIndex
                 memberBoundary = s;
                 boundaryDistance = nearest;
             }
-            // Higher priority wins, then edges over bands, then the closest edge
-            // or the smallest enclosing area.
+            // At equal priority, prefer edges, then the nearest edge or smallest bounding box.
             var rank = (s.AreaPriority, edge, edge ? -nearest : -s.Box.Width * s.Box.Height);
             int order = rank.CompareTo(areaRank);
             if (area != null && (order < 0 || order == 0 && !Prefer(s, area)))
@@ -578,7 +578,7 @@ public class SpatialIndex
                 other.Data.Key.Type != Kind.Relation
                 || candidate.Box.Width * candidate.Box.Height < other.Box.Width * other.Box.Height
             );
-        // A bare member is also indexed as a line. Promote only its own boundary.
+        // Let the parent area compete for a hit on its boundary instead of losing to its own member way.
         if (
             way != null
             && memberBoundary != null

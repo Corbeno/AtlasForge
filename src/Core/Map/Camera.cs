@@ -2,8 +2,8 @@ using Avalonia;
 
 namespace AtlasForge.Core;
 
-// Coordinates in global Web Mercator pixels at zoom 16. Keep doubles until localizing each GPU batch.
-/// <summary>Convert between geographic degrees and world positions. World units are Web Mercator pixels at zoom 16. X increases east and Y increases south.</summary>
+/// <summary>World coordinates are Web Mercator pixels at zoom 16. X increases east and Y south.</summary>
+/// <remarks>Subtract a local origin before converting to floats to keep nearby points distinct.</remarks>
 public static class Mercator
 {
     /// <summary>Treat X and Y as a displacement without changing units.</summary>
@@ -12,7 +12,7 @@ public static class Mercator
     /// <summary>Width and height of the projected world.</summary>
     public const double World = MapDefaults.TilePixels << MapDefaults.ReferenceZoom;
 
-    /// <summary>Convert geographic degrees to a world position. Pass latitude first and longitude second. Latitude is clamped near the poles.</summary>
+    /// <summary>Project latitude and longitude into world coordinates. Latitude is clamped near the poles.</summary>
     /// <param name="lat">Latitude in degrees, positive north.</param>
     /// <param name="lon">Longitude in degrees, positive east.</param>
     public static Point Project(double lat, double lon) =>
@@ -36,7 +36,7 @@ public static class Mercator
     /// <summary>Convert a world Y coordinate to latitude in degrees.</summary>
     public static double Lat(double y) => Math.Atan(Math.Sinh(Math.PI * (1 - 2 * y / World))) * 180 / Math.PI;
 
-    /// <summary>Keep a world position inside the projected map.</summary>
+    /// <summary>Keep points on the east and south edges inside the last tile.</summary>
     public static Point Clamp(Point p) =>
         new(Math.Clamp(p.X, 0, World - 0.00001), Math.Clamp(p.Y, 0, World - 0.00001));
 

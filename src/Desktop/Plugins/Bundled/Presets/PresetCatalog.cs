@@ -16,7 +16,7 @@ public static class SchemaJson
     public static string Str(this JsonElement x, string name, string fallback = "") =>
         x.Prop(name) is { ValueKind: JsonValueKind.String } v ? v.GetString()! : fallback;
 
-    /// <summary>Read an array of strings.</summary>
+    /// <summary>Missing or non-array properties give an empty list.</summary>
     public static string[] Strings(this JsonElement x, string name)
     {
         if (x.Prop(name) is not { ValueKind: JsonValueKind.Array } values)
@@ -28,7 +28,7 @@ public static class SchemaJson
         return result;
     }
 
-    /// <summary>Read an object of OSM key-value pairs.</summary>
+    /// <summary>A missing tag object makes the preset invalid.</summary>
     public static Tags TagSet(this JsonElement x, string name)
     {
         var values = x.GetProperty(name);
@@ -38,7 +38,7 @@ public static class SchemaJson
         return tags;
     }
 
-    /// <summary>Geographic applicability from the schema.</summary>
+    /// <summary>A display label for the schema’s location set.</summary>
     public static string Region(this JsonElement x)
     {
         var region = x.Prop("locationSet");
@@ -51,7 +51,7 @@ public static class SchemaJson
             : "";
     }
 
-    /// <summary>Normalize text for search.</summary>
+    /// <summary>Normalize search terms and queries the same way.</summary>
     public static string Fold(string s)
     {
         var normalized = s.Normalize(NormalizationForm.FormD);
@@ -75,13 +75,11 @@ public static class SchemaJson
 /// <summary>Schema definition for a single tag editor field.</summary>
 public sealed class PresetField(string id, JsonElement raw, JsonElement lang)
 {
-    /// <summary>Stable schema identifier.</summary>
     public readonly string Id = id;
 
-    /// <summary>OSM tag key.</summary>
+    /// <summary>A key prefix for multiCombo fields. Address fields can use Keys instead.</summary>
     public readonly string Key = raw.Str("key");
 
-    /// <summary>Display text for the field.</summary>
     public readonly string Label = lang.Str("label", id);
 
     /// <summary>Widget type requested by the schema.</summary>
@@ -90,32 +88,28 @@ public sealed class PresetField(string id, JsonElement raw, JsonElement lang)
     /// <summary>Initial value suggested by the schema.</summary>
     public readonly string Default = raw.Str("default");
 
-    /// <summary>Placeholder text for the input.</summary>
     public readonly string Hint = lang.Str("placeholder");
 
-    /// <summary>Geographic applicability from the schema.</summary>
+    /// <summary>A display label for the schema’s location set.</summary>
     public readonly string Region = raw.Region();
 
     /// <summary>Individual keys of a multi-key field.</summary>
     public readonly string[] Keys = raw.Strings("keys");
 
-    /// <summary>Values offered by the picker.</summary>
+    /// <summary>Stored values. Use OptionName for display labels.</summary>
     public readonly string[] Options = raw.Strings("options");
 
-    /// <summary>Supported OSM geometry types.</summary>
     public readonly string[] Geometry = raw.Strings("geometry");
 
-    /// <summary>Check whether this field applies to a geometry.</summary>
+    /// <summary>An empty list allows every geometry.</summary>
     public bool Supports(string g) => Geometry.Length == 0 || Geometry.Contains(g);
 
-    /// <summary>Get the display name for an option value.</summary>
     public string OptionName(string key)
     {
         var options = lang.Prop("options");
         return options.Str(key, options.Prop(key).Str("title", key.Replace('_', ' ')));
     }
 
-    /// <summary>Get the display name for a subfield.</summary>
     public string SubLabel(string k)
     {
         var part = k.Replace("addr:", "");
@@ -142,37 +136,34 @@ public sealed class PresetField(string id, JsonElement raw, JsonElement lang)
 
 public sealed partial class TagPreset
 {
-    /// <summary>Stable schema identifier.</summary>
     public readonly string Id;
 
-    /// <summary>Display name.</summary>
     public readonly string Name;
 
     /// <summary>Short description for the picker.</summary>
     public readonly string Summary;
 
-    /// <summary>Geographic applicability from the schema.</summary>
+    /// <summary>A display label for the schema’s location set.</summary>
     public readonly string Region;
 
-    /// <summary>Supported OSM geometry types.</summary>
     public readonly string[] Geometry;
 
-    /// <summary>Fields used by the preset.</summary>
+    /// <summary>Primary field IDs. One field can edit several keys.</summary>
     public readonly string[] Fields;
 
     /// <summary>Optional field IDs.</summary>
     public readonly string[] More;
 
-    /// <summary>Whether to include this type in search.</summary>
+    /// <summary>Hidden presets can still match existing features.</summary>
     public readonly bool Searchable;
 
-    /// <summary>Tags that identify this feature type.</summary>
+    /// <summary>Tags used for matching. Wildcards score lower.</summary>
     public readonly Tags Match;
 
-    /// <summary>Tags suggested when applying the preset.</summary>
+    /// <summary>Apply these tags before field defaults.</summary>
     public readonly Tags Add;
 
-    /// <summary>Tags to remove when leaving this type.</summary>
+    /// <summary>Remove a key only if its value matches or the preset uses a wildcard.</summary>
     public readonly Tags Remove;
     readonly double weight;
     readonly string nameKey;
@@ -181,7 +172,6 @@ public sealed partial class TagPreset
     readonly string terms;
     readonly string idKey;
 
-    /// <summary>A selectable feature classification or brand suggestion.</summary>
     public TagPreset(string id, JsonElement raw, JsonElement lang)
     {
         Id = id;
@@ -206,7 +196,7 @@ public sealed partial class TagPreset
         terms = SchemaJson.Fold(string.Join(" ", lang.Strings("terms")));
     }
 
-    /// <summary>Rank a preset against the normalized query.</summary>
+    /// <summary>A negative score excludes the preset from search results.</summary>
     public int Rank(string q, string[] parts)
     {
         if (q.Length == 0)
@@ -236,7 +226,7 @@ public sealed partial class TagPreset
         return 50;
     }
 
-    /// <summary>Measure how well the given tags match.</summary>
+    /// <summary>A negative score means a required tag did not match.</summary>
     public double Score(IReadOnlyDictionary<string, string> tags)
     {
         double score = 0;
@@ -273,13 +263,11 @@ public sealed class PresetCatalog
     /// <summary>Brand suggestions associated with this schema.</summary>
     public BrandIndex Brands { get; set; } = null!;
 
-    /// <summary>Version of the loaded data.</summary>
+    /// <summary>Version of the iD tagging schema.</summary>
     public readonly Version Version;
 
-    /// <summary>Preset definitions by ID.</summary>
     public readonly Dictionary<string, TagPreset> Presets = new();
 
-    /// <summary>Field definitions by ID.</summary>
     public readonly Dictionary<string, PresetField> Fields = new();
 
     /// <summary>Default preset IDs by geometry.</summary>
@@ -348,10 +336,9 @@ public sealed class PresetCatalog
             throw new InvalidDataException("Incomplete preset data.");
     }
 
-    /// <summary>Classify a feature for preset matching.</summary>
     public static string Geometry(Document doc, Feature f) => doc.Geometry(f);
 
-    /// <summary>Find the closest preset for a geometry and tag set.</summary>
+    /// <summary>Prefer a matching brand over a generic preset.</summary>
     public TagPreset? Match(string geometry, IReadOnlyDictionary<string, string> tags)
     {
         if (Brands.Match(geometry, tags) is { } brand)
@@ -370,7 +357,7 @@ public sealed class PresetCatalog
         return best;
     }
 
-    /// <summary>Rank presets matching a search string and filters.</summary>
+    /// <summary>Country affects brand ranking without restricting results to that country.</summary>
     public TagPreset[] Search(
         string geometry,
         string query,
@@ -420,7 +407,7 @@ public sealed class PresetCatalog
         return matches.OrderByDescending(m => m.rank).ThenBy(m => m.p.Name.Length).Select(m => m.p).ToArray();
     }
 
-    /// <summary>Build a new tag draft by switching presets.</summary>
+    /// <summary>Switch presets on a copy of the tags.</summary>
     public Tags Change(
         Feature feature,
         string geometry,

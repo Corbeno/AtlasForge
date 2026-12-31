@@ -55,7 +55,7 @@ public static class Cartography
         };
     }
 
-    /// <summary>Choose a line style from the feature's tags and area status.</summary>
+    /// <summary>Pass Shape.IsArea to use the document's rules. Otherwise Osm.IsArea applies.</summary>
     public static PenStyle For(Feature f, bool? area = null)
     {
         if (area ?? Osm.IsArea(f))

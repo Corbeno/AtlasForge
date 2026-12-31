@@ -86,7 +86,6 @@ public sealed class FilesPlugin : IAtlasPlugin
         }
     }
 
-    /// <summary>Opens the startup file or asks the user to choose a local map.</summary>
     async Task Open(CancellationToken token, string? path = null)
     {
         if (editor.IsBusy)
@@ -122,9 +121,7 @@ public sealed class FilesPlugin : IAtlasPlugin
         }
     }
 
-    /// <summary>Reads a local map in the background and replaces the document only after a successful read.</summary>
-    /// <param name="path">Local path to the OSM file.</param>
-    /// <param name="token">Stop if the current document is replaced.</param>
+    // Keep the current map intact if loading fails or is cancelled.
     async Task Load(string path, CancellationToken token)
     {
         editor.IsEnabled = false;
@@ -158,7 +155,6 @@ public sealed class FilesPlugin : IAtlasPlugin
             ? null
             : Shape.Extent(doc.Items.Values.Where(f => f.Key.Type == Kind.Node).Select(f => f.Position));
 
-    /// <summary>Place a newly opened file in the viewport before showing its geometry.</summary>
     internal static void FrameDocument(Camera camera, Rect extent)
     {
         var scale = Math.Min(
@@ -173,9 +169,7 @@ public sealed class FilesPlugin : IAtlasPlugin
         );
     }
 
-    /// <summary>Applies pending tags and writes a snapshot of the document.</summary>
-    /// <param name="diff">True exports only changes. False saves the full map and marks the snapshot as saved.</param>
-    /// <param name="token">Stop if the current document is replaced.</param>
+    // Only a full save marks edits as saved. Changes made during the write stay unsaved.
     async Task Save(bool diff, CancellationToken token)
     {
         if (!editor.ApplyPendingEdits())

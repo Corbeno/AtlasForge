@@ -133,11 +133,9 @@ public sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
         }
     }
 
-    /// <summary>Tag editor for the selected feature. Null when no form is open.</summary>
     internal TagForm? tagForm;
     MultiTagForm? multiple;
 
-    /// <summary>True when the form contains changes that have not reached the document.</summary>
     public bool HasPendingEdits => tagForm?.Dirty == true || multiple?.Dirty == true;
 
     /// <summary>Saves pending tags without moving the caret or rebuilding the form.</summary>
@@ -172,7 +170,6 @@ public sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
         return true;
     }
 
-    /// <summary>Builds the tag form and links to ways that use the selected node.</summary>
     Control TagInspector()
     {
         var key = editor.Selected!.Value;
@@ -218,7 +215,6 @@ public sealed class TagsPlugin : IAtlasPlugin, IEditBuffer
         return group;
     }
 
-    /// <summary>Formats the feature ID, version and edit state, plus coordinates or measurements.</summary>
     string FeatureInfo(Feature f)
     {
         var text =

@@ -3,7 +3,7 @@ using Avalonia.Threading;
 
 namespace AtlasForge.Core;
 
-/// <summary>Region used to download editable OSM data at the reference zoom.</summary>
+/// <summary>Downloads use a fixed grid so zooming can reuse loaded data.</summary>
 /// <param name="X">Column from the west edge.</param>
 /// <param name="Y">Row from the north edge.</param>
 public readonly record struct Tile(int X, int Y)
@@ -28,7 +28,7 @@ public readonly record struct Tile(int X, int Y)
     }
 }
 
-/// <summary>Requests editable map data for the current view. Use Editor.DataSource to control the active provider.</summary>
+/// <summary>The next download can start while the previous one merges.</summary>
 public class Downloader
 {
     internal Func<Key, CancellationToken, Task<List<Feature>>> Lookup { get; set; } =
@@ -59,7 +59,7 @@ public class Downloader
         }
     }
 
-    /// <summary>Tiles already downloaded in this session. Use Reset to start over.</summary>
+    /// <summary>Tiles fully merged since the last reset.</summary>
     public System.Collections.Immutable.ImmutableHashSet<Tile> Loaded { get; private set; } = [];
     bool live = true;
 
@@ -101,7 +101,7 @@ public class Downloader
 
     /// <summary>Create a loader on the UI thread.</summary>
     /// <param name="cam">Camera whose visible area determines which tiles to request.</param>
-    /// <param name="add">Receive a batch and its cancellation token. An editor can use MergeAsync.</param>
+    /// <param name="add">The tile counts as loaded when this callback returns.</param>
     public Downloader(Camera cam, Func<List<Feature>, CancellationToken, Task> add)
     {
         camera = cam;
@@ -129,7 +129,7 @@ public class Downloader
     bool Enabled =>
         Live && camera.Zoom >= Camera.EditingZoom && camera.Size.Width > 0 && camera.Size.Height > 0;
 
-    /// <summary>Schedule requests for the new view or stop requesting tiles outside editing mode.</summary>
+    /// <summary>Cancel offscreen requests and wait for the view to settle before fetching more.</summary>
     public void ViewChanged()
     {
         timer.Stop();
@@ -173,7 +173,7 @@ public class Downloader
                 ct
             );
             ct.ThrowIfCancellationRequested();
-            // Release the network slot before merging, but never interrupt an in-document commit.
+            // Panning away cancels the download unless merging has started.
             merging.Add(tile);
             Schedule();
             await receive(rows, document);

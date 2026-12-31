@@ -25,30 +25,22 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
         p.On(EditorEvent.Closed, _ => imagery.Dispose());
     }
 
-    /// <summary>Source credit shown when satellite imagery is active.</summary>
     internal readonly TextBlock imageryCredit = T(ImageryLayer.Credit, UiMetrics.CaptionFont, Muted);
 
-    /// <summary>Shows tile loading progress or the zoom level needed for imagery.</summary>
     readonly TextBlock imageryStatus = T("", UiMetrics.CaptionFont, Mint);
 
-    /// <summary>Displays the east and north alignment offsets in meters.</summary>
     internal readonly TextBlock offsetReadout = T("", UiMetrics.SmallFont, Mint, true);
 
-    /// <summary>Loads satellite tiles for the renderer and reports tile progress.</summary>
     internal ImageryLayer imagery = null!;
     public bool Active => imagery?.Active == true;
 
-    /// <summary>Background choices offered in the View menu.</summary>
     internal enum BackgroundMap
     {
-        /// <summary>Show map features without satellite imagery.</summary>
         MapOnly,
 
-        /// <summary>Show satellite imagery below features when zoomed in far enough.</summary>
         Satellite,
     }
 
-    /// <summary>Background selector shared across openings of the View menu.</summary>
     internal ViewChoices<BackgroundMap> backgrounds = null!;
 
     internal static BackgroundMap SavedBackground(PluginPreferences preferences) =>
@@ -76,10 +68,9 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
     /// <summary>True when Satellite is selected, even if the current zoom hides it.</summary>
     internal bool showImagery => backgrounds.Selected == BackgroundMap.Satellite;
 
-    /// <summary>Alignment applied to imagery without moving map features.</summary>
+    // Opening another document resets imagery alignment.
     ImageryOffset offset;
 
-    /// <summary>Builds the background choices, download notice and alignment controls.</summary>
     Control ImageryControls()
     {
         const double step = 0.25;
@@ -128,7 +119,6 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
         );
     }
 
-    /// <summary>Applies the new alignment, updates the distance display and requests a redraw.</summary>
     internal void SetOffset(ImageryOffset value)
     {
         offset = value;

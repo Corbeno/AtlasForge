@@ -12,10 +12,10 @@ partial class Editor
     readonly WrapPanel modeButtons = new();
     HashSet<string> favorites = [];
 
-    /// <summary>Available plugin tasks. Standard editing uses a null mode.</summary>
+    /// <summary>Registered mapping modes. Standard is available separately.</summary>
     public IEnumerable<EditorMode> Modes => plugins.Modes.Select(m => m.Mode);
 
-    /// <summary>Current task. Consumers can test Behavior for an interface they support.</summary>
+    /// <summary>The active mapping mode, or null for Standard.</summary>
     public EditorMode? ActiveMode { get; private set; }
 
     internal IDisposable InstallModeCommand(
@@ -25,7 +25,7 @@ partial class Editor
         Shortcut? shortcut
     ) => Register(plugin, owner => plugins.ModeCommand(owner, id, run, shortcut));
 
-    /// <summary>Switch tasks, or pass null for Standard. Pending operations can veto the switch.</summary>
+    /// <summary>Switch modes, or pass null for Standard. Pending edits can block the switch.</summary>
     public bool ActivateMode(string? id)
     {
         if (!runtimeReady || switchingMode || IsBusy)

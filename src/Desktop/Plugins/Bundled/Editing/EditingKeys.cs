@@ -31,7 +31,6 @@ internal sealed class EditingKeys
         ];
     }
 
-    /// <summary>Switch to selection mode.</summary>
     public readonly Shortcut Select = new(
         nameof(Select),
         "Editing",
@@ -40,7 +39,6 @@ internal sealed class EditingKeys
         [new(K.D0)]
     );
 
-    /// <summary>Start placing a point.</summary>
     public readonly Shortcut Point = new(
         nameof(Point),
         "Editing",
@@ -49,7 +47,6 @@ internal sealed class EditingKeys
         [new(K.D1), new(K.N)]
     );
 
-    /// <summary>Start drawing a path.</summary>
     public readonly Shortcut Way = new(
         nameof(Way),
         "Editing",
@@ -58,7 +55,6 @@ internal sealed class EditingKeys
         [new(K.D2), new(K.W)]
     );
 
-    /// <summary>Start drawing a closed area.</summary>
     public readonly Shortcut Area = new(
         nameof(Area),
         "Editing",
@@ -67,7 +63,6 @@ internal sealed class EditingKeys
         [new(K.D3)]
     );
 
-    /// <summary>Remove the last draft node or undo the last edit.</summary>
     public readonly Shortcut Undo = new(
         nameof(Undo),
         "Editing",
@@ -76,7 +71,6 @@ internal sealed class EditingKeys
         [new(K.Z, KeyModifiers.Control)]
     );
 
-    /// <summary>Redo an edit when no drawing is in progress.</summary>
     public readonly Shortcut Redo = new(
         nameof(Redo),
         "Editing",
@@ -85,7 +79,6 @@ internal sealed class EditingKeys
         [new(K.Y, KeyModifiers.Control), new(K.Z, KeyModifiers.Control | KeyModifiers.Shift)]
     );
 
-    /// <summary>Delete selected features and all vertices used only by the deleted ways.</summary>
     public readonly Shortcut Delete = new(
         nameof(Delete),
         "Editing",
@@ -94,7 +87,6 @@ internal sealed class EditingKeys
         [new(K.Delete), new(K.Back, KeyModifiers.Control)]
     );
 
-    /// <summary>Cancel the current drawing or clear the selection.</summary>
     public readonly Shortcut Cancel = new(
         nameof(Cancel),
         "Editing",
@@ -103,7 +95,6 @@ internal sealed class EditingKeys
         [new(K.Escape)]
     );
 
-    /// <summary>Complete the current way or area.</summary>
     public readonly Shortcut Finish = new(
         nameof(Finish),
         "Editing",
@@ -112,7 +103,6 @@ internal sealed class EditingKeys
         [new(K.Enter)]
     );
 
-    /// <summary>Remove the last node of the unfinished drawing.</summary>
     public readonly Shortcut RemoveLast = new(
         nameof(RemoveLast),
         "Editing",
@@ -121,7 +111,6 @@ internal sealed class EditingKeys
         [new(K.Back)]
     );
 
-    /// <summary>Open the selected feature's action menu.</summary>
     public readonly Shortcut FeatureMenu = new(
         nameof(FeatureMenu),
         "Selection",
@@ -218,8 +207,6 @@ internal sealed class EditingKeys
         [new(K.OemCloseBrackets, KeyModifiers.Shift), new(K.PageDown)]
     );
 
-    /// <summary>Gets the built-in shortcut that activates a map tool.</summary>
-    /// <param name="tool">Tool to look up.</param>
     public Shortcut ForTool(string tool) =>
         tool switch
         {

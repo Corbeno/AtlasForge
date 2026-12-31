@@ -2,30 +2,30 @@ using System.Collections.Immutable;
 
 namespace AtlasForge.Core;
 
-/// <summary>What caused the document revision to change.</summary>
+/// <summary>Operation reported by Document.Changed.</summary>
 public enum ChangeKind
 {
-    /// <summary>An edit was applied as one undo step.</summary>
+    /// <summary>One undo step, which may affect several objects.</summary>
     Commit,
 
-    /// <summary>An earlier step was undone.</summary>
+    /// <summary>Undo swaps the before and after values of each edit.</summary>
     Undo,
 
-    /// <summary>An undone step was applied again.</summary>
+    /// <summary>Reapply an undone step.</summary>
     Redo,
 
-    /// <summary>A file or download supplied new objects.</summary>
+    /// <summary>Newly loaded objects. Merging leaves the undo history intact.</summary>
     Merge,
 
     /// <summary>The user restored saved content as a new undo step.</summary>
     Revert,
 }
 
-/// <summary>Actual transitions in application order. Deleted OSM records carry Action = "delete".</summary>
+/// <summary>Changes in application order. Deletions kept for export carry Action = "delete".</summary>
 /// <param name="Kind">Operation that produced the change.</param>
 /// <param name="Revision">Document revision immediately after the operation.</param>
 /// <param name="Edits">Old and new values in the direction just applied, including for undo.</param>
-/// <param name="Origin">Plugin ID supplied with the edit, or null if none was given.</param>
+/// <param name="Origin">Undo and redo retain the original plugin ID, if supplied.</param>
 public sealed record DocumentChange(
     ChangeKind Kind,
     long Revision,
@@ -40,7 +40,7 @@ public sealed record DocumentChange(
     public Avalonia.Rect? Bounds { get; init; }
 }
 
-/// <summary>Stage one atomic undo step against the revision at which work began.</summary>
+/// <summary>Stage one undo step. Any document change before commit invalidates it.</summary>
 public sealed class EditTransaction
 {
     Document Document { get; }
@@ -70,8 +70,8 @@ public sealed class EditTransaction
     /// <param name="feature">Current object returned by Document.Find. Do not pass a modified copy.</param>
     public void Delete(Feature feature) => deletions.Add(feature.Key, feature);
 
-    /// <summary>Apply the batch once. An invalid batch or changed revision throws InvalidOperationException. For an open window use Editor.Commit instead.</summary>
-    /// <remarks>A successful commit consumes the transaction. To cancel before committing, discard the transaction.</remarks>
+    /// <summary>Commit once. Use Editor.Commit to refresh an open window.</summary>
+    /// <remarks>Discard to cancel. Invalid edits or a changed document raise InvalidOperationException.</remarks>
     public void Commit()
     {
         if (committed)

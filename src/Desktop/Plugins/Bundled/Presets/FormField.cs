@@ -9,20 +9,18 @@ using Tags = System.Collections.Generic.Dictionary<string, string>;
 
 namespace AtlasForge;
 
-// A form row is backed by a real OSM key. Multi-key fields expand into independent rows.
-/// <summary>An editable OSM key and its preset field metadata.</summary>
+/// <summary>Each row edits one key. An address field can produce several rows.</summary>
 public record FormField(PresetField Field, string Key, string Label, bool Extra, bool Boolean)
 {
     /// <inheritdoc/>
     public override string ToString() => Label + "   ·   " + Key;
 
-    /// <summary>Values offered by the picker.</summary>
     public IEnumerable<string> Options =>
         Boolean || Field.Type is "check" or "defaultCheck"
             ? new[] { "yes", "no" }
             : Field.Options.Where(s => s != "undefined");
 
-    /// <summary>Expand the preset into editable rows.</summary>
+    /// <summary>Include existing keys under the field prefix, even if the schema omits them.</summary>
     public static IEnumerable<FormField> For(PresetCatalog catalog, TagPreset p, string geometry, Tags values)
     {
         var seen = new HashSet<string>();

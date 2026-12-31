@@ -3,20 +3,14 @@ using Avalonia;
 
 namespace AtlasForge.Core;
 
-/// <summary>A saved camera location and zoom level.</summary>
-/// <param name="Latitude">Degrees north of the equator.</param>
-/// <param name="Longitude">Degrees east of Greenwich.</param>
-/// <param name="Zoom">Camera zoom level.</param>
+/// <summary>Saved center in degrees and zoom level.</summary>
 public sealed record MapView(double Latitude, double Longitude, double Zoom)
 {
-    /// <summary>Project the saved center into world coordinates.</summary>
     public Point Center() => Mercator.Project(Latitude, Longitude);
 
-    /// <summary>Capture the camera's current position and zoom.</summary>
     public static MapView From(Camera camera) =>
         new(Mercator.Lat(camera.Center.Y), Mercator.Lon(camera.Center.X), camera.Zoom);
 
-    /// <summary>Full path to the editor's remembered view in the local data directory.</summary>
     public static string FilePath => Path.Combine(PluginHost.DataRoot, "view.json");
 
     /// <summary>Read a saved view. Returns null for a missing, unreadable or invalid file.</summary>

@@ -14,14 +14,11 @@ public sealed class NavigationPlugin : IAtlasPlugin
     /// <summary>File that stores the startup location. Null disables reading and saving it.</summary>
     internal string? viewPath = MapView.FilePath;
 
-    /// <summary>Latest camera position waiting to be saved. Null when no write is pending.</summary>
+    // Local files and world views leave the saved startup location unchanged.
     MapView? pendingView;
 
-    /// <summary>Earliest Environment.TickCount64 value at which the timer should save the pending view.</summary>
     long saveAfter;
 
-    /// <summary>Restores the last saved view or shows the world on first launch.</summary>
-    /// <param name="forceWorld">Skip the saved location and open at world scale.</param>
     internal void StartMap(bool forceWorld, bool refresh = true)
     {
         if (!forceWorld && viewPath != null && MapView.Read(viewPath) is { } saved)
@@ -38,7 +35,6 @@ public sealed class NavigationPlugin : IAtlasPlugin
             editor.View(false);
     }
 
-    /// <summary>Writes the pending startup location, if any.</summary>
     internal void SaveView()
     {
         if (pendingView == null || viewPath == null)
@@ -127,7 +123,6 @@ public sealed class NavigationPlugin : IAtlasPlugin
         p.Input((_, args) => Navigate(args), priority: -100);
     }
 
-    /// <summary>Builds the zoom and world buttons beside the map.</summary>
     Control Navigation()
     {
         var nav = Card(
@@ -148,7 +143,6 @@ public sealed class NavigationPlugin : IAtlasPlugin
         return nav;
     }
 
-    /// <summary>Centers the world at the widest zoom level and returns keyboard focus to the map.</summary>
     void WorldMap()
     {
         editor.IsLocal = false;
@@ -158,15 +152,12 @@ public sealed class NavigationPlugin : IAtlasPlugin
         editor.Surface.Focus();
     }
 
-    /// <summary>Changes zoom around the center of the map.</summary>
-    /// <param name="delta">Zoom levels to add. Negative values zoom out.</param>
     internal void Zoom(double delta)
     {
         editor.Camera.ZoomAt(new Point(editor.Camera.Size.Width / 2, editor.Camera.Size.Height / 2), delta);
         editor.View();
     }
 
-    /// <summary>Zooms at the pointer or starts a pan. A double-click in overview mode zooms toward the click.</summary>
     void Navigate(RoutedEventArgs args)
     {
         if (args is PointerWheelEventArgs wheel)

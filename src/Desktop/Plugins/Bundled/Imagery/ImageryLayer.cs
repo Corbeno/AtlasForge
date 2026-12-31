@@ -10,7 +10,7 @@ namespace AtlasForge.Rendering;
 /// <param name="North">Meters north, negative for south.</param>
 public readonly record struct ImageryOffset(double East, double North)
 {
-    /// <summary>Convert the offset to a displacement in world units at the given world position.</summary>
+    /// <summary>Convert meters at the camera latitude to world units. North decreases Y.</summary>
     public Point Project(Point center) => new Point(East, -North) / Mercator.Meters(center);
 
     /// <summary>Return the new alignment after dragging by delta logical pixels at the camera's scale.</summary>
@@ -21,8 +21,7 @@ public readonly record struct ImageryOffset(double East, double North)
     }
 }
 
-// Visible tiles only. Keep imagery in a bounded session cache, separate from the OSM disk cache.
-/// <summary>Loads and caches satellite tiles for the imagery pass.</summary>
+/// <summary>Imagery stays in memory for this session, separate from the OSM disk cache.</summary>
 /// <param name="redraw">Request a frame when a tile changes.</param>
 /// <param name="status">Display loading, pause or error messages.</param>
 public sealed class ImageryLayer(Action redraw, Action<string> status) : IDisposable
@@ -71,6 +70,7 @@ public sealed class ImageryLayer(Action redraw, Action<string> status) : IDispos
 
     internal static IEnumerable<Raster> Coverage(Camera camera, Point shift)
     {
+        // Undo the alignment offset to find which tiles are visible.
         var view = new Rect(camera.View.TopLeft - shift, camera.View.Size);
         var z = Math.Clamp((int)Math.Floor(camera.Zoom + 0.5), 0, MaxZoom);
         return Raster.Visible(view, z).OrderBy(k => (k.Bounds.Center - view.Center).ToVector().Length);

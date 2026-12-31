@@ -9,7 +9,7 @@ public sealed partial class MapRenderer
     internal static Mesh EmptyMesh(Cell cell, Shape[] _) =>
         new(new Rect(cell.Origin, new Size(Cell.Span, Cell.Span)), [], [], new int[Mesh.Layers + 1], []);
 
-    // A suspended builder cannot replace a previously published cell.
+    // Keep the last good mesh when the builder is suspended. An empty mesh would erase it.
     internal static readonly Mesh Unavailable = EmptyMesh(default, []);
 
     /// <summary>Build geometry without publishing it. Preview calls run synchronously, cell builds run on workers.</summary>
@@ -20,7 +20,7 @@ public sealed partial class MapRenderer
     internal Action<Cell, Mesh, CancellationToken>? ObserveMesh { get; set; }
     readonly SceneChanges changes = new();
 
-    /// <summary>True if any mesh in this region changed since the supplied scene revision, including removals.</summary>
+    /// <summary>True if meshes in this region changed or the revision is too old to check.</summary>
     public bool ChangedSince(long revision, Rect region) => changes.Intersects(revision, region);
 
     internal Task StopWorkers()
@@ -67,8 +67,7 @@ public sealed partial class MapRenderer
     }
 }
 
-// Only the completion queue crosses threads. Take immutable snapshots just before
-// dispatch, so a large file or a burst of edits cannot queue a second copy of the map.
+// Wait for a free worker before copying each cell to avoid queuing a second copy of the map.
 internal sealed class MeshQueue(
     int capacity,
     Action<Action> post,

@@ -43,7 +43,6 @@ public sealed class ShortcutsPlugin : IAtlasPlugin
         p.Settings("keys", "Keybinds", _ => ShortcutList(), 30, "help");
     }
 
-    /// <summary>Combines editable keyboard shortcuts with a list of mouse gestures.</summary>
     Control ShortcutList()
     {
         var list = Col(9);
@@ -58,13 +57,10 @@ public sealed class ShortcutsPlugin : IAtlasPlugin
         return list;
     }
 
-    /// <summary>Shows a warning when the editor falls back to default shortcuts.</summary>
     bool keybindLoadFailed;
 
-    /// <summary>File used to load and save custom keyboard shortcuts.</summary>
     internal string keybindPath = KeybindStore.FilePath;
 
-    /// <summary>Lists registered shortcuts with controls to change or reset them.</summary>
     Control KeyboardControls()
     {
         var list = Col(8);
@@ -140,7 +136,6 @@ public sealed class ShortcutsPlugin : IAtlasPlugin
         return list;
     }
 
-    /// <summary>Checks for conflicting keys before saving a shortcut change.</summary>
     /// <param name="action">Shortcut to edit. Null resets all shortcuts.</param>
     /// <param name="slot">Index of the key combination to change. Null resets the chosen shortcut.</param>
     internal Window ShortcutDialog(Shortcut? action, int? slot)

@@ -5,13 +5,13 @@ namespace AtlasForge;
 /// <summary>Receives camera updates for editable data. Use Editor.MergeAsync and cancel outstanding work on Reset.</summary>
 public interface IDataSource
 {
-    /// <summary>Capture a thread-safe test for positions with complete downloads. Null means coverage is unknown.</summary>
+    /// <summary>Thread-safe coverage check in world coordinates. Null means coverage is unknown.</summary>
     Func<Avalonia.Point, bool>? CaptureCoverage() => null;
 
-    /// <summary>Whether this source may download map data.</summary>
+    /// <summary>Pause or resume editable data downloads independently of overview tiles.</summary>
     bool Online { get; set; }
 
-    /// <summary>Refresh the visible area. Avoid network work for local documents.</summary>
+    /// <summary>This also runs for local files. Check Editor.IsLocal before requesting data.</summary>
     void ViewChanged(Editor editor);
 
     /// <summary>Cancel downloads and discard document-specific state.</summary>
@@ -26,7 +26,7 @@ public interface IFeatureLoader
     Task LoadAsync(Key key, CancellationToken token);
 }
 
-/// <summary>Low zoom map provider. The host selects the last registered provider.</summary>
+/// <summary>Overview tiles replace editable geometry at low zoom on live maps.</summary>
 public interface ITileSource
 {
     /// <summary>Return true to display overview tiles at this camera position.</summary>
@@ -38,7 +38,7 @@ public interface ITileSource
     /// <summary>All visible tiles have arrived.</summary>
     bool IsReady { get; }
 
-    /// <summary>Start or cancel work based on Camera.Overview and invalidate the surface when ready.</summary>
+    /// <summary>Request tiles while Camera.Overview is true. Invalidate Editor.Surface as tiles arrive.</summary>
     void ViewChanged(Editor editor);
 
     /// <summary>Paint in logical pixels below the registered overlays.</summary>

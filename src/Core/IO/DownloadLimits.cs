@@ -3,7 +3,7 @@ namespace AtlasForge.Core;
 /// <summary>Limits used when requesting live map data.</summary>
 public static class DownloadLimits
 {
-    /// <summary>Maximum simultaneous map requests.</summary>
+    /// <summary>Default connection limit per server.</summary>
     public const int ParallelRequests = 2;
 
     /// <summary>Time allowed per HTTP request in seconds.</summary>

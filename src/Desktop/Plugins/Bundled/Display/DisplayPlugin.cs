@@ -82,7 +82,6 @@ public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
         p.Settings("display", "Display", DisplayControls, 15, "globe");
     }
 
-    /// <summary>Creates the map display controls and applies changes to the map.</summary>
     Control DisplayControls(Editor editor)
     {
         var labels = Toggle("Labels", labelsLayer.Names, v =>

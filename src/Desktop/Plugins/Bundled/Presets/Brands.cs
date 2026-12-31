@@ -7,16 +7,16 @@ namespace AtlasForge;
 /// <summary>A selectable feature classification or brand suggestion.</summary>
 public sealed partial class TagPreset
 {
-    /// <summary>Base classification of this brand.</summary>
+    /// <summary>Preset that supplies the brand's fields.</summary>
     public readonly TagPreset? Parent;
 
-    /// <summary>Classification associated with a brand.</summary>
+    /// <summary>Feature type shown next to the brand name.</summary>
     public readonly string? BrandType;
 
-    /// <summary>Whether this brand is derived from a template.</summary>
+    /// <summary>Templates rank lower unless the feature type matches.</summary>
     public readonly bool FromTemplate;
 
-    /// <summary>Keys retained when switching types.</summary>
+    /// <summary>Patterns for keys to keep when switching presets.</summary>
     public readonly string[] Preserve = [];
     readonly Regex[] protectedKeys = [];
     readonly string[] include = [];
@@ -39,7 +39,7 @@ public sealed partial class TagPreset
         return result;
     }
 
-    /// <summary>A selectable feature classification or brand suggestion.</summary>
+    /// <summary>Build a brand suggestion from a Name Suggestion Index entry.</summary>
     public TagPreset(TagPreset parent, string key, string value, JsonElement item)
         : this(parent, key, value, item, [], new BrandBuilder()) { }
 
@@ -98,10 +98,9 @@ public sealed partial class TagPreset
         terms = "";
     }
 
-    /// <summary>Check whether to preserve a key.</summary>
     public bool Protected(string key) => protectedKeys.Any(pattern => pattern.IsMatch(key));
 
-    /// <summary>Rank this brand for a country code.</summary>
+    /// <summary>A negative score lowers the rank without hiding the brand.</summary>
     public int RegionRank(string? country)
     {
         if (string.IsNullOrEmpty(country))
@@ -113,7 +112,7 @@ public sealed partial class TagPreset
         return include.Contains("001") ? 0 : -1;
     }
 
-    /// <summary>Rank a brand against the normalized query.</summary>
+    /// <summary>A negative score means the query did not match.</summary>
     public int BrandRank(string q, string joined, string[] parts)
     {
         if (nameKey == q || compact == joined)
@@ -200,15 +199,13 @@ public sealed class BrandIndex
     /// <summary>Category ID for brand suggestions.</summary>
     public const string Group = "nsi:brands";
 
-    /// <summary>Version of the loaded data.</summary>
     public readonly Version Version;
 
-    /// <summary>All loaded brand suggestions.</summary>
     public readonly TagPreset[] All;
     readonly Dictionary<string, List<TagPreset>> identities = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, TagPreset[]> byGeometry = new();
 
-    /// <summary>Lookup table for regional brand presets.</summary>
+    /// <summary>Match brands to iD presets using the Name Suggestion Index.</summary>
     public BrandIndex(PresetCatalog catalog, Version version, JsonElement data)
     {
         Version = version;
@@ -253,11 +250,9 @@ public sealed class BrandIndex
             byGeometry[g] = All.Where(p => p.Geometry.Contains(g)).ToArray();
     }
 
-    /// <summary>Return entries for a geometry.</summary>
     public TagPreset[] For(string geometry) => byGeometry[geometry];
 
-    // Never infer a chain from a business name alone. Class and identity must both agree.
-    /// <summary>Find the closest preset for a geometry and tag set.</summary>
+    /// <summary>Match the category and brand. Use brand:wikidata first, falling back to brand only if the ID is absent.</summary>
     public TagPreset? Match(string geometry, IReadOnlyDictionary<string, string> tags)
     {
         var identity = tags.GetValueOrDefault("brand:wikidata") ?? tags.GetValueOrDefault("brand");

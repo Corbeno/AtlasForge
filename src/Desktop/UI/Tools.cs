@@ -15,7 +15,7 @@ public sealed record ToolOptions(bool AllowOverview = false, bool PreserveSelect
 /// <summary>One primary editing tool. Keep gesture state on the tool instance.</summary>
 public interface IEditorTool
 {
-    /// <summary>Return false to block a switch. A null target means leaving for overview. FinishTool and explicit discard bypass this check.</summary>
+    /// <summary>Return false to block a switch. The target is the next tool ID, or null if no tool follows.</summary>
     bool CanLeave(Editor editor, string? target) => this is not IPendingOperation { IsPending: true };
 
     /// <summary>Prepare for input after the previous tool leaves.</summary>
@@ -78,7 +78,7 @@ partial class Editor
 
     /// <summary>Enter a registered tool if editing is available and pending input is valid.</summary>
     /// <param name="id">Name passed to PluginBuilder.Tool.</param>
-    /// <returns>True if activated. A missing tool, busy editor, overview mode, invalid input or activation error returns false.</returns>
+    /// <returns>True if activated. Only tools with AllowOverview can start in overview.</returns>
     /// <remarks>Pending tools block switches by default. Call FinishTool() to leave the tool.</remarks>
     public bool ActivateTool(string id)
     {
@@ -112,7 +112,7 @@ partial class Editor
         }
     }
 
-    /// <summary>Return to the default tool, or no tool if none was registered.</summary>
+    /// <summary>Leave without checking CanLeave. On the editable map, return to the default tool.</summary>
     /// <param name="preserveSelection">Keep the current selection when returning to the default tool.</param>
     public void FinishTool(bool preserveSelection = false)
     {

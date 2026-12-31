@@ -4,6 +4,12 @@ using Avalonia;
 namespace AtlasForge.Rendering;
 
 /// <summary>Logical pixel distances used for candidate coverage and label collisions.</summary>
+/// <param name="Guard">Pan distance before recalculating placement.</param>
+/// <param name="Coverage">Extra margin for labels anchored outside the view.</param>
+/// <param name="RepeatDistance">Minimum spacing between identical names.</param>
+/// <param name="MaxWidth">Limits collision checks only. Text still draws in full.</param>
+/// <param name="Padding">Width added after applying MaxWidth.</param>
+/// <param name="Height">Minimum reserved label height.</param>
 public sealed record LabelSpacing(
     int Guard,
     int Coverage,
@@ -13,9 +19,7 @@ public sealed record LabelSpacing(
     int Height
 );
 
-// Layout in map coordinates with a padded guard band. Panning inside it only translates text.
-// Preserve accepted object IDs when replacing a chunk, so arrivals don't displace visible names.
-/// <summary>Places readable names without overlaps. Reuse one layout across frames to keep labels stable.</summary>
+/// <summary>Reuse the layout across frames to keep visible labels stable as data arrives.</summary>
 /// <param name="eligible">Choose labels to place at the current zoom. Null allows all text. Existing markers always reserve space.</param>
 /// <param name="spacing">Placement policy in logical pixels.</param>
 public class LabelLayout(Func<Label, double, bool>? eligible = null, LabelSpacing? spacing = null)
@@ -90,7 +94,7 @@ public class LabelLayout(Func<Label, double, bool>? eligible = null, LabelSpacin
     /// <summary>Number of times the layout was recalculated, excluding cached results.</summary>
     public int Updates { get; private set; }
 
-    /// <summary>Refresh only if a changed mesh intersects the last candidate region or the view leaves its guard band.</summary>
+    /// <summary>Reuse placement for small pans at the same zoom unless nearby meshes change.</summary>
     public void Update(MapRenderer map, Func<string, Size> measure)
     {
         if (
@@ -167,7 +171,7 @@ public class LabelLayout(Func<Label, double, bool>? eligible = null, LabelSpacin
 
     void Place(Label label, double scale, Size text)
     {
-        // Use fixed global bins only to find neighbors. The decision uses actual map distances.
+        // Anchor collision boxes to the world so panning leaves them unchanged.
         var anchor = label.Position * scale;
         var background = label.Background(anchor, text);
         // A conditional symbol and its text must both fit before reserving either.

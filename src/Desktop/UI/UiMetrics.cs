@@ -1,6 +1,6 @@
 namespace AtlasForge;
 
-/// <summary>Standard editor dimensions and interaction thresholds.</summary>
+/// <summary>Editor dimensions and pointer distances use logical pixels.</summary>
 public static class UiMetrics
 {
     /// <summary>Initial width.</summary>
@@ -15,10 +15,10 @@ public static class UiMetrics
     /// <summary>Min window height.</summary>
     public const int MinWindowHeight = 640;
 
-    /// <summary>Inspector width.</summary>
+    /// <summary>Default width of the right dock.</summary>
     public const int InspectorWidth = 410;
 
-    /// <summary>Tag edit delay ms.</summary>
+    /// <summary>Pause after typing before valid tag edits apply.</summary>
     public const int TagEditDelayMs = 500;
 
     /// <summary>Inspector input font.</summary>
@@ -27,19 +27,19 @@ public static class UiMetrics
     /// <summary>Control height.</summary>
     public const int ControlHeight = 34;
 
-    /// <summary>Icon canvas.</summary>
+    /// <summary>Icon drawing size before scaling.</summary>
     public const int IconCanvas = 24;
 
     /// <summary>Icon size.</summary>
     public const int IconSize = 18;
 
-    /// <summary>Status interval ms.</summary>
+    /// <summary>Time between EditorEvent.Tick calls.</summary>
     public const int StatusIntervalMs = 500;
 
-    /// <summary>View save delay ms.</summary>
+    /// <summary>Delay after moving the camera before saving the view.</summary>
     public const int ViewSaveDelayMs = 800;
 
-    /// <summary>Merge batch size.</summary>
+    /// <summary>Features per batch when merging downloads.</summary>
     public const int MergeBatchSize = 768;
 
     /// <summary>Pick radius.</summary>
@@ -51,7 +51,7 @@ public static class UiMetrics
     /// <summary>Insert radius.</summary>
     public const int InsertRadius = 12;
 
-    /// <summary>Drag threshold.</summary>
+    /// <summary>Pointer movement needed to count as a drag.</summary>
     public const int DragThreshold = 3;
 
     /// <summary>Icon stroke.</summary>

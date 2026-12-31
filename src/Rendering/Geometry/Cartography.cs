@@ -2,13 +2,13 @@ namespace AtlasForge.Rendering;
 
 // Native stroke equivalents of the iD road, rail and water palettes.
 // See THIRD-PARTY.txt for the iD contributors' ISC notice.
-/// <summary>Default drawing style for a way. Colors use 0xRRGGBB before Mesh.Rgb packing.</summary>
+/// <summary>Line or area outline. Colors use 0xRRGGBB.</summary>
 /// <param name="Color">Center line color.</param>
 /// <param name="Width">Line width in logical pixels.</param>
 /// <param name="Casing">Color of the wider stroke behind the line.</param>
 /// <param name="Outer">Total width of the background stroke, or zero to omit it.</param>
 /// <param name="Dash">Dash length in logical pixels. Zero gives a solid line.</param>
-/// <param name="Arterial">Draw above ordinary roads.</param>
+/// <param name="Arterial">Draw the center stroke above ordinary roads.</param>
 public readonly record struct PenStyle(
     uint Color,
     float Width,

@@ -66,7 +66,7 @@ public sealed record RenderStep(
 /// <summary>Contributions collected before the map acquires its first graphics context.</summary>
 public sealed class RenderPipeline
 {
-    /// <summary>Shader definitions in registration order. Later definitions override earlier ones.</summary>
+    /// <summary>For each shader ID, startup tries the newest definition first and falls back if it fails.</summary>
     public Dictionary<string, List<ShaderSource>> Shaders { get; } = new();
 
     /// <summary>Active drawing steps keyed by their unique public IDs.</summary>

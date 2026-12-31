@@ -12,7 +12,7 @@ public interface IAreaToolFactory
 /// <summary>Customize projection, closure and tags for an area tool.</summary>
 public interface IAreaDrawing
 {
-    /// <summary>Adjust the next projected position for both preview and placement.</summary>
+    /// <summary>Moving a snapped point off its target creates a separate vertex.</summary>
     Point Project(IReadOnlyList<Feature> draft, Point candidate) => candidate;
 
     /// <summary>Optionally insert a final corner before closing.</summary>

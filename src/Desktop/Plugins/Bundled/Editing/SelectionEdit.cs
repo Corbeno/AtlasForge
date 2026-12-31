@@ -2,10 +2,9 @@ using Avalonia;
 
 namespace AtlasForge;
 
-/// <summary>Stage a selection edit against one document revision and apply it in one undo step.</summary>
+/// <summary>Stage changes to the selection as one undo step.</summary>
 public abstract class SelectionEdit(Document document, IReadOnlyList<Key> keys, bool isPreview = false)
 {
-    /// <summary>Document the command was staged against.</summary>
     protected readonly Document doc = document;
 
     /// <summary>Selected feature keys in user order.</summary>
@@ -15,13 +14,12 @@ public abstract class SelectionEdit(Document document, IReadOnlyList<Key> keys, 
     protected readonly bool preview = isPreview;
     readonly long revision = document.Revision;
 
-    /// <summary>Stage removal of a current feature.</summary>
+    /// <summary>Get can still read the feature until Apply deletes it.</summary>
     protected void Remove(Feature original) => removed[original.Key] = original;
 
-    /// <summary>Check if the feature has already been updated in this edit.</summary>
+    /// <summary>True for additions and replacements. Deletion alone does not count.</summary>
     protected bool IsStaged(Key key) => updates.ContainsKey(key);
 
-    // Previews must not consume IDs or change document history.
     long temporary = long.MinValue;
 
     /// <summary>Create a node within map bounds. Stage it with Put.</summary>
@@ -36,7 +34,6 @@ public abstract class SelectionEdit(Document document, IReadOnlyList<Key> keys, 
     protected Feature NewWay(long[] ids) =>
         preview ? new(new(Kind.Way, temporary++), 0, default, ids, null) : doc.Way(ids, false);
 
-    /// <summary>True when the edit contains updates or removals.</summary>
     public bool HasChanges => updates.Count != 0 || removed.Count != 0;
     readonly Dictionary<Key, Feature> updates = new();
     readonly Dictionary<Key, Feature> removed = new();
@@ -56,7 +53,7 @@ public abstract class SelectionEdit(Document document, IReadOnlyList<Key> keys, 
     /// <summary>Resolve the selection against the staged geometry.</summary>
     protected Feature[] Selected() => Keys.Select(Get).ToArray();
 
-    /// <summary>Load the parent ways of a node.</summary>
+    /// <summary>Use the original parent list but return the staged version of each way.</summary>
     protected Feature[] Ways(Key node) =>
         doc.Users(node).Where(k => k.Type == Kind.Way).Select(Get).ToArray();
 
@@ -87,14 +84,14 @@ public abstract class SelectionEdit(Document document, IReadOnlyList<Key> keys, 
             .DistinctBy(f => f.Key)
             .ToArray();
 
-    /// <summary>Apply a transformation to the selected node positions.</summary>
+    /// <summary>Move shared nodes only once.</summary>
     protected void Transform(Func<Point[], Point[]> transform)
     {
         var nodes = Nodes();
         Position(nodes, transform(nodes.Select(f => f.Position).ToArray()));
     }
 
-    /// <summary>Stage valid changes to corresponding node positions.</summary>
+    /// <summary>Supply world positions in the same order as the nodes.</summary>
     protected void Position(Feature[] nodes, Point[] positions)
     {
         for (int i = 0; i < nodes.Length; i++)
@@ -125,7 +122,6 @@ public abstract class SelectionEdit(Document document, IReadOnlyList<Key> keys, 
     protected IEnumerable<Feature> ParentWays(IEnumerable<Feature> nodes) =>
         nodes.SelectMany(n => doc.Users(n.Key)).Where(k => k.Type == Kind.Way).Distinct().Select(Get);
 
-    /// <summary>Require and return one selected way.</summary>
     protected Feature SingleWay()
     {
         if (Keys.Count != 1 || Keys[0].Type != Kind.Way)
@@ -136,7 +132,7 @@ public abstract class SelectionEdit(Document document, IReadOnlyList<Key> keys, 
     /// <summary>Resolve a way to its staged node positions.</summary>
     protected Point[] Path(Feature way) => way.Nodes.Select(id => Node(id).Position).ToArray();
 
-    /// <summary>Return the nearest point on the path and its one-based segment index.</summary>
+    /// <summary>Return the nearest point and the index of the next vertex, or zero for no segment.</summary>
     public static (int Index, Point Point, double Distance) Nearest(IReadOnlyList<Point> points, Point p)
     {
         var best = double.PositiveInfinity;
@@ -197,7 +193,7 @@ public abstract class SelectionEdit(Document document, IReadOnlyList<Key> keys, 
         return items;
     }
 
-    /// <summary>Validate the relation against staged member geometry.</summary>
+    /// <summary>Check rings and turn restrictions against staged geometry.</summary>
     protected void ValidateParent(Feature relation)
     {
         var items = MemberGeometry(relation);
@@ -234,7 +230,7 @@ public abstract class SelectionEdit(Document document, IReadOnlyList<Key> keys, 
         }
     }
 
-    /// <summary>Remove unused vertices unless another feature or a tag requires them.</summary>
+    /// <summary>Reject edits that discard shared or tagged vertices. Remove other unused vertices.</summary>
     protected void RetireVertices(Feature original, IEnumerable<long> retained)
     {
         foreach (var id in original.Nodes.Except(retained))

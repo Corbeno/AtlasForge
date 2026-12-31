@@ -4,7 +4,7 @@ using Silk.NET.OpenGLES;
 
 namespace AtlasForge;
 
-// One screen-space batch across all visible cells, including their shared edges.
+// Check spacing across cell boundaries so nearby nodes do not overlap.
 internal sealed class AdaptiveNodes
 {
     public float SizeScale { get; private set; }

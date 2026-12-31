@@ -42,7 +42,7 @@ partial class Editor
 
     async Task FinishImports()
     {
-        // LoadDocumentAsync delivers failures to the caller. Only wait for resource ownership here.
+        // Wait for imports to finish using plugin rules before shutting down plugins.
         await Task.WhenAll(imports).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
@@ -104,11 +104,11 @@ partial class Editor
         Close();
     }
 
-    /// <summary>Replaces the current document without asking to save it. Check Unsaved first.</summary>
+    /// <summary>Replace the document without prompting. Use MayDiscard to ask first.</summary>
     /// <param name="doc">Document to display. Its own undo history becomes active.</param>
     /// <param name="name">Document name to show in the window title.</param>
-    /// <param name="download">True to enable live map downloads when the live plugin is active. Use false for local files.</param>
-    /// <remarks>DocumentReplaced runs after clearing selection and the previous tool, before activating the default tool.</remarks>
+    /// <param name="download">Pass false for local files or true for a live map.</param>
+    /// <remarks>DocumentReplaced runs after selection clears and before the next tool starts.</remarks>
     public void Replace(Document doc, string name, bool download)
     {
         IsLocal = !download;

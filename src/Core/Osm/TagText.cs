@@ -3,11 +3,10 @@ using Tags = System.Collections.Generic.Dictionary<string, string>;
 
 namespace AtlasForge.Core;
 
-// One key=value per line. Escape embedded line breaks and key delimiters for lossless copy/paste.
-/// <summary>Convert between OSM tags and a multiline editor draft.</summary>
+/// <summary>One tag per line. The first unescaped equals sign separates key and value.</summary>
 public static class TagText
 {
-    /// <summary>Write one escaped key-value pair per line.</summary>
+    /// <summary>Write one escaped pair per line, sorted by key.</summary>
     public static string Format(IReadOnlyDictionary<string, string> tags) =>
         string.Join(
             Environment.NewLine,
@@ -46,7 +45,7 @@ public static class TagText
         return result.ToString();
     }
 
-    /// <summary>Parse a draft and return the first validation error, if any.</summary>
+    /// <summary>Trim keys but preserve whitespace in values. Reject duplicate keys.</summary>
     /// <param name="text">One key=value pair per line. Blank lines are ignored.</param>
     /// <param name="tags">Parsed pairs. Only use this dictionary when the method returns null.</param>
     /// <returns>Null on success or a message identifying the first invalid line.</returns>

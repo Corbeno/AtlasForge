@@ -54,16 +54,16 @@ public enum UiSlot
     StatusLeft,
 }
 
-/// <summary>Points in the life of an editor window when your plugin can run code.</summary>
+/// <summary>The editor raises Starting, Ready, Opening and Opened in that order.</summary>
 public enum EditorEvent
 {
-    /// <summary>The map exists. Set up rendering here before AtlasForge builds the window layout.</summary>
+    /// <summary>The map and document exist. The window layout is available at Ready.</summary>
     Starting,
 
     /// <summary>Choose the initial camera before the first view refresh.</summary>
     Opening,
 
-    /// <summary>The user changed the camera and requested persistence.</summary>
+    /// <summary>Editor.View requested that plugins save the camera position.</summary>
     RememberView,
 
     /// <summary>Flush pending preferences before restarting.</summary>
@@ -81,16 +81,16 @@ public enum EditorEvent
     /// <summary>The camera or map size was refreshed. This can run many times while panning.</summary>
     ViewChanged,
 
-    /// <summary>Editor.Doc now points to a new document. The old selection may still be present.</summary>
+    /// <summary>The new document is active. Selection is empty and no tool is active yet.</summary>
     DocumentReplaced,
 
-    /// <summary>The editor refreshed map data. Read Editor.Doc for the current state or use OnDocumentChanged for the exact edits.</summary>
+    /// <summary>The map refreshed. Use OnDocumentChanged to see individual changes.</summary>
     DocumentChanged,
 
     /// <summary>A full save updated the baseline for unsaved changes.</summary>
     DocumentSaved,
 
-    /// <summary>The editor refreshed its selection. Editor.Selected is null when nothing is selected.</summary>
+    /// <summary>The selection refreshed. This also fires when the same feature is selected again.</summary>
     SelectionChanged,
 
     /// <summary>The active tool changed. Read Editor.ActiveTool for its ID.</summary>
@@ -114,7 +114,7 @@ public enum EditorEvent
     /// <summary>The camera switched between the tile overview and editable map.</summary>
     OverviewChanged,
 
-    /// <summary>After entering a task or returning to Standard.</summary>
+    /// <summary>The mapping mode changed. ActiveMode is null for Standard.</summary>
     ModeChanged,
 }
 
@@ -251,7 +251,7 @@ public sealed partial class PluginBuilder
     public string DataDirectory { get; }
     internal Func<string, Stream?>? AssetReader { get; init; }
 
-    /// <summary>Open a read-only stream under the package assets directory, or null if missing. Dispose after reading.</summary>
+    /// <summary>Read an asset bundled with an .afplugin package.</summary>
     /// <param name="path">Path relative to assets/, for example styles/roads.json. Use forward slashes.</param>
     /// <returns>A new stream to dispose after reading, or null for an absent asset or standalone DLL.</returns>
     public Stream? OpenAsset(string path) => AssetReader?.Invoke("assets/" + path);
@@ -291,10 +291,10 @@ public sealed partial class PluginBuilder
     /// <param name="id">Exact pass ID, for example fill. This has no effect on later registrations.</param>
     public void RemoveRenderPass(string id) => Passes[id] = null;
 
-    /// <summary>Supply editable data. The last registration wins. Use Closed to release resources.</summary>
+    /// <summary>Supply editable data. Users can switch providers in View.</summary>
     public void DataSource(IDataSource source) => Service<IDataSource>(source);
 
-    /// <summary>Supply the overview map and its zoom policy.</summary>
+    /// <summary>Supply overview tiles and choose when they replace editable features.</summary>
     public void TileSource(ITileSource source) => Service<ITileSource>(source);
 
     internal readonly Dictionary<string, (int Order, Func<Shape, FeatureStyle, FeatureStyle> Apply)?> Styles =
@@ -353,7 +353,7 @@ public sealed partial class PluginBuilder
     /// <remarks>The editor follows document replacements for you. Use EditorEvent.DocumentReplaced to detect the switch itself.</remarks>
     public void OnDocumentChanged(Action<Editor, DocumentChange> run) => Changes.Add(run);
 
-    /// <summary>Start on the UI thread. The token is cancelled on replacement, close or caller cancellation.</summary>
+    /// <summary>Run on the UI thread. The token covers document replacement, window close and caller cancellation.</summary>
     /// <param name="id">Case-sensitive name for Editor.RunAsync. Reusing a name replaces the command.</param>
     /// <param name="run">Return the task for the whole action. Check the token before applying results after a wait.</param>
     /// <param name="shortcut">Optional key binding. A replacement must supply a binding to keep the shortcut.</param>
