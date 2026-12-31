@@ -255,6 +255,36 @@ partial class SmokeEditor
                 < 0.01,
             "Drag node"
         );
+        await CheckPinDrag();
+    }
+
+    async Task CheckPinDrag()
+    {
+        var node = Doc.Items.Values.Single();
+        var zoom = Camera.Zoom;
+        Camera.Zoom = 19;
+        Camera.Center = node.Position;
+        View(false);
+        Commit([node with { Tags = new Dictionary<string, string> { ["amenity"] = "bench" } }], node.Key);
+        Select(null);
+        var grab = Camera.Screen(node.Position) - new Point(0, 15);
+        using var bitmap = new RenderTargetBitmap(new((int)Camera.Size.Width, (int)Camera.Size.Height));
+        for (int i = 0; i < 60 && PickOverlay(grab) != node.Key; i++)
+        {
+            await Task.Delay(25);
+            bitmap.Render(Surface);
+        }
+        Test(PickOverlay(grab) == node.Key, "Bench icon is pickable above its node");
+        var delta = new Point(52, 32);
+        Click(grab, drag: grab + delta);
+        var moved = Doc.Find(node.Key)!.Position;
+        Test(Selected == node.Key && (Camera.Screen(moved) - Camera.Screen(node.Position) - delta).ToVector().Length < 0.01, "Dragging the bubble preserves the grab offset");
+        Run("Undo");
+        Test(Doc.Find(node.Key)!.Position == node.Position, "Undo bubble drag");
+        Run("Undo");
+        Camera.Zoom = zoom;
+        View(false);
+        Program.Log("Node bubble drag, grab offset and undo passed.");
     }
 
     async Task ExerciseAreaTags(Rect canvas)

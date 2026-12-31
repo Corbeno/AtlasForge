@@ -292,9 +292,12 @@ public sealed partial class EditingPlugin : IAtlasPlugin, ISnappingService, IAre
             && editor.Doc.Find(key) is { } target
         )
         {
-            selectOnly = true;
             if (editor.Doc.Index.Shapes.TryGetValue(key, out var shape))
+            {
+                selectOnly = key.Type != Kind.Node;
                 return shape;
+            }
+            selectOnly = true;
             var point = editor.Camera.World(position);
             return new(target, [point], new Rect(point, default(Size)));
         }

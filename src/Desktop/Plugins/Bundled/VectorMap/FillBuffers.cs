@@ -8,10 +8,11 @@ namespace AtlasForge;
 // arrays, so a copy drops the buffers and follows the plain Mesh upload path.
 internal sealed record PreparedMesh : Mesh
 {
+    internal NodeIcon[] Icons { get; init; } = [];
     internal FillBuffers? Buffers { get; }
 
     private PreparedMesh(PreparedMesh source)
-        : base(source) { }
+        : base(source) => Icons = source.Icons;
 
     internal PreparedMesh(Cell cell, Mesh source)
         : base(source) => Buffers = FillBuffers.Build(cell, source);

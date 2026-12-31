@@ -1011,6 +1011,7 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
         if (expected.Count == 0 || !expected.SetEquals(Selection))
             throw new Exception("Local tag search returned the wrong buildings.");
         Program.Log($"Ctrl+F selected all {Selection.Count} matching buildings.");
+        CheckNodeIcons();
         CheckSelectionOverlay();
         Select(null);
     }
@@ -1189,6 +1190,40 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
             throw new Exception("A later download changed the manual selection.");
         Select(null);
         Program.Log("Keep searching continued on automatic matches and stopped on manual selection changes.");
+    }
+
+    static void CheckNodeIcons()
+    {
+        var icons = new NodeIcons(() => null);
+        var symbols = typeof(NodeIcons)
+            .Assembly.GetManifestResourceNames()
+            .Where(n =>
+                n.StartsWith("AtlasForge.Icons.", StringComparison.Ordinal)
+                && n.EndsWith(".svg", StringComparison.Ordinal)
+            )
+            .Order()
+            .ToArray();
+        using var bitmap = new RenderTargetBitmap(new(320, 40 * ((symbols.Length + 7) / 8)));
+        using (var dc = bitmap.CreateDrawingContext())
+        {
+            dc.DrawRectangle(AtlasForge.Theme.Deep, null, new Rect(bitmap.Size));
+            for (int i = 0; i < symbols.Length; i++)
+            {
+                var anchor = new Point(20 + i % 8 * 40, 32 + i / 8 * 40);
+                var key = Key.N(i);
+                if (
+                    !icons.Place(key, anchor)
+                    || icons.Place(Key.N(-1), anchor + new Point(4, 9))
+                    || icons.Hit(anchor - new Point(0, 15)) != key
+                    || icons.Hit(anchor - new Point(0, 3)) != key
+                    || icons.Hit(anchor + new Point(0, 3)) != null
+                )
+                    throw new Exception("Node pin placement or picking failed.");
+                icons.DrawPin(dc, symbols[i]["AtlasForge.Icons.".Length..^4], anchor, i == 0);
+            }
+        }
+        bitmap.Save("node-icons.png");
+        Program.Log($"Rendered and hit tested {symbols.Length} node icons.");
     }
 
     void CheckSelectionOverlay()

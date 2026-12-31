@@ -21,6 +21,79 @@ public class NodeDisplayTests
         }
     }
 
+    [Theory]
+    [InlineData("natural", "tree", "roentgen-tree")]
+    [InlineData("leisure", "picnic_table", "maki-picnic-site")]
+    [InlineData("amenity", "bench", "temaki-bench")]
+    [InlineData("shop", "supermarket", "maki-grocery")]
+    public void StandalonePointsKeepFallbackGeometryAndReservePinSpace(
+        string tag,
+        string value,
+        string symbol
+    )
+    {
+        var node = new Feature(Key.N(1), 1, default, [], new() { [tag] = value, ["name"] = "Example" });
+        Shape shape = new(node, [default], default);
+        var mesh = Assert.IsType<PreparedMesh>(
+            NodeIcons.Build(default, [shape], s => Cartography.Default(s, default), [])
+        );
+        Assert.Equal(new NodeIcon(node.Key, default, symbol, 0), Assert.Single(mesh.Icons));
+        Assert.Contains(
+            $"AtlasForge.Icons.{symbol}.svg",
+            typeof(NodeIcon).Assembly.GetManifestResourceNames()
+        );
+        Assert.Single(mesh.Lines);
+        var label = Assert.Single(mesh.Labels);
+        Assert.True(label.Background(default, new(36, 16)).Bottom < -24);
+        var other = new Feature(Key.N(2), 1, default, [], new() { ["name"] = "Other" });
+        var plain = Assert.IsType<PreparedMesh>(
+            NodeIcons.Build(
+                default,
+                [new(node, [default], default, 1), new(other, [default], default)],
+                s => Cartography.Default(s, default),
+                []
+            )
+        );
+        Assert.Empty(plain.Icons);
+        Assert.Single(plain.Lines);
+    }
+
+    [Fact]
+    public void OnlyPlacedPinsReplaceTheirOwnDots()
+    {
+        static Shape Node(long id, double x, string amenity)
+        {
+            var position = new Point(x, 10);
+            var feature = new Feature(Key.N(id), 1, position, [], new() { ["amenity"] = amenity });
+            return new(feature, [position], new Rect(position, default(Size)));
+        }
+        var mesh = NodeIcons.Build(
+            default,
+            [Node(1, 1, "other"), Node(2, 10, "bench"), Node(3, 11, "cafe")],
+            s => Cartography.Default(s, default),
+            []
+        );
+        Dictionary<Cell, Mesh> scene = new() { [default] = mesh };
+        var camera = new Camera
+        {
+            Center = new(10, 10),
+            Size = new(400, 300),
+            Zoom = 18,
+        };
+        var icons = new NodeIcons(() => null);
+        icons.Arrange(camera, scene, true);
+        Assert.False(icons.ReplacesDot(default, 0));
+        Assert.True(icons.ReplacesDot(default, 1));
+        Assert.False(icons.ReplacesDot(default, 2));
+        camera.Zoom = 21;
+        icons.Arrange(camera, scene, true);
+        Assert.True(icons.ReplacesDot(default, 1));
+        Assert.True(icons.ReplacesDot(default, 2));
+        icons.Arrange(camera, scene, false);
+        Assert.False(icons.ReplacesDot(default, 1));
+        Assert.False(icons.ReplacesDot(default, 2));
+    }
+
     [Fact]
     public void AdaptiveDetailIncreasesAcrossEditingZooms()
     {

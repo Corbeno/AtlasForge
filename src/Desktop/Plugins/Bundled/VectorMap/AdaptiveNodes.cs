@@ -30,6 +30,13 @@ internal sealed class AdaptiveNodes
 
     public void Add(Stroke stroke, float x, float y)
     {
+        if (spacing == 0)
+        {
+            points.Add(stroke with { X = x, Y = y, X2 = x, Y2 = y });
+            if (stroke.Dash == -1)
+                VertexCount++;
+            return;
+        }
         int col = (int)Math.Floor(x / Bucket);
         int row = (int)Math.Floor(y / Bucket);
         float nearest = Bucket * Bucket;
@@ -48,7 +55,7 @@ internal sealed class AdaptiveNodes
 
         // Fade in over the last fifth of the spacing interval. Point strokes
         // have no dash phase, so a negative phase carries the fade to line.frag.
-        var visibility = spacing > 0 ? Math.Clamp((MathF.Sqrt(nearest) / spacing - 0.8f) * 5, 0, 1) : 1;
+        var visibility = Math.Clamp((MathF.Sqrt(nearest) / spacing - 0.8f) * 5, 0, 1);
         next.Add(heads.GetValueOrDefault((col, row), -1));
         heads[(col, row)] = points.Count;
         points.Add(stroke with { X = x, Y = y, X2 = x, Y2 = y, Distance = (1 - fade) * visibility - 1 });

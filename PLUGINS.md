@@ -775,7 +775,7 @@ See [FilesPlugin](src/Desktop/Plugins/Bundled/Files/FilesPlugin.cs) for file pic
 
 A mesh contains the geometry and labels for one square of the map, called a cell. Keep `Label.Position` at the feature anchor. Pass the unpadded text size to `LabelLayout.Update` through its measurement callback. Use `label.Background(camera.Screen(label.Position), textSize)` to draw at the same location the layout checked.
 
-Choose `FeatureStyle.Marker` in a `MapStyle` rule. `LabelMarker.None` centers text at the anchor. `Existing` protects a symbol drawn by another layer even if the label loses a collision. `Overlay` asks Display to draw a selectable dot only when the label fits. `Mesh.Build` copies the marker mode, half of `Size` and `LabelGap` into `Label.Marker`, `MarkerRadius` and `Gap` in logical pixels. VectorMap uses existing symbols for nodes, ten-pixel overlay dots for areas and a four-pixel gap above both.
+Choose `FeatureStyle.Marker` in a `MapStyle` rule. `LabelMarker.None` centers text at the anchor. `Existing` protects a symbol drawn by another layer even if the label loses a collision. `Overlay` asks Display to draw a selectable dot only when the label fits. `Mesh.Build` copies the marker mode, half of `Size` and `LabelGap` into `Label.Marker`, `MarkerRadius` and `Gap` in logical pixels. VectorMap uses existing symbols for nodes, ten-pixel overlay dots for areas and a four-pixel gap above both. Its mesh builder increases the gap for standalone nodes with pins. The `vector.icons` overlay draws and hit-tests those pins independently of text.
 
 This rule adds a dot to named ferry routes using the bundled Display plugin.
 
@@ -861,7 +861,7 @@ plugin.Overlay("review.marker", 350, (e, dc) =>
 });
 ```
 
-Lower orders draw first. The defaults are `vector.relations` at 150, `editing.selection` at 175, `display.labels` at 200, `editing.draft` at 400 and `navigation.scale` at 500. This keeps map labels above hover and selection highlights. Reuse an ID to replace a layer or call `plugin.RemoveOverlay(id)`.
+Lower orders draw first. The defaults are `vector.relations` at 150, `editing.selection` at 175, `vector.icons` at 185, `display.labels` at 200, `editing.draft` at 400 and `navigation.scale` at 500. Node pins and labels draw above hover and selection highlights. Reuse an ID to replace a layer or call `plugin.RemoveOverlay(id)`.
 
 Pass an optional `pick` callback to `Overlay` or `RegisterOverlay` to make a decoration selectable. Return a feature key only where the decoration is visible. Return null to let lower layers respond. Replacing, removing or disposing the overlay also removes its hit test. Tools can call `editor.PickOverlay(position)` to query in reverse drawing order, optionally filtering by `Kind`. Editing checks overlays before geometry in Select mode and keeps snapping independent.
 

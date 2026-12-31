@@ -2,7 +2,8 @@ using Silk.NET.OpenGLES;
 
 namespace AtlasForge;
 
-internal sealed class StrokePass(Func<IVertexDisplay?> nodes, Func<MeshLayer[]> extra) : VectorPass
+internal sealed class StrokePass(Func<IVertexDisplay?> nodes, Func<MeshLayer[]> extra, NodeIcons icons)
+    : VectorPass
 {
     readonly AdaptiveNodes adaptive = new();
     uint pointBuffer;
@@ -41,6 +42,8 @@ internal sealed class StrokePass(Func<IVertexDisplay?> nodes, Func<MeshLayer[]> 
                     var point = mesh.Lines[i];
                     if ((point.Width >= threshold) != large)
                         continue;
+                    if (layer == StrokeLayer.TaggedPoint && icons.ReplacesDot(cell, i - mesh.Starts[index]))
+                        continue;
                     float x = (float)origin.X + point.X * scale;
                     float y = (float)origin.Y + point.Y * scale;
                     if (x >= -16 && x <= Camera.Size.Width + 16 && y >= -16 && y <= Camera.Size.Height + 16)
@@ -48,8 +51,11 @@ internal sealed class StrokePass(Func<IVertexDisplay?> nodes, Func<MeshLayer[]> 
                 }
             }
         }
-        Collect(StrokeLayer.Vertex, RenderMetrics.SharedVertexWidth, true);
-        Collect(StrokeLayer.Vertex, RenderMetrics.SharedVertexWidth, false);
+        if (detail < 1)
+        {
+            Collect(StrokeLayer.Vertex, RenderMetrics.SharedVertexWidth, true);
+            Collect(StrokeLayer.Vertex, RenderMetrics.SharedVertexWidth, false);
+        }
         Collect(StrokeLayer.TaggedPoint, RenderMetrics.AmenityWidth, true);
         Collect(StrokeLayer.TaggedPoint, RenderMetrics.AmenityWidth, false);
         if (adaptive.Points.Count == 0)
@@ -81,7 +87,8 @@ internal sealed class StrokePass(Func<IVertexDisplay?> nodes, Func<MeshLayer[]> 
         var display = nodes();
         var detail = display == null ? 1d : display.NodeDetail(Camera.Zoom);
         bool thin = detail is < 1 && Camera.Zoom >= Camera.EditingZoom;
-        if (thin)
+        bool batchPoints = icons.Update(map) || thin;
+        if (batchPoints)
         {
             var key = (
                 map.Revision,
@@ -110,7 +117,7 @@ internal sealed class StrokePass(Func<IVertexDisplay?> nodes, Func<MeshLayer[]> 
             {
                 if (detail == null)
                     continue;
-                if (thin)
+                if (thin || (batchPoints && layer == (int)StrokeLayer.TaggedPoint))
                 {
                     bool vertex = layer == (int)StrokeLayer.Vertex;
                     int first = vertex ? 0 : adaptive.VertexCount;
