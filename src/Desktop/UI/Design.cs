@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -109,9 +110,12 @@ public static class Ui
     /// <param name="name">Shared name such as home, or an icon returned by PluginBuilder.Icon.</param>
     /// <param name="color">Stroke brush. Defaults to Theme.Text.</param>
     /// <param name="size">Width and height in device-independent pixels.</param>
-    public static Control Icon(UiIcon name, IBrush? color = null, int size = UiMetrics.IconSize)
+    public static Control Icon(UiIcon name, IBrush? color = null, int size = UiMetrics.IconSize) =>
+        Icon(name, color, size, out _);
+
+    static Control Icon(UiIcon name, IBrush? color, int size, out Path path)
     {
-        var path = new Path
+        path = new Path
         {
             Data = name.Geometry(),
             Stroke = color ?? Text,
@@ -128,6 +132,30 @@ public static class Ui
             Height = size,
             VerticalAlignment = VerticalAlignment.Center,
         };
+    }
+
+    internal static Button FavoriteButton(string label, bool favorite, IBrush accent, Action<bool> changed)
+    {
+        var button = Btn("", null, flat: true);
+        button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        button.Padding = new(7);
+        button.Content = Icon("star", Muted, UiMetrics.IconSize, out var star);
+        void Update()
+        {
+            star.Stroke = favorite ? accent : Muted;
+            star.Fill = favorite ? accent : null;
+            var tip = favorite ? $"Remove {label} from favorites" : $"Add {label} to favorites";
+            ToolTip.SetTip(button, tip);
+            AutomationProperties.SetName(button, tip);
+        }
+        Update();
+        button.Click += (_, _) =>
+        {
+            favorite = !favorite;
+            Update();
+            changed(favorite);
+        };
+        return button;
     }
 
     /// <summary>Creates a button whose tooltip tracks the current shortcut.</summary>

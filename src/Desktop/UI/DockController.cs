@@ -141,6 +141,10 @@ internal sealed partial class DockController
             detach.IsVisible = !floating.TryGetValue(id, out var host) || host.Strip.ItemCount > 1;
         detach.Click += (_, _) => PopOut(id);
         tab.ContextMenu.Items.Add(detach);
+        var reset = new MenuItem { Header = "Reset panel layout" };
+        reset.Click += (_, _) => ResetDocks();
+        tab.ContextMenu.Items.Add(new Separator());
+        tab.ContextMenu.Items.Add(reset);
         if (close != null)
         {
             tip ??= "Close " + title;

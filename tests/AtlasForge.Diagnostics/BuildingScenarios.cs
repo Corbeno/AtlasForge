@@ -14,13 +14,50 @@ partial class SmokeEditor
         modesMenu.ShowAt(selector);
         await Task.Delay(100);
         CaptureMenu(modesMenu, "modes.png");
-        var like = ((Control)modesMenu.Content!)
-            .GetVisualDescendants()
-            .OfType<Button>()
-            .Single(b => ToolTip.GetTip(b) as string == "Add favorite");
-        like.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        void Click(Button button) =>
+            button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        void Toggle(string tip)
+        {
+            Click(
+                ((Control)modesMenu.Content!)
+                    .GetVisualDescendants()
+                    .OfType<Button>()
+                    .Single(b => ToolTip.GetTip(b) as string == tip)
+            );
+            UpdateLayout();
+            Test(modesMenu.IsOpen, "Keep mode menu open when changing favorites");
+        }
+        Toggle("Add Standard to favorites");
+        Toggle("Add Buildings to favorites");
+        Test(
+            Preferences.Get("editor.favoriteModes", Array.Empty<string?>()).Contains(null),
+            "Save Standard favorite"
+        );
+        CaptureMenu(modesMenu, "modes-starred.png");
+        modesMenu.Hide();
+        Click(WithTip("Buildings"));
         UpdateLayout();
-        WithTip("Buildings").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Test(ActiveMode?.Id == "buildings.trace", "Switch away from starred Standard");
+        CaptureToolbar(
+            WithTip("Choose mode").GetVisualAncestors().OfType<WrapPanel>().First(),
+            "quick-switch.png"
+        );
+        Click(WithTip("Standard"));
+        Test(ActiveMode == null, "Return to Standard from favorite");
+        UpdateLayout();
+        selector = WithTip("Choose mode");
+        modesMenu = (Flyout)selector.Flyout!;
+        modesMenu.ShowAt(selector);
+        await Task.Delay(100);
+        Toggle("Remove Standard from favorites");
+        Test(
+            Preferences
+                .Get("editor.favoriteModes", Array.Empty<string?>())
+                .SequenceEqual(["buildings.trace"]),
+            "Remove only Standard favorite"
+        );
+        modesMenu.Hide();
+        Click(WithTip("Buildings"));
         Test(ActiveTool == "buildings.rectangle", "Enter Buildings from favorite");
         UpdateLayout();
         var picker = WithTip("Building type and tags");

@@ -218,7 +218,7 @@ public class PluginTests : IDisposable
     [InlineData("changes", UiSlot.Status, null)]
     [InlineData("live", UiSlot.HeaderRight, "Live")]
     [InlineData("navigation", UiSlot.Map, "World")]
-    [InlineData("search", UiSlot.ViewMenu, "search.local")]
+    [InlineData("search", UiSlot.HeaderLeft, "search.local")]
     [InlineData("search", UiSlot.HeaderLeft, "search.open")]
     [InlineData("editing", UiSlot.Tools, "Point")]
     [InlineData("editing", UiSlot.Status, "Point")]

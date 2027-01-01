@@ -21,8 +21,7 @@ partial class Editor
         var right = Row(6);
         plugins.Populate(UiSlot.HeaderRight, right, this);
         if (
-            plugins.Resolve(p => p.Docks).Any()
-            || plugins.Has(UiSlot.ViewMenu)
+            plugins.Has(UiSlot.ViewMenu)
             || Layers.Count > 0
             || GetServices<IDataSource>().Count > 1
             || GetServices<ITileSource>().Count > 1

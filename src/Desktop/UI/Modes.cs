@@ -1,5 +1,7 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using static AtlasForge.Ui;
 using Palette = AtlasForge.Theme;
 
@@ -10,7 +12,7 @@ partial class Editor
     ModeSession? modeSession;
     bool switchingMode;
     readonly WrapPanel modeButtons = new();
-    HashSet<string> favorites = [];
+    HashSet<string?> favorites = [];
 
     /// <summary>Registered mapping modes. Standard is available separately.</summary>
     public IEnumerable<EditorMode> Modes => plugins.Modes.Select(m => m.Mode);
@@ -83,121 +85,126 @@ partial class Editor
     {
         if (!Modes.Any())
             return;
-        favorites = Preferences.Get("editor.favoriteModes", Array.Empty<string>()).ToHashSet();
+        favorites = Preferences.Get("editor.favoriteModes", Array.Empty<string?>()).ToHashSet();
         RefreshModes();
     }
 
     void RefreshModes()
     {
         modeButtons.Children.Clear();
-        var select = Btn(
-            ActiveMode?.Name ?? "Standard",
-            null,
-            ActiveMode?.Icon ?? "layers",
-            "Choose mode",
-            flat: true
-        );
-        ((StackPanel)select.Content!).Children.Add(Icon("chevron", Palette.Muted, 14));
+        var available = Modes.Prepend<EditorMode?>(null).ToArray();
+        if (available.Length == 1)
+            return;
+
+        var select = Btn("", null, tip: "Choose mode", flat: true);
+        var name = ActiveMode?.Name ?? "Standard";
+        var title = T(name, bold: true);
+        title.MaxWidth = 150;
+        var chevron = Icon("chevron", Palette.Muted, 14);
+        select.Content = Row(7, Icon(ActiveMode?.Icon ?? "layers"), title, chevron);
+        AutomationProperties.SetName(select, $"Choose mode, {name}");
         var menu = new Flyout
         {
             Placement = PlacementMode.BottomEdgeAlignedLeft,
             FlyoutPresenterClasses = { "atlas-menu" },
         };
         select.Flyout = menu;
-        select.MaxWidth = 225;
-        modeButtons.Children.Add(select);
-        var available = Modes.ToArray();
-        foreach (var mode in available.Where(m => favorites.Contains(m.Id)))
+        menu.Opened += (_, _) => select.Background = Palette.ActiveTool;
+        menu.Closed += (_, _) => select.Background = Brushes.Transparent;
+        var strip = new WrapPanel { Children = { select } };
+        modeButtons.Children.Add(Card(strip, Palette.Base, 2, 8));
+        RefreshShortcuts();
+
+        void RefreshShortcuts()
         {
-            var quick = Btn("", () => Switch(mode.Id), mode.Icon, mode.Name, flat: true);
-            if (ActiveMode == mode)
-                quick.Background = Palette.ActiveTool;
-            modeButtons.Children.Add(quick);
+            // Keep the flyout anchor attached while a star is toggled.
+            strip.Children.RemoveRange(1, strip.Children.Count - 1);
+            foreach (var mode in available)
+            {
+                if (!favorites.Contains(mode?.Id))
+                    continue;
+                var label = mode?.Name ?? "Standard";
+                var quick = Btn("", () => Switch(mode), tip: label, flat: true);
+                AutomationProperties.SetName(quick, label);
+                var active = mode == ActiveMode;
+                quick.Content = Icon(mode?.Icon ?? "layers", active ? Palette.Mint : Palette.Text);
+                if (active)
+                    quick.Background = Palette.ActiveTool;
+                strip.Children.Add(strip.Children.Count == 1 ? Row(0, Rule(vertical: true), quick) : quick);
+            }
         }
-        void Switch(string? id)
+
+        void Switch(EditorMode? mode)
         {
             menu.Hide();
-            if (!ActivateMode(id))
+            if (!ActivateMode(mode?.Id))
                 _ = Alert(
                     "Cannot switch mode",
                     "Finish or cancel the current operation and check pending edits."
                 );
         }
+
         var search = Field("Search modes");
         var results = Col(2);
-        void Option(EditorMode? mode)
-        {
-            var selected = mode == ActiveMode;
-            var ink = selected ? Palette.Mint : Palette.Text;
-            var label = T(mode?.Name ?? "Standard", color: ink, bold: true);
-            label.Margin = new(9, 0);
-            var choose = Btn("", () => Switch(mode?.Id), tip: mode?.Description, flat: true);
-            choose.HorizontalAlignment = HorizontalAlignment.Stretch;
-            choose.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            choose.Content = Columns(
-                "Auto,*,Auto",
-                Icon(mode?.Icon ?? "layers", ink),
-                label,
-                selected ? Icon("check", ink, 15) : new Border()
-            );
-            Control favorite = new Border();
-            if (mode != null)
-            {
-                var liked = favorites.Contains(mode.Id);
-                var like = Btn(
-                    "",
-                    () =>
-                    {
-                        if (!favorites.Remove(mode.Id))
-                            favorites.Add(mode.Id);
-                        SetPreference("editor.favoriteModes", favorites.ToArray());
-                        menu.Hide();
-                        RefreshModes();
-                    },
-                    tip: liked ? "Remove favorite" : "Add favorite",
-                    flat: true
-                );
-                like.Content = T(liked ? "♥" : "♡", 19, liked ? Palette.Mint : Palette.Muted);
-                like.HorizontalAlignment = HorizontalAlignment.Stretch;
-                favorite = like;
-            }
-            results.Children.Add(
-                new Border
-                {
-                    Background = selected ? Palette.ActiveTool : null,
-                    CornerRadius = new(6),
-                    Child = Columns("*,36", choose, favorite),
-                }
-            );
-        }
         void Filter()
         {
             results.Children.Clear();
             var query = search.Text?.Trim() ?? "";
-            if ("Standard".Contains(query, StringComparison.OrdinalIgnoreCase))
-                Option(null);
-            foreach (
-                var mode in available.Where(m =>
-                    (m.Name + " " + m.Description).Contains(query, StringComparison.OrdinalIgnoreCase)
-                )
-            )
-                Option(mode);
+            foreach (var mode in available)
+            {
+                var label = mode?.Name ?? "Standard";
+                if (!(label + " " + mode?.Description).Contains(query, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var selected = mode == ActiveMode;
+                var ink = selected ? Palette.Mint : Palette.Text;
+                var text = T(label, color: ink, bold: true);
+                text.Margin = new(9, 0);
+                var choose = Btn("", () => Switch(mode), tip: mode?.Description, flat: true);
+                AutomationProperties.SetName(choose, label);
+                choose.HorizontalAlignment = HorizontalAlignment.Stretch;
+                choose.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                choose.Content = Columns(
+                    "Auto,*,Auto",
+                    Icon(mode?.Icon ?? "layers", ink),
+                    text,
+                    selected ? Icon("check", ink, 15) : new Border()
+                );
+                results.Children.Add(
+                    new Border
+                    {
+                        Background = selected ? Palette.ActiveTool : null,
+                        CornerRadius = new(6),
+                        Child = Columns("*,36", choose, ModeFavorite(mode?.Id, label, RefreshShortcuts)),
+                    }
+                );
+            }
             if (results.Children.Count == 0)
                 results.Children.Add(Note("No matching modes"));
         }
-        search.TextChanged += (_, _) => Filter();
+        var list = new ScrollViewer
+        {
+            Content = results,
+            MaxHeight = 360,
+            Width = 236,
+        };
+        if (available.Length > 6)
+        {
+            search.TextChanged += (_, _) => Filter();
+            menu.Content = Col(7, search, list);
+        }
+        else
+            menu.Content = list;
         Filter();
-        var heading = Section("Mode");
-        heading.Margin = new(8, 3, 0, 0);
-        menu.Content = Col(
-            7,
-            available.Length > 5 ? search : heading,
-            new ScrollViewer
-            {
-                Content = results,
-                MaxHeight = 360,
-                Width = 236,
-            }
-        );
     }
+
+    Button ModeFavorite(string? id, string label, Action refresh) =>
+        FavoriteButton(label, favorites.Contains(id), Palette.Mint, saved =>
+        {
+            if (saved)
+                favorites.Add(id);
+            else
+                favorites.Remove(id);
+            SetPreference("editor.favoriteModes", favorites.ToArray());
+            refresh();
+        });
 }

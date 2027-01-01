@@ -69,17 +69,10 @@ partial class Editor
                 groups.Children.Add(Rule());
             groups.Children.Add(control);
         }
-        if (groups.Children.Count != 0)
-            groups.Children.Add(Rule());
-        groups.Children.Add(Btn("Reset panel layout", () =>
-            {
-                viewMenu.Hide();
-                ResetDocks();
-            }));
         viewMenu.Content = new ScrollViewer
         {
             Content = groups,
-            Width = 330,
+            Width = 304,
             MaxHeight = 460,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
@@ -90,7 +83,13 @@ partial class Editor
 public sealed class ViewChoices<T> : StackPanel
     where T : notnull
 {
-    readonly Dictionary<T, (Button Button, Control Check, string Search)> rows = new();
+    sealed record Choice(T Id, string Search, Grid Row, TextBlock Label, Control Check)
+    {
+        public bool Favorite { get; set; }
+    }
+
+    readonly List<Choice> rows = [];
+    readonly StackPanel list = new();
 
     /// <summary>ID of the current choice, even if it is hidden by the filter.</summary>
     public T Selected { get; private set; }
@@ -98,56 +97,87 @@ public sealed class ViewChoices<T> : StackPanel
     /// <summary>Reports the new ID after the selection changes.</summary>
     public event Action<T>? Changed;
 
-    /// <summary>Build a labeled group of choices for a menu or settings page.</summary>
+    /// <summary>Reports the ID and new star state so the plugin can save it independently of selection.</summary>
+    public event Action<T, bool>? FavoriteChanged;
+
+    /// <summary>Build a compact list with starred choices first, preserving order within each group.</summary>
     /// <param name="heading">Group title shown above the choices.</param>
     /// <param name="initial">ID of the initially selected row.</param>
-    /// <param name="choices">Each row has a unique ID, title, description and bundled icon name.</param>
+    /// <param name="choices">Unique ID, title, extra search text and initial star state. Use null for choices without a star.</param>
     public ViewChoices(
         string heading,
         T initial,
-        params (T Id, string Title, string Detail, string Icon)[] choices
+        params (T Id, string Title, string Keywords, bool? Favorite)[] choices
     )
     {
-        Spacing = 5;
+        Spacing = 6;
         Selected = initial;
         Children.Add(Section(heading));
-        foreach (var choice in choices)
+        foreach (var (id, title, keywords, favorite) in choices)
         {
             var tick = Icon("check", Mint);
-            var button = Btn("", () => Select(choice.Id));
+            var label = Ui.T(title);
+            var button = Btn("", () => Select(id), flat: true);
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            var label = Col(
-                2,
-                Ui.T(choice.Title, bold: true),
-                Ui.T(choice.Detail, UiMetrics.SmallFont, Muted)
-            );
-            label.Margin = new(12, 0);
-            button.Content = Columns("Auto,*,22", Icon(choice.Icon), label, tick);
-            AutomationProperties.SetName(button, $"{choice.Title}, {choice.Detail}");
-            ToolTip.SetTip(button, choice.Detail);
-            rows.Add(choice.Id, (button, tick, $"{choice.Title} {choice.Detail}"));
-            Children.Add(button);
+            button.Content = Columns("*,Auto", label, tick);
+            button.Padding = new(9, 5);
+            AutomationProperties.SetName(button, title);
+            ToolTip.SetTip(button, title);
+            var row = Columns("*,Auto", button);
+            var choice = new Choice(id, $"{title} {keywords}", row, label, tick)
+            {
+                Favorite = favorite == true,
+            };
+            rows.Add(choice);
+            if (favorite.HasValue)
+            {
+                var star = FavoriteButton(title, choice.Favorite, Brushes.Gold, saved =>
+                {
+                    choice.Favorite = saved;
+                    var index = rows.OrderByDescending(r => r.Favorite).TakeWhile(r => r != choice).Count();
+                    list.Children.Move(list.Children.IndexOf(row), index);
+                    if (saved || row.IsKeyboardFocusWithin)
+                        row.BringIntoView();
+                    FavoriteChanged?.Invoke(id, saved);
+                });
+                Grid.SetColumn(star, 1);
+                row.Children.Add(star);
+            }
         }
-        Highlight();
-        if (choices.Length <= 6)
-            return;
-        var filter = Field($"Filter {heading.ToLowerInvariant()}");
-        Children.Insert(1, filter);
-        var empty = Note("No matching views");
-        empty.IsVisible = false;
-        Children.Add(empty);
-        filter.TextChanging += (_, _) =>
+        foreach (var choice in rows.OrderByDescending(r => r.Favorite))
+            list.Children.Add(choice.Row);
+        if (choices.Length > 6)
         {
-            var term = filter.Text?.Trim() ?? "";
-            foreach (var row in rows.Values)
-                row.Button.IsVisible = row.Search.Contains(term, StringComparison.OrdinalIgnoreCase);
-            empty.IsVisible = !rows.Values.Any(row => row.Button.IsVisible);
-        };
+            var filter = Field($"Filter {heading.ToLowerInvariant()}");
+            Children.Add(filter);
+            Children.Add(
+                new ScrollViewer
+                {
+                    Content = list,
+                    MaxHeight = 6 * UiMetrics.ControlHeight,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                }
+            );
+            var empty = Note("No matches");
+            empty.IsVisible = false;
+            Children.Add(empty);
+            filter.TextChanging += (_, _) =>
+            {
+                var term = filter.Text?.Trim() ?? "";
+                foreach (var row in rows)
+                    row.Row.IsVisible = row.Search.Contains(term, StringComparison.OrdinalIgnoreCase);
+                empty.IsVisible = !rows.Any(r => r.Row.IsVisible);
+            };
+            DetachedFromVisualTree += (_, _) => filter.Text = "";
+        }
+        else
+            Children.Add(list);
+        Highlight();
     }
 
     /// <summary>Mark the row with this ID as selected and raise Changed if it differs.</summary>
-    /// <param name="id">ID supplied in the choices list. Filtering the list does not change the selected ID.</param>
+    /// <param name="id">ID supplied in the choice list. Filtering the list does not change the selected ID.</param>
     public void Select(T id)
     {
         if (EqualityComparer<T>.Default.Equals(id, Selected))
@@ -159,12 +189,14 @@ public sealed class ViewChoices<T> : StackPanel
 
     void Highlight()
     {
-        foreach (var (id, row) in rows)
+        foreach (var row in rows)
         {
-            bool selected = EqualityComparer<T>.Default.Equals(id, Selected);
+            bool selected = EqualityComparer<T>.Default.Equals(row.Id, Selected);
             row.Check.IsVisible = selected;
-            AutomationProperties.SetItemStatus(row.Button, selected ? "Selected" : "");
-            row.Button.Background = selected ? ActiveTool : Brushes.Transparent;
+            row.Label.Foreground = selected ? Mint : AtlasForge.Theme.Text;
+            row.Label.FontWeight = selected ? FontWeight.SemiBold : FontWeight.Normal;
+            AutomationProperties.SetItemStatus(row.Row.Children[0], selected ? "Selected" : "");
+            row.Row.Background = selected ? ActiveTool : Brushes.Transparent;
         }
     }
 }

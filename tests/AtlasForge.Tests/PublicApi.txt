@@ -1016,8 +1016,10 @@ AtlasForge.PluginApi AtlasForge.ViewChoices`1 : Avalonia.Controls.StackPanel Pub
 AtlasForge.PluginApi AtlasForge.ViewChoices`1 Public, HideBySig Void Select(T) (id)
 AtlasForge.PluginApi AtlasForge.ViewChoices`1 Public, HideBySig, SpecialName T get_Selected() ()
 AtlasForge.PluginApi AtlasForge.ViewChoices`1 Public, HideBySig, SpecialName Void add_Changed(System.Action`1[T]) (value)
+AtlasForge.PluginApi AtlasForge.ViewChoices`1 Public, HideBySig, SpecialName Void add_FavoriteChanged(System.Action`2[T,System.Boolean]) (value)
 AtlasForge.PluginApi AtlasForge.ViewChoices`1 Public, HideBySig, SpecialName Void remove_Changed(System.Action`1[T]) (value)
-AtlasForge.PluginApi AtlasForge.ViewChoices`1 Public, HideBySig, SpecialName, RTSpecialName Void .ctor(System.String, T, System.ValueTuple`4[T,System.String,System.String,System.String][]) (heading,initial,choices)
+AtlasForge.PluginApi AtlasForge.ViewChoices`1 Public, HideBySig, SpecialName Void remove_FavoriteChanged(System.Action`2[T,System.Boolean]) (value)
+AtlasForge.PluginApi AtlasForge.ViewChoices`1 Public, HideBySig, SpecialName, RTSpecialName Void .ctor(System.String, T, System.ValueTuple`4[T,System.String,System.String,System.Nullable`1[System.Boolean]][]) (heading,initial,choices)
 AtlasForge.Rendering AtlasForge.Rendering.FeatureStyle : System.ValueType Public, SequentialLayout, Sealed, BeforeFieldInit System.IEquatable`1[AtlasForge.Rendering.FeatureStyle]
 AtlasForge.Rendering AtlasForge.Rendering.FeatureStyle Public, Final, Virtual, HideBySig, VtableLayoutMask Boolean Equals(AtlasForge.Rendering.FeatureStyle) (other)
 AtlasForge.Rendering AtlasForge.Rendering.FeatureStyle Public, HideBySig Void Deconstruct(AtlasForge.Rendering.PenStyle ByRef, UInt32 ByRef, UInt32 ByRef, Single ByRef, System.String ByRef, Int32 ByRef) (Stroke,Fill,Point,Size,Label,Priority)

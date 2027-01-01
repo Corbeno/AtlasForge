@@ -21,12 +21,6 @@ public sealed class SearchPlugin : IAtlasPlugin
             ShortcutScope.Map,
             [new(Avalonia.Input.Key.F, KeyModifiers.Control)]
         );
-        plugin.Add(
-            "search.local.button",
-            UiSlot.ViewMenu,
-            e => e.CommandButton("Search local data", icon, local),
-            35
-        );
         plugin.CommandAsync(local, async (editor, token) =>
         {
             var dialog = new LocalSearchDialog(editor, token, watch);

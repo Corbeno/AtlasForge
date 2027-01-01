@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
 using static AtlasForge.Theme;
 using static AtlasForge.Ui;
 
@@ -8,6 +10,7 @@ namespace AtlasForge;
 public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
 {
     const string BackgroundPreference = "imagery.background";
+    internal const string FavoritesPreference = "imagery.favorites";
 
     Editor editor = null!;
 
@@ -30,6 +33,7 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
     readonly TextBlock imageryStatus = T("", UiMetrics.CaptionFont, Mint);
 
     internal readonly TextBlock offsetReadout = T("", UiMetrics.SmallFont, Mint, true);
+    readonly TextBlock distance = T("0 m", UiMetrics.CaptionFont, Muted);
 
     internal ImageryLayer imagery = null!;
     public bool Active => imagery?.Active == true;
@@ -57,12 +61,26 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
         imagery = new(editor.Map.RequestNextFrameRendering, text => imageryStatus.Text = text);
 
         imageryCredit.IsVisible = false;
+        var favorites = editor.Preferences.Get(FavoritesPreference, Array.Empty<string>()).ToHashSet();
         backgrounds = new(
-            "Imagery",
+            "Imagery sources",
             SavedBackground(editor.Preferences),
-            (BackgroundMap.MapOnly, "Map only", "OpenStreetMap features", "globe"),
-            (BackgroundMap.Satellite, "Satellite", "Esri World Imagery", "layers")
+            (BackgroundMap.MapOnly, "Map only", "OpenStreetMap", null),
+            (
+                BackgroundMap.Satellite,
+                "Esri World Imagery",
+                "Satellite",
+                favorites.Contains(nameof(BackgroundMap.Satellite))
+            )
         );
+        backgrounds.FavoriteChanged += (id, favorite) =>
+        {
+            if (favorite)
+                favorites.Add(id.ToString());
+            else
+                favorites.Remove(id.ToString());
+            editor.SetPreference(FavoritesPreference, favorites);
+        };
     }
 
     /// <summary>True when Satellite is selected, even if the current zoom hides it.</summary>
@@ -80,10 +98,8 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
                 () => SetOffset(new(offset.East + x * step, offset.North + y * step)),
                 tip: $"Move imagery {direction} by {step} m"
             );
-        var adjust = Col(
+        var details = Col(
             4,
-            Rule(),
-            Columns("*,Auto", Section("Alignment"), imageryStatus),
             Columns("*,Auto", offsetReadout, Btn("Reset", () => SetOffset(default), flat: true)),
             Row(
                 5,
@@ -92,9 +108,22 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
                 Nudge("↑", "north", 0, 1),
                 Nudge("↓", "south", 0, -1),
                 T("0.25 m", UiMetrics.CaptionFont, Muted)
-            )
+            ),
+            imageryStatus
         );
-        imageryStatus.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
+        details.IsVisible = false;
+        var arrow = Icon("chevron", Muted, 16);
+        var toggle = Btn("", null, flat: true);
+        toggle.Padding = new(9, 5);
+        toggle.HorizontalAlignment = HorizontalAlignment.Stretch;
+        toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        toggle.Content = Columns("*,Auto", T("Align imagery"), Row(10, distance, arrow));
+        toggle.Click += (_, _) =>
+        {
+            details.IsVisible = !details.IsVisible;
+            arrow.RenderTransform = new RotateTransform(details.IsVisible ? 180 : 0);
+        };
+        var adjust = Col(4, Rule(), toggle, details);
         void RefreshControls()
         {
             adjust.IsVisible = showImagery;
@@ -109,19 +138,13 @@ public sealed class ImageryPlugin : IAtlasPlugin, IBackgroundLayer
         backgrounds.Changed += SaveBackground;
         if (showImagery)
             SetOffset(offset);
-        return Col(
-            8,
-            backgrounds,
-            Note(
-                $"From zoom {Camera.EditingZoom}, Satellite sends visible tile coordinates to Esri even with Live data paused or a local file open."
-            ),
-            adjust
-        );
+        return Col(4, backgrounds, adjust);
     }
 
     internal void SetOffset(ImageryOffset value)
     {
         offset = value;
+        distance.Text = $"{Math.Sqrt(offset.East * offset.East + offset.North * offset.North):0.##} m";
         offsetReadout.Text = $"E {offset.East:+0.00;-0.00;0.00} m   N {offset.North:+0.00;-0.00;0.00} m";
         UpdateImagery();
         editor.Map.RequestNextFrameRendering();

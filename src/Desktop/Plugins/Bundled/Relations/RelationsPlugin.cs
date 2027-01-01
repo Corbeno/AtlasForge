@@ -24,12 +24,8 @@ public sealed class RelationsPlugin : IAtlasPlugin
             editor = e;
             browser = new(e, pluginId);
         });
-        p.Add(
-            "relations.browse",
-            UiSlot.ViewMenu,
-            _ => Btn("Browse relations", () => browser.Open(false)),
-            40
-        );
+        p.Command("relations.browse", _ => browser.Open(false));
+        p.ContextMenu("map", "relations.browse", "Browse relations", icon: "layers");
         p.On(EditorEvent.DocumentReplaced, _ => memberExpansion.Clear());
         p.On(EditorEvent.InspectorClearing, _ => refreshMembers = null);
         p.OnDocumentChanged(

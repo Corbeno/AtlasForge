@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -454,21 +455,35 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
     /// <summary>Checks map display choices, imagery alignment and filtering.</summary>
     async Task ExerciseViewMenu()
     {
+        static void Click(Button button) =>
+            button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         var sample = new ViewChoices<int>(
-            "Imagery",
+            "Layouts",
             0,
-            Enumerable.Range(0, 20).Select(i => (i, $"Source {i}", $"Provider {i}", "layers")).ToArray()
+            Enumerable
+                .Range(0, 20)
+                .Select(i => (i, $"Layout {i}", $"Workspace {i}", (bool?)(i == 8)))
+                .ToArray()
         );
         var filter = sample.Children.OfType<TextBox>().Single();
-        filter.Text = "provider 17";
-        var matches = sample.Children.OfType<Button>().Where(b => b.IsVisible).ToArray();
-        if (matches.Length != 1 || sample.Selected != 0)
-            throw new Exception("Filtering changed imagery or failed to narrow the choices");
-        matches[0].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        var list = (StackPanel)sample.Children.OfType<ScrollViewer>().Single().Content!;
+        var original = list.Children.Cast<Grid>().ToArray();
+        var favorite = original[0];
+        filter.Text = "workspace 17";
+        var match = list.Children.Cast<Grid>().Single(r => r.IsVisible);
+        var star = (Button)match.Children[1];
+        Click(star);
+        if (sample.Selected != 0 || list.Children[0] != favorite || list.Children[1] != match)
+            throw new Exception("Starring a filtered layout changed selection or lost favorite order");
+        Click((Button)match.Children[0]);
         filter.Text = "";
-        if (sample.Selected != 17 || sample.Children.OfType<Button>().Any(b => !b.IsVisible))
-            throw new Exception("Clearing the imagery filter lost the selection");
-
+        Click(star);
+        if (
+            sample.Selected != 17
+            || !list.Children.SequenceEqual(original)
+            || list.Children.Any(r => !r.IsVisible)
+        )
+            throw new Exception("Clearing the filter or unpinning lost the selection or layout order");
         if (IsLocal || Downloads.Live || Camera.Overview)
             return;
         var canvas = Map.Bounds;
@@ -487,12 +502,40 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
         if (!viewMenu.IsOpen || !Required<ImageryPlugin>().backgrounds.IsEffectivelyVisible)
             throw new Exception("View menu did not open");
         var content = (Control)viewMenu.Content!;
-        var options = Required<ImageryPlugin>().backgrounds.Children.OfType<Button>().ToArray();
+        var plugin = Required<ImageryPlugin>();
+        var options = plugin.backgrounds.GetLogicalDescendants().OfType<Button>().ToArray();
+        Button Find(string label) =>
+            options.Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == label);
+        var mapOnly = Find("Map only");
+        var satelliteButton = Find("Esri World Imagery");
+        var favoriteButton = options.Single(b => b != mapOnly && b != satelliteButton);
+        bool SavedStar() =>
+            new PluginPreferences(Preferences.Path)
+                .Get(ImageryPlugin.FavoritesPreference, Array.Empty<string>())
+                .Contains(nameof(ImageryPlugin.BackgroundMap.Satellite));
+        var wasStarred = SavedStar();
+        var initial = plugin.backgrounds.Selected;
+        Click(favoriteButton);
+        if (SavedStar() == wasStarred || plugin.backgrounds.Selected != initial)
+            throw new Exception("Starring imagery changed the active source or was not saved");
+        Click(favoriteButton);
+        if (SavedStar() != wasStarred)
+            throw new Exception("Imagery favorite was not restored");
         ImageryPlugin.BackgroundMap ReloadBackground() =>
             ImageryPlugin.SavedBackground(new PluginPreferences(Preferences.Path));
-        options.Last().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Click(satelliteButton);
         if (ReloadBackground() != ImageryPlugin.BackgroundMap.Satellite)
             throw new Exception("Satellite selection was not saved");
+        if (plugin.offsetReadout.IsEffectivelyVisible)
+            throw new Exception("Alignment should start collapsed");
+        Click(
+            content
+                .GetLogicalDescendants()
+                .OfType<Button>()
+                .Single(b =>
+                    b.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text == "Align imagery")
+                )
+        );
         await Task.Delay(100);
         if (
             !Required<ImageryPlugin>().imagery.Active
@@ -535,7 +578,7 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
             || satellite.Online != network
         )
             throw new Exception("Paused detail view did not restore satellite imagery.");
-        options.First().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Click(mapOnly);
         if (ReloadBackground() != ImageryPlugin.BackgroundMap.MapOnly)
             throw new Exception("Map only selection was not saved");
         if (
