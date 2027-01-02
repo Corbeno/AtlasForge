@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
+using Silk.NET.OpenGLES;
 
 namespace AtlasForge;
 
@@ -123,25 +124,117 @@ partial class SmokeEditor
 
     Dictionary<string, int> MeasurePasses()
     {
+        const string prefix = "--compare-fill=";
+        if (Program.Args.FirstOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal)) is { } arg)
+        {
+            if (Program.Args.Contains("--imagery"))
+                throw new ArgumentException("A fill comparison needs a clear background.");
+            fillComparison = new FillComparison(Map.Pipeline, arg[prefix.Length..]);
+        }
         var draws = new Dictionary<string, int>();
         foreach (var (id, step) in Map.Pipeline.Passes.ToArray())
             Map.Pipeline.Passes[id] = step with
             {
-                Create = () => new MeasuredPass(step.Create(), count => draws[id] = count),
+                Create = () =>
+                    new MeasuredPass(
+                        step.Create(),
+                        count => draws[id] = count,
+                        id == "fill" ? fillComparison : null
+                    ),
             };
         return draws;
     }
 
-    sealed class MeasuredPass(IRenderPass pass, Action<int> report) : IRenderPass
+    FillComparison? fillComparison;
+
+    // Compare both fragments on the very same meshes and draw order. Separate runs
+    // can place overlapping features differently as mesh workers finish. Run timings
+    // separately: this mode also draws the reference and reads back both results.
+    sealed class FillComparison
+    {
+        const string Reference = "diagnostics.reference";
+        int frames;
+        int compared;
+        int differences;
+        byte[] expected = [];
+        byte[] actual = [];
+
+        public FillComparison(RenderPipeline pipeline, string path)
+        {
+            var source = pipeline.Shaders["fill"][^1];
+            pipeline.Shaders[Reference] =
+            [
+                source with
+                {
+                    Fragment = File.ReadAllText(path),
+                    DebugDirectory = null,
+                },
+            ];
+            var step = pipeline.Passes["fill"];
+            pipeline.Passes["fill"] = step with { Shaders = [.. step.Shaders, Reference] };
+        }
+
+        public unsafe void Draw(IRenderPass pass, RenderFrame frame)
+        {
+            if (frames++ % 11 != 0)
+            {
+                pass.Draw(frame);
+                return;
+            }
+            var gl = frame.Gl;
+            void Read(ref byte[] pixels)
+            {
+                Array.Resize(ref pixels, frame.Width * frame.Height * 4);
+                fixed (byte* data = pixels)
+                    gl.ReadPixels(
+                        0,
+                        0,
+                        (uint)frame.Width,
+                        (uint)frame.Height,
+                        PixelFormat.Rgba,
+                        PixelType.UnsignedByte,
+                        data
+                    );
+            }
+            var programs = new Dictionary<string, uint>(frame.Programs)
+            {
+                ["fill"] = frame.Programs[Reference],
+            };
+            int before = frame.Map.Draws;
+            pass.Draw(frame with { Programs = programs });
+            Read(ref expected);
+            gl.Clear(ClearBufferMask.ColorBufferBit);
+            frame.Map.Draws = before;
+            pass.Draw(frame);
+            Read(ref actual);
+            if (frame.Map.Draws == before)
+                return;
+            compared++;
+            if (!actual.AsSpan().SequenceEqual(expected))
+                differences++;
+        }
+
+        public void Report()
+        {
+            Program.Log($"Compared {compared} fill frames, {differences} differing frames.");
+            if (compared == 0 || differences != 0)
+                throw new InvalidOperationException("Fill comparison failed.");
+        }
+    }
+
+    sealed class MeasuredPass(IRenderPass pass, Action<int> report, FillComparison? comparison) : IRenderPass
     {
         public void Draw(RenderFrame frame)
         {
             var before = frame.Map.Draws;
-            pass.Draw(frame);
+            if (comparison == null)
+                pass.Draw(frame);
+            else
+                comparison.Draw(pass, frame);
             report(frame.Map.Draws - before);
         }
 
-        public void Release(Silk.NET.OpenGLES.GL gl) => pass.Release(gl);
+        public void Release(GL gl) => pass.Release(gl);
 
         public void ContextLost() => pass.ContextLost();
     }

@@ -263,6 +263,7 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
                 return;
             }
             profile?.Invoke();
+            fillComparison?.Report();
             if (benchmark)
                 Program.Log($"Longest UI timer gap during load {longestGap:F1} ms (10 ms timer)");
             samples.Report(Map, w, h, error, draws);

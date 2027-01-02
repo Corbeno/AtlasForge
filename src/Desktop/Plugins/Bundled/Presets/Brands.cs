@@ -61,7 +61,7 @@ public sealed partial class TagPreset
         Fields = parent.Fields;
         More = parent.More;
         Searchable = true;
-        var tags = item.TagSet("tags");
+        var tags = builder.ReadTags(item);
         if (
             Name.Length == 0
             || id.Length == 0
@@ -72,8 +72,11 @@ public sealed partial class TagPreset
         )
             throw new InvalidDataException("Invalid brand " + Id);
         Match = new() { [key] = value };
-        Add = new(parent.Add);
-        Add.EnsureCapacity(tags.Count);
+        // Brands often override the same keys as their parent. Starting with room
+        // for the larger set usually avoids resizing without counting shared keys twice.
+        Add = new(Math.Max(tags.Count, parent.Add.Count));
+        foreach (var (k, v) in parent.Add)
+            Add.Add(k, v);
         foreach (var (k, v) in tags)
             Add[k] = v;
         Remove = Add;
@@ -90,7 +93,9 @@ public sealed partial class TagPreset
 
         nameKey = SchemaJson.Fold(Name);
         compact = nameKey.Replace(" ", "");
-        brandKey = SchemaJson.Fold(tags.GetValueOrDefault("brand", "")).Replace(" ", "");
+        var brand = tags.GetValueOrDefault("brand", "");
+        // The brand often matches the display name, so we can reuse its search text.
+        brandKey = brand == Name ? compact : SchemaJson.Fold(brand).Replace(" ", "");
         englishKey = SchemaJson.Fold(tags.GetValueOrDefault("brand:en", "")).Replace(" ", "");
         aliases = builder.Aliases(item, tags);
         tagKey = builder.TagKey(key, value, BrandType, tags);
@@ -141,8 +146,13 @@ public sealed partial class TagPreset
 internal sealed class BrandBuilder
 {
     readonly Dictionary<string, Regex> patterns = new();
+    readonly Dictionary<string, string> tags = new();
     readonly HashSet<string> seen = new();
     readonly StringBuilder text = new();
+
+    // The next brand clears and reuses this dictionary. Each preset copies the
+    // tags into Add, but builds search terms from the original tags in file order.
+    internal Dictionary<string, string> ReadTags(JsonElement item) => item.TagSet("tags", tags);
 
     internal Regex[] PreservePatterns(string[] keys)
     {
@@ -230,14 +240,9 @@ public sealed class BrandIndex
                 if (!ids.Add(brand.Id))
                     throw new InvalidDataException("Repeated brand ID.");
                 entries.Add(brand);
-                foreach (var key in new[] { "brand:wikidata", "brand" })
-                {
-                    if (!brand.Add.TryGetValue(key, out var identity))
-                        continue;
-                    if (!identities.TryGetValue(identity, out var matches))
-                        identities[identity] = matches = [];
-                    matches.Add(brand);
-                }
+                // Two direct calls avoid creating a new array of keys for every brand.
+                Index(brand, "brand:wikidata");
+                Index(brand, "brand");
             }
         }
         if (entries.Count < 10000 || !identities.ContainsKey("Q37158"))
@@ -248,6 +253,15 @@ public sealed class BrandIndex
             .ToArray();
         foreach (var g in catalog.Defaults.Keys)
             byGeometry[g] = All.Where(p => p.Geometry.Contains(g)).ToArray();
+    }
+
+    void Index(TagPreset brand, string key)
+    {
+        if (!brand.Add.TryGetValue(key, out var identity))
+            return;
+        if (!identities.TryGetValue(identity, out var matches))
+            identities[identity] = matches = [];
+        matches.Add(brand);
     }
 
     public TagPreset[] For(string geometry) => byGeometry[geometry];

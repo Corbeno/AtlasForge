@@ -62,6 +62,11 @@ public class PresetTests
             first.BrandRank("cuisine ice cream", "cuisineicecream", ["cuisine", "ice", "cream"])
         );
         Assert.Equal(-1, second.BrandRank("cafebleu", "cafebleu", ["cafebleu"]));
+        Assert.Equal("The Shop", first.Add["brand"]);
+        Assert.Equal("Le Coin", first.Remove["name:fr"]);
+        Assert.Equal("Bistro", second.Add["brand"]);
+        Assert.False(second.Add.ContainsKey("name:fr"));
+        Assert.Equal(100, first.BrandRank("the shop", "theshop", ["the", "shop"]));
         Assert.Equal("cafe bleu", SchemaJson.Fold("  Café --- BLEU!"));
         Assert.Equal(new string('a', 600), SchemaJson.Fold(new string('A', 600)));
     }

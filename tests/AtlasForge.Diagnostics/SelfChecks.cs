@@ -197,7 +197,14 @@ static partial class Checks
             if (!ok)
                 throw new InvalidDataException("Preset test failed · " + name);
         }
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var c = PresetStore.Bundled;
+        var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+        var bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        Program.Log(
+            $"Bundled catalog loaded in {elapsed.TotalMilliseconds:F1} ms, allocated {bytes:N0} bytes"
+        );
         var point = new Feature(
             Key.N(-1),
             0,

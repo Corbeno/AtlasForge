@@ -29,10 +29,14 @@ public static class SchemaJson
     }
 
     /// <summary>A missing tag object makes the preset invalid.</summary>
-    public static Tags TagSet(this JsonElement x, string name)
+    public static Tags TagSet(this JsonElement x, string name) => x.TagSet(name, new Tags());
+
+    internal static Tags TagSet(this JsonElement x, string name, Tags tags)
     {
         var values = x.GetProperty(name);
-        var tags = new Tags(values.GetPropertyCount());
+        // Clear keeps the dictionary's storage. Grow it only if this item needs more room.
+        tags.Clear();
+        tags.EnsureCapacity(values.GetPropertyCount());
         foreach (var entry in values.EnumerateObject())
             tags.Add(entry.Name, entry.Value.GetString()!);
         return tags;

@@ -5,13 +5,17 @@ namespace AtlasForge;
 
 internal sealed class FillPass(Func<bool> background, VisibleChunks visible) : VectorPass(visible)
 {
+    // A power-of-two row width lets the shader find each edge without division.
+    // If this width changes, update the mask and shift in fill.frag's readEdge too.
+    const int EdgeRowWidth = 1 << 11;
+
     protected override unsafe GpuChunk CreateChunk(Cell cell, Mesh mesh)
     {
         var outlines = Upload(mesh.AreaOutlines);
         if (mesh.Fills.Length == 0)
             return new(mesh, 0, OutlineBuffer: outlines);
         var (vertices, edges) = (mesh as PreparedMesh)?.Buffers ?? FillBuffers.Build(cell, mesh);
-        int width = Math.Clamp(edges.Length, 1, 2048);
+        int width = Math.Clamp(edges.Length, 1, EdgeRowWidth);
         int height = Math.Max(1, (edges.Length + width - 1) / width);
         Array.Resize(ref edges, width * height);
         var texture = gl.GenTexture();

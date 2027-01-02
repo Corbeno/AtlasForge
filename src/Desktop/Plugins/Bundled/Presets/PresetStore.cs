@@ -1,6 +1,7 @@
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace AtlasForge;
@@ -49,7 +50,13 @@ static class PresetStore
     // Build a new, complete snapshot off the UI thread. An invalid override affects only its own source.
     static PresetCatalog Assemble(Source? replacing = null, Stream? candidate = null, bool bundled = false)
     {
-        T Read<T>(Source source, Func<Version, Func<int, JsonElement>, T> parse)
+        static JsonElement Json(ZipArchiveEntry entry)
+        {
+            using var stream = entry.Open();
+            return JsonSerializer.Deserialize<JsonElement>(stream);
+        }
+
+        T Read<T>(Source source, Func<Version, Func<int, ZipArchiveEntry>, T> parse)
         {
             T Decode(Stream input, Version? min = null)
             {
@@ -57,16 +64,12 @@ static class PresetStore
                 foreach (var path in source.Files)
                     if (zip.GetEntry(path) is not { Length: > 0 and <= EntryLimit })
                         throw new InvalidDataException("Invalid preset bundle.");
-                JsonElement Json(int index)
-                {
-                    using var s = zip.GetEntry(source.Files[index])!.Open();
-                    return JsonSerializer.Deserialize<JsonElement>(s);
-                }
-                var meta = Json(0);
+                ZipArchiveEntry Entry(int index) => zip.GetEntry(source.Files[index])!;
+                var meta = Json(Entry(0));
                 var version = Version.Parse(meta.Str("version"));
                 if (meta.Str("name") != source.Package || version.Major != source.Major || version < min)
                     throw new InvalidDataException("Incompatible preset bundle.");
-                return parse(version, Json);
+                return parse(version, Entry);
             }
             if (replacing == source)
                 return Decode(candidate!);
@@ -78,8 +81,7 @@ static class PresetStore
                 try
                 {
                     using var archive = new ZipArchive(original, ZipArchiveMode.Read, true);
-                    using var manifest = archive.GetEntry("package.json")!.Open();
-                    var min = Version.Parse(JsonSerializer.Deserialize<JsonElement>(manifest).Str("version"));
+                    var min = Version.Parse(Json(archive.GetEntry("package.json")!).Str("version"));
                     using var stream = File.OpenRead(source.LocalFile);
                     return Decode(stream, min);
                 }
@@ -91,17 +93,33 @@ static class PresetStore
             }
             return Decode(original);
         }
-        var catalog = Read(Schema, (v, json) =>
+        var catalog = Read(Schema, (v, entry) =>
             new PresetCatalog(
                 v,
-                json(2),
-                json(3),
-                json(4),
-                json(5),
-                json(6).GetProperty("en").GetProperty("presets")
+                Json(entry(2)),
+                Json(entry(3)),
+                Json(entry(4)),
+                Json(entry(5)),
+                Json(entry(6)).GetProperty("en").GetProperty("presets")
             )
         );
-        catalog.Brands = Read(Brands, (v, json) => new BrandIndex(catalog, v, json(2)));
+        catalog.Brands = Read(Brands, (v, entry) =>
+        {
+            // The ZIP tells us the uncompressed size, which Decode checked above.
+            // Allocate once so we don't keep growing and copying this large JSON buffer.
+            var data = entry(2);
+            using var stream = data.Open();
+            var bytes = new byte[data.Length];
+            stream.ReadExactly(bytes);
+            if (stream.ReadByte() != -1)
+                throw new InvalidDataException("Unexpected brand index length.");
+            // Parsing bytes directly requires skipping the optional UTF-8 byte order mark.
+            int offset = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? 3 : 0;
+            // BrandIndex copies what it needs. It must not keep any JsonElements
+            // because we dispose the document as soon as the index is built.
+            using var document = JsonDocument.Parse(bytes.AsMemory(offset));
+            return new BrandIndex(catalog, v, document.RootElement);
+        });
         return catalog;
     }
 
