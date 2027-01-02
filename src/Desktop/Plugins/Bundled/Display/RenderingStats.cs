@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
@@ -11,8 +13,12 @@ namespace AtlasForge;
 internal sealed class RenderingStats : Border
 {
     readonly Editor editor;
-    readonly TextBlock rate = T("— FPS", UiMetrics.SectionFont, Palette.Mint, true);
-    readonly TextBlock interval = T("", UiMetrics.SmallFont);
+    readonly TextBlock mapRate = T("— FPS", UiMetrics.SmallFont, Palette.Mint, true);
+    readonly TextBlock mapInterval = T("—", UiMetrics.SmallFont);
+    readonly TextBlock windowRate = T("— FPS", UiMetrics.SmallFont);
+    readonly TextBlock windowInterval = T("—", UiMetrics.SmallFont);
+    readonly TextBlock peak = T("—", UiMetrics.SmallFont);
+    readonly TextBlock latency = T("—", UiMetrics.SmallFont);
     readonly TextBlock cpu = T("", UiMetrics.SmallFont);
     readonly TextBlock scene = T("", UiMetrics.SmallFont, Palette.Muted);
     readonly DispatcherTimer timer = new()
@@ -21,9 +27,7 @@ internal sealed class RenderingStats : Border
     };
     readonly Action sample;
     bool queued;
-    long firstFrame;
-    long lastFrame;
-    int intervals;
+    FrameTimings? timings;
 
     internal RenderingStats(Editor editor)
     {
@@ -31,19 +35,24 @@ internal sealed class RenderingStats : Border
         sample = SampleFrame;
         timer.Tick += (_, _) => Refresh();
         Loaded += (_, _) => UpdateTimer();
-        Unloaded += (_, _) => timer.Stop();
+        Unloaded += (_, _) => UpdateTimer();
         IsHitTestVisible = false;
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
         Background = Palette.Panel;
         CornerRadius = new(UiMetrics.CardRadius);
         Padding = new(10, 7);
-        Width = 184;
-        interval.HorizontalAlignment = cpu.HorizontalAlignment = HorizontalAlignment.Right;
+        Width = 208;
+        mapRate.HorizontalAlignment = windowRate.HorizontalAlignment = HorizontalAlignment.Right;
+        mapInterval.HorizontalAlignment = windowInterval.HorizontalAlignment = HorizontalAlignment.Right;
+        static TextBlock Label(string text) => T(text, UiMetrics.SmallFont, Palette.Muted);
         Child = Col(
             3,
-            Columns("*,Auto", rate, interval),
-            Columns("*,Auto", T("Map CPU", UiMetrics.SmallFont, Palette.Muted), cpu),
+            Columns("*,58,66", Label("Map"), mapRate, mapInterval),
+            Columns("*,58,66", Label("Window"), windowRate, windowInterval),
+            Columns("*,Auto", Label("Peak map gap"), peak),
+            Columns("*,Auto", Label("Input → draw"), latency),
+            Columns("*,Auto", Label("Map CPU"), cpu),
             scene
         );
     }
@@ -59,9 +68,25 @@ internal sealed class RenderingStats : Border
         timer.IsEnabled = IsLoaded && IsVisible;
         if (timer.IsEnabled)
             Refresh();
+        else
+            timings = null;
     }
 
     bool CanSample => timer.IsEnabled && IsEffectivelyVisible && editor.WindowState != WindowState.Minimized;
+
+    internal void Input(RoutedEventArgs args)
+    {
+        if (timings == null)
+            return;
+        // The previous GL callback may have run just after our compositor callback.
+        // Account for it before a newer pointer sample can replace its timestamp.
+        ObserveMap();
+        timings.Pointer(args is PointerEventArgs ? Stopwatch.GetTimestamp() : 0);
+    }
+
+    internal void ViewChanged() => timings?.ViewChanged();
+
+    void ObserveMap() => timings?.ObserveMap(editor.Map.FrameCount, editor.Map.FrameStart);
 
     // Use the same compositor queue as the GL control, even when only overlays change.
     // Keeping a callback queued measures the idle cadence without redrawing the map.
@@ -79,37 +104,42 @@ internal sealed class RenderingStats : Border
         // A callback queued just before disabling the meter cannot be cancelled.
         if (!CanSample)
             return;
-        lastFrame = Stopwatch.GetTimestamp();
-        if (firstFrame == 0)
-            firstFrame = lastFrame;
-        else
-            intervals++;
+        ObserveMap();
+        timings?.WindowFrame();
         QueueFrame();
     }
 
     void Refresh()
     {
         if (!CanSample)
-            return;
-        if (!queued)
         {
-            firstFrame = 0;
-            intervals = 0;
-            QueueFrame();
+            timings = null;
+            return;
         }
         var map = editor.Map;
+        if (!queued)
+            QueueFrame();
 
         // Leave room for the centered editing toolbar when docks narrow the map.
         Margin = new(14, editor.MapViewport.Width < 900 ? 78 : 16, 0, 0);
-        if (intervals > 0 && lastFrame > firstFrame)
+        if (timings == null)
+            timings = new(Stopwatch.GetTimestamp(), map.FrameCount);
+        else
         {
-            var elapsed = Stopwatch.GetElapsedTime(firstFrame, lastFrame);
-            rate.Text = $"{intervals / elapsed.TotalSeconds:F0} FPS";
-            interval.Text = $"{elapsed.TotalMilliseconds / intervals:F1} ms";
-            firstFrame = lastFrame;
-            intervals = 0;
+            ObserveMap();
+            var sample = timings.Read(Stopwatch.GetTimestamp());
+            mapRate.Text = $"{sample.MapFps:F0} FPS";
+            windowRate.Text = $"{sample.WindowFps:F0} FPS";
+            mapInterval.Text = Interval(sample.MapFps);
+            windowInterval.Text = Interval(sample.WindowFps);
+            peak.Text = Milliseconds(sample.PeakGapMs);
+            latency.Text = Milliseconds(sample.InputMs);
         }
         cpu.Text = map.FrameCount == 0 ? "—" : $"{map.CpuMs:F2} ms";
         scene.Text = $"{map.Draws:N0} draws  ·  {map.Visible:N0} chunks";
     }
+
+    static string Interval(double fps) => Milliseconds(fps > 0 ? 1000 / fps : null);
+
+    static string Milliseconds(double? ms) => ms.HasValue ? $"{ms:F1} ms" : "—";
 }

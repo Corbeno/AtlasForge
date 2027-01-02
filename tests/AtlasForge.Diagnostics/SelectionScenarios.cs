@@ -430,14 +430,23 @@ partial class SmokeEditor
             if (tool is Drawing.Way or Drawing.Area)
                 Test(PendingOperation is { CanCommit: false } && Unsaved, "Pending tool operation");
             var draft = Required<EditingPlugin>().Draft.ToArray();
-            Click(new(300, 350), drag: new(340, 380), right: true);
+            var start = new Point(300, 350);
+            var anchor = Camera.World(start);
+            PressAt(start, right: true);
+            foreach (var position in new Point[] { new(310, 360), new(330, 370) })
+            {
+                DragTo(position, right: true);
+                Test((Camera.Screen(anchor) - position).ToVector().Length < 0.01, $"Immediate pan in {tool}");
+            }
+            var end = new Point(340, 380);
+            ReleaseAt(end, right: true);
             Test(
-                Camera.Center != cameraBeforeBox
+                (Camera.Screen(anchor) - end).ToVector().Length < 0.01
                     && ActiveTool == tool
                     && Required<EditingPlugin>().Draft.SequenceEqual(draft)
                     && Doc.State == squaredState
                     && featureMenu == null,
-                $"Pan in {tool}"
+                $"Pan to the release position in {tool}"
             );
             if (PendingOperation != null)
             {
@@ -467,6 +476,30 @@ partial class SmokeEditor
     void ExerciseNavigation()
     {
         int count = Doc.Changes;
+        var navigation = Required<NavigationPlugin>();
+        var start = new Point(300, 260);
+        var end = new Point(340, 280);
+        PressAt(start, right: true);
+        DragTo(end, right: true);
+        var center = Camera.Center;
+        pointer.Capture(null);
+        DragTo(start, right: true);
+        ReleaseAt(start, right: true);
+        Test(Camera.Center == center, "Capture loss stops the drag at its last position");
+
+        navigation.Zoom(0.1);
+        PressAt(start, right: true);
+        DragTo(end, right: true);
+        var beforeZoom = Camera.Center;
+        var scale = Camera.Scale;
+        navigation.Zoom(-0.1);
+        Test(Camera.Scale < scale && Camera.Center == beforeZoom, "Center zoom preserves the current pan");
+        var anchor = Camera.World(end);
+        DragTo(start, right: true);
+        Test((Camera.Screen(anchor) - start).ToVector().Length < 0.01, "Drag continues at the new scale");
+        ReleaseAt(end, right: true);
+        Test((Camera.Screen(anchor) - end).ToVector().Length < 0.01, "Release uses the new scale");
+
         Run("World");
         Test(Camera.Overview, "Switch to world");
         Click(new(300, 260));
@@ -475,9 +508,9 @@ partial class SmokeEditor
         View();
         var prior = Camera.Center;
         Test(!Camera.Overview && toolbar.IsVisible, "Editable vectors at zoom 15.5");
-        Required<NavigationPlugin>().Zoom(-0.1);
+        navigation.Zoom(-0.1);
         Test(Camera.Overview && !toolbar.IsVisible, "Tile overview below zoom 15.5");
-        Required<NavigationPlugin>().Zoom(0.1);
+        navigation.Zoom(0.1);
         Test(
             !Camera.Overview && toolbar.IsVisible && Camera.Center == prior && Doc.Changes == count,
             "Zooming back to editing preserves the document"

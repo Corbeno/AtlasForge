@@ -902,7 +902,12 @@ public sealed class Marker : IAtlasPlugin
 
 Use `Overlay` for Avalonia drawing above the GPU and overview tiles. Coordinates are logical pixels. Call `e.Surface.InvalidateVisual()` after your state changes. Controls added through `UiSlot.Map` appear above these layers.
 
-Display adds the click-through `display.renderingStats` control here. It defaults to off. While visible, it times Avalonia compositor callbacks and reports average FPS and frame time every half second. This includes overlay and overview updates. A stationary map shows the compositor's unloaded rate without requesting extra GL map draws. Disabling the meter stops its refresh timer and frame requests. `e.Map.FrameCount` counts only GL map submissions. `CpuMs`, `Draws` and `Visible` describe the latest map frame. Add `--render-stats` to the offline `--smoke --benchmark` command to preview the readout.
+Display adds the click-through `display.renderingStats` control here. Enable **Rendering statistics** in Display settings. It refreshes every half second:
+
+- **Map** counts GL submissions using `e.Map.FrameCount`. **Window** counts Avalonia compositor callbacks, including overlay and overview updates. Both rows show FPS and the average interval. The meter keeps sampling the window while idle without requesting map draws, so a stationary map can show 0 FPS.
+- **Peak map gap** shows the longest observed interval between consecutive map draw starts. An idle sampling period resets the baseline. Gaps can include pauses between inputs.
+- **Input → draw** averages the time from the latest pointer event that updated the view to `e.Map.FrameStart` for the next draw. This measures application latency up to the start of rendering. It excludes device, GPU and display latency.
+- `CpuMs`, `Draws` and `Visible` describe the latest map frame. Turning off the meter stops its timer and compositor requests. To exercise the readout offline, run diagnostics with `--smoke --benchmark --sweep --drag-pan --render-stats --offline`.
 
 ```csharp
 plugin.Overlay("review.marker", 350, (e, dc) =>

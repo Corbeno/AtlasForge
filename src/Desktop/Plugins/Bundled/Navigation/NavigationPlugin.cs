@@ -68,7 +68,11 @@ public sealed class NavigationPlugin : IAtlasPlugin
         p.Input(
             (e, args) =>
             {
-                if (args is PointerEventArgs pointer && pointer.RoutedEvent == InputElement.PointerMovedEvent)
+                if (
+                    !panning
+                    && args is PointerEventArgs pointer
+                    && pointer.RoutedEvent == InputElement.PointerMovedEvent
+                )
                     coords.Text = Mercator.Format(Mercator.Clamp(e.Camera.World(e.Mouse)));
             },
             1000
@@ -115,6 +119,7 @@ public sealed class NavigationPlugin : IAtlasPlugin
         p.On(EditorEvent.PointerCaptureLost, _ => panning = false);
         p.On(EditorEvent.ToolChanged, _ => panning = false);
         p.On(EditorEvent.OverviewChanged, _ => panning = false);
+        p.On(EditorEvent.DocumentReplaced, _ => panning = false);
         p.Gesture("Pan in any tool", "Right or middle drag");
         p.Gesture("Zoom at pointer", "Scroll");
         p.Gesture("Zoom in overview", "Double-click");
@@ -145,6 +150,7 @@ public sealed class NavigationPlugin : IAtlasPlugin
 
     void WorldMap()
     {
+        panning = false;
         editor.IsLocal = false;
         editor.Camera.Zoom = editor.Camera.WorldZoom;
         editor.Camera.Center = new(Mercator.World / 2, Mercator.World / 2);
@@ -152,9 +158,24 @@ public sealed class NavigationPlugin : IAtlasPlugin
         editor.Surface.Focus();
     }
 
-    internal void Zoom(double delta)
+    internal void Zoom(double delta) =>
+        ZoomAt(new Point(editor.Camera.Size.Width / 2, editor.Camera.Size.Height / 2), delta);
+
+    void ZoomAt(Point position, double delta)
     {
-        editor.Camera.ZoomAt(new Point(editor.Camera.Size.Width / 2, editor.Camera.Size.Height / 2), delta);
+        editor.Camera.ZoomAt(position, delta);
+        if (panning)
+            downCenter = editor.Camera.Center + (editor.Mouse - editor.PressPosition) / editor.Camera.Scale;
+        editor.View();
+    }
+
+    void PanTo(Point position)
+    {
+        var center = Mercator.Clamp(downCenter - (position - editor.PressPosition) / editor.Camera.Scale);
+        if (center == editor.Camera.Center && editor.Hover == null)
+            return;
+        editor.Camera.Center = center;
+        editor.Hover = null;
         editor.View();
     }
 
@@ -162,25 +183,21 @@ public sealed class NavigationPlugin : IAtlasPlugin
     {
         if (args is PointerWheelEventArgs wheel)
         {
-            editor.Camera.ZoomAt(wheel.GetPosition(editor.Surface), wheel.Delta.Y * MapDefaults.WheelStep);
-            editor.View();
+            ZoomAt(wheel.GetPosition(editor.Surface), wheel.Delta.Y * MapDefaults.WheelStep);
             wheel.Handled = true;
+            return;
         }
-        if (args is PointerReleasedEventArgs)
+        if (args is PointerReleasedEventArgs release)
         {
+            if (panning && editor.HasDragged)
+                PanTo(release.GetPosition(editor.Surface));
             panning = false;
             return;
         }
         if (panning && args is PointerEventArgs move && move.RoutedEvent == InputElement.PointerMovedEvent)
         {
             if (editor.HasDragged)
-            {
-                editor.Camera.Center = Mercator.Clamp(
-                    downCenter - (editor.Mouse - editor.PressPosition) / editor.Camera.Scale
-                );
-                editor.Hover = null;
-                editor.View();
-            }
+                PanTo(editor.Mouse);
             move.Handled = true;
             return;
         }

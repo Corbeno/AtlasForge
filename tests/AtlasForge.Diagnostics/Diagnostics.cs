@@ -114,6 +114,9 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
         var samples = new FrameSamples(sweep, longPan, dragPan ? 600 : 240);
         Point? dragPosition = null;
         Point initialCenter = default;
+        TimeSpan dragTime = default;
+        long lastDrag = 0;
+        var delays = new List<double>();
         int expectedMeshes = 0;
         HashSet<Cell>? viewport = null;
         bool firstDraw = true;
@@ -235,6 +238,14 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
                 Run("Live");
                 Program.Log($"Live · {Downloads.Loaded.Count} tiles, {Doc.Items.Count} features");
             }
+            if (dragPosition is { } position)
+            {
+                Test(
+                    (Camera.Screen(initialCenter) - position).ToVector().Length < 0.01,
+                    "Rendered camera follows the last drag position"
+                );
+                delays.Add(Stopwatch.GetElapsedTime(lastDrag, Map.FrameStart).TotalMilliseconds);
+            }
             if (!samples.Record(Map))
             {
                 var delta = samples.NextPan(Camera.Scale);
@@ -248,12 +259,15 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
                             dragPosition = Camera.Screen(initialCenter);
                             PressAt(dragPosition.Value, right: true);
                         }
-                        dragPosition -= delta * Camera.Scale;
-                        DragTo(dragPosition.Value, right: true);
-                        Test(
-                            (Camera.Screen(initialCenter) - dragPosition.Value).ToVector().Length < 0.01,
-                            "Camera follows right-button drag"
-                        );
+                        // Simulate a mouse reporting several positions between frames.
+                        var start = Stopwatch.GetTimestamp();
+                        for (int i = 0; i < 4; i++)
+                        {
+                            dragPosition -= delta * Camera.Scale / 4;
+                            lastDrag = Stopwatch.GetTimestamp();
+                            DragTo(dragPosition.Value, right: true);
+                        }
+                        dragTime += Stopwatch.GetElapsedTime(start);
                         return;
                     }
                     if (!Required<ImageryPlugin>().showImagery)
@@ -273,9 +287,17 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
             {
                 if (dragPosition is { } end)
                 {
+                    delays.Sort();
+                    Program.Log(
+                        $"Last drag to draw start p50/p95 {delays[delays.Count / 2]:F2}/{delays[delays.Count * 95 / 100]:F2} ms"
+                    );
+                    if (Program.Args.Contains("--render-stats"))
+                        CheckMovingStats();
                     ReleaseAt(end, right: true);
                     Test((Camera.Center - initialCenter).ToVector().Length < 0.001, "Pan returns to origin");
-                    Program.Log("Right-button pan completed and returned to origin.");
+                    Program.Log(
+                        $"Right-button pan returned to origin. Input time {dragTime.TotalMilliseconds:F2} ms."
+                    );
                 }
                 var bitmap = new WriteableBitmap(
                     new PixelSize(w, h),
@@ -341,20 +363,42 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
         return this;
     }
 
+    string Stat(string label)
+    {
+        var stats = this.GetVisualDescendants().OfType<RenderingStats>().Single();
+        var title = stats.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == label);
+        return ((TextBlock)((Grid)title.Parent!).Children[1]).Text!;
+    }
+
+    int FrameRate(string label)
+    {
+        var rate = Stat(label);
+        if (rate.EndsWith(" FPS") && int.TryParse(rate.AsSpan(0, rate.Length - 4), out int fps))
+            return fps;
+        throw new InvalidOperationException($"Expected a numeric {label} rate, got '{rate}'");
+    }
+
+    void CheckMovingStats()
+    {
+        Test(FrameRate("Map") > 0 && FrameRate("Window") > 0, "Map and window FPS while dragging");
+        Test(Stat("Peak map gap").EndsWith(" ms"), "Peak frame gap while dragging");
+        Test(Stat("Input → draw").EndsWith(" ms"), "Input latency while dragging");
+        Program.Log(
+            $"Pan overlay: map {Stat("Map")}, window {Stat("Window")}, peak gap {Stat("Peak map gap")}, input to draw {Stat("Input → draw")}."
+        );
+    }
+
     async Task CheckStationaryFrameRate()
     {
         // Wait for a full sampling window after the last pan.
         long frames = Map.FrameCount;
         await Task.Delay(UiMetrics.StatusIntervalMs * 2 + 100);
-        var stats = this.GetVisualDescendants().OfType<RenderingStats>().Single();
-        var rate = stats
-            .GetVisualDescendants()
-            .OfType<TextBlock>()
-            .Single(t => t.Text?.EndsWith(" FPS") == true)
-            .Text!;
+        // A compositor can suspend callbacks for an occluded, stationary window.
+        var rate = FrameRate("Window");
         Test(Map.FrameCount == frames, "Sampling FPS should not redraw a stationary map");
-        Test(int.TryParse(rate.AsSpan(0, rate.Length - 4), out int fps) && fps > 0, "Numeric idle FPS");
-        Program.Log($"Stationary map: {rate} with no GL redraws.");
+        Test(FrameRate("Map") == 0, "Idle map FPS");
+        Test(Stat("Peak map gap") == "—" && Stat("Input → draw") == "—", "Idle map timings clear");
+        Program.Log($"Stationary map: window {rate} FPS with no GL redraws.");
     }
 
     /// <summary>Checks automatic search without sending queries to the public service.</summary>

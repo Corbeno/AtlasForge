@@ -76,6 +76,8 @@ public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
             labelsLayer?.Dispose();
         });
         p.Add(StatsKey, UiSlot.Map, _ => stats, 500);
+        p.Input((_, args) => stats.Input(args), priority: 1100);
+        p.On(EditorEvent.ViewChanged, _ => stats.ViewChanged());
         p.Overlay(
             "display.labels",
             200,
@@ -100,7 +102,8 @@ public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
         });
         ToolTip.SetTip(
             rendering,
-            "Show window FPS and frame time, plus map CPU time, draw calls and visible chunks in the upper left."
+            "Show map redraws and window updates per second, average intervals, the longest map gap, "
+                + "and average time from pointer input to the start of map drawing. Excludes GPU and display latency."
         );
         var choices = new Avalonia.Controls.Primitives.UniformGrid
         {
