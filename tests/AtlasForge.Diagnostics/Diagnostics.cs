@@ -311,6 +311,8 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
                         screen.Save("preview.png");
                         if (benchmark)
                         {
+                            if (Program.Args.Contains("--render-stats"))
+                                await CheckStationaryFrameRate();
                             closing = true;
                             Close();
                             return;
@@ -337,6 +339,22 @@ partial class SmokeEditor(PluginStore? supplied = null, PluginPreferences? prefe
             });
         };
         return this;
+    }
+
+    async Task CheckStationaryFrameRate()
+    {
+        // Wait for a full sampling window after the last pan.
+        long frames = Map.FrameCount;
+        await Task.Delay(UiMetrics.StatusIntervalMs * 2 + 100);
+        var stats = this.GetVisualDescendants().OfType<RenderingStats>().Single();
+        var rate = stats
+            .GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Single(t => t.Text?.EndsWith(" FPS") == true)
+            .Text!;
+        Test(Map.FrameCount == frames, "Sampling FPS should not redraw a stationary map");
+        Test(int.TryParse(rate.AsSpan(0, rate.Length - 4), out int fps) && fps > 0, "Numeric idle FPS");
+        Program.Log($"Stationary map: {rate} with no GL redraws.");
     }
 
     /// <summary>Checks automatic search without sending queries to the public service.</summary>

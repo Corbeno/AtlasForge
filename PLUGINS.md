@@ -902,7 +902,7 @@ public sealed class Marker : IAtlasPlugin
 
 Use `Overlay` for Avalonia drawing above the GPU and overview tiles. Coordinates are logical pixels. Call `e.Surface.InvalidateVisual()` after your state changes. Controls added through `UiSlot.Map` appear above these layers.
 
-Display adds the click-through `display.renderingStats` control here. It defaults to off. To measure map FPS, sample the change in `e.Map.FrameCount` over elapsed time on `EditorEvent.Tick`. The counter tracks GL map submissions over the lifetime of the control. It excludes Avalonia-only updates. `CpuMs`, `Draws` and `Visible` describe the latest map frame. Add `--render-stats` to the offline `--smoke --benchmark` command to preview the readout.
+Display adds the click-through `display.renderingStats` control here. It defaults to off. While visible, it times Avalonia compositor callbacks and reports average FPS and frame time every half second. This includes overlay and overview updates. A stationary map shows the compositor's unloaded rate without requesting extra GL map draws. Disabling the meter stops its refresh timer and frame requests. `e.Map.FrameCount` counts only GL map submissions. `CpuMs`, `Draws` and `Visible` describe the latest map frame. Add `--render-stats` to the offline `--smoke --benchmark` command to preview the readout.
 
 ```csharp
 plugin.Overlay("review.marker", 350, (e, dc) =>

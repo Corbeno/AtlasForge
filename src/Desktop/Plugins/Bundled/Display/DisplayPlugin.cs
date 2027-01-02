@@ -70,9 +70,12 @@ public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
                 e.Doc.Index.Cells.Count()
             )
         );
-        p.On(EditorEvent.Closed, _ => labelsLayer?.Dispose());
+        p.On(EditorEvent.Closed, _ =>
+        {
+            stats?.SetEnabled(false);
+            labelsLayer?.Dispose();
+        });
         p.Add(StatsKey, UiSlot.Map, _ => stats, 500);
-        p.On(EditorEvent.Tick, _ => stats.Refresh());
         p.Overlay(
             "display.labels",
             200,
@@ -97,7 +100,7 @@ public sealed class DisplayPlugin : IAtlasPlugin, IVertexDisplay
         });
         ToolTip.SetTip(
             rendering,
-            "Show map FPS, frame time, CPU time, draw calls and visible chunks in the upper left."
+            "Show window FPS and frame time, plus map CPU time, draw calls and visible chunks in the upper left."
         );
         var choices = new Avalonia.Controls.Primitives.UniformGrid
         {
